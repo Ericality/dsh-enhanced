@@ -28,7 +28,7 @@ dsh plugin --profile web add @ericality/dsh-cost-ledger@0.6.4
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.1 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：等全部会话空闲后自然退出，不打断回合 | 0.2.5 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级与 seam 中间件 | 0.1.10 |
-| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.5.18 |
+| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.5.19 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.11.60 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.11.7 |
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.5 |

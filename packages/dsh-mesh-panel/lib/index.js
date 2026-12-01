@@ -21,7 +21,7 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.5.6";
+const VERSION = "0.5.19";
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
 const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set"];
@@ -2241,6 +2241,11 @@ function startLocalRelay(ctx) {
 		const tokenOk = checkRelayToken(nodeId, token);
 		if (!tokenOk) { res.writeHead(401, { "content-type": "text/plain; charset=utf-8" }); res.end("unauthorized"); return; }
 		relayLogAdd("info", `local relay ${req.method} ${pathname} node=${nodeId} mt=ok`);
+		// 件28 修：与 relayHandler 同款下发路径级 cookie。浏览器 WebSocket 握手不带 Referer/Cookie，
+		// 只靠 mt（query/referer/cookie）会让 /api/remote.mux 鉴权失败并静默断连（HAR status 0）。
+		if (!/mesh-relay-/.test(String(req.headers.cookie || ""))) {
+			try { res.setHeader("set-cookie", `mesh-relay-${nodeId.replace(/[^a-zA-Z0-9_-]/g, "")}=${encodeURIComponent(token)}; Path=/mesh/${encodeURIComponent(nodeId)}/; Max-Age=3600; HttpOnly; SameSite=Lax`); } catch {}
+		}
 		proxyRelay(req, res, node, (m[2] || "/") + search);
 	});
 	server.on("upgrade", (req, socket, head) => {
@@ -2250,7 +2255,9 @@ function startLocalRelay(ctx) {
 		if (!m) { socket.destroy(); return; }
 		const nodeId = decodeURIComponent(m[1]);
 		const node = findNode(nodeId);
-		if (!node || !checkRelayToken(nodeId, mtFromRequest(req, nodeId))) { socket.destroy(); return; }
+		if (!node) { socket.destroy(); return; }
+		const upToken = mtFromRequest(req, nodeId);
+		if (!checkRelayToken(nodeId, upToken)) { relayLogAdd("warn", `local relay upgrade denied node=${nodeId} mt=${upToken ? "invalid" : "missing"}`); socket.destroy(); return; }
 		const transport = peerTransport(node);
 		if (!transport.ok) { socket.destroy(); return; }
 		let target;
@@ -2273,7 +2280,13 @@ function startLocalRelay(ctx) {
 			upSocket.pipe(socket);
 			socket.pipe(upSocket);
 		});
-		up.on("error", () => socket.destroy());
+		up.on("response", (upRes) => {
+			relayLogAdd("warn", `local relay upgrade upstream status node=${nodeId} ${upRes.statusCode}`);
+			try { socket.write(`HTTP/1.1 ${upRes.statusCode} ${upRes.statusMessage || "OK"}\r\n\r\n`); } catch {}
+			upRes.resume();
+			socket.destroy();
+		});
+		up.on("error", (err) => { relayLogAdd("warn", `local relay upgrade upstream error node=${nodeId}: ${err?.code || err?.message || err}`); socket.destroy(); });
 		up.end();
 		socket.on("error", () => up.destroy());
 	});

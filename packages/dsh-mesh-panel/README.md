@@ -9,7 +9,7 @@ A multi-device mesh panel that pairs DSH instances and exposes peers read-only.
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.18
+dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.19
 ```
 
 需要先安装共享底座 @ericality/dsh-host-compat。
