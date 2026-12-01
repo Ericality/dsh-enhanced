@@ -1,0 +1,1018 @@
+window.__ModuleLoader__.load({
+	id: "@ericality/dsh-fileserve",
+	factory: (require) => {
+		var module = { exports: {} };
+		var exports = module.exports;
+		Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+
+		var React = require("react");
+		var createSnapshotStore = require("@deepseek-ai/dsh-client-store").createSnapshotStore;
+		var h = React.createElement;
+
+		var NS = "ui-fileserve";
+		var BUNDLE_ID = "@ericality/dsh-fileserve";
+		var TOOL_NAME = "fileserve";
+
+		// ─────────────────────────────────────────────────────────────
+		// 样式（宿主主题变量 + 兜底；不写 :root 变量，避免 dsw 变量作用域坑）
+		// ─────────────────────────────────────────────────────────────
+		function injectCss() {
+			if (typeof document === "undefined") return;
+			if (document.getElementById("dsh-fileserve-css")) return;
+			var style = document.createElement("style");
+			style.id = "dsh-fileserve-css";
+			style.textContent = [
+				".dsh-fs{display:flex;flex-direction:column;gap:22px;color:var(--dsw-alias-label-primary,#0f1115);font-size:13px;line-height:20px}",
+				".dsh-fs h3{margin:0 0 8px;font-size:14px;font-weight:500;line-height:20px}",
+				".dsh-fs h3 small{color:var(--dsw-alias-label-secondary,#61666b);font-size:12px;font-weight:400;margin-left:8px}",
+				".dsh-fs-muted{color:var(--dsw-alias-label-tertiary,#979da6);font-size:12px;line-height:18px}",
+				".dsh-fs-facts{margin:0}",
+				".dsh-fs-facts>div{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:40px;padding:7px 2px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1))}",
+				".dsh-fs-facts>div:last-child{border-bottom:0}",
+				".dsh-fs-facts dt{color:var(--dsw-alias-label-secondary,#61666b);flex:none}",
+				".dsh-fs-facts dd{margin:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;text-align:right}",
+				".dsh-fs-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--dsw-alias-bg-module-platform,#f5f6f7);border-radius:4px;padding:1px 6px;font-size:12px}",
+				".dsh-fs-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#22c55e);display:inline-block;flex:none}",
+				".dsh-fs-dot.warn{background:var(--dsw-alias-state-warn-primary,#f59e0b)}",
+				".dsh-fs-box{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--dsw-alias-bg-base,#fff)}",
+				".dsh-fs-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+				".dsh-fs-input{height:34px;border:1px solid var(--dsw-alias-border-l4,rgba(0,0,0,.16));border-radius:8px;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#0f1115);padding:0 10px;outline:none;font-size:13px;min-width:0;font-family:inherit}",
+				".dsh-fs-input:focus{border-color:var(--dsw-alias-state-business-primary,#4176e6);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#4176e6) 15%,transparent)}",
+				".dsh-fs-btn{height:30px;padding:0 11px;border-radius:8px;border:1px solid var(--dsw-alias-border-l4,rgba(0,0,0,.16));background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#0f1115);font-size:12.5px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-family:inherit}",
+				".dsh-fs-btn:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f3f5)}",
+				".dsh-fs-btn.primary{background:var(--dsw-alias-state-business-primary,#4176e6);border-color:var(--dsw-alias-state-business-primary,#4176e6);color:#fff}",
+				".dsh-fs-btn.primary:hover{filter:brightness(.96)}",
+				".dsh-fs-btn.ghost{border-color:transparent;background:transparent;color:var(--dsw-alias-label-secondary,#61666b)}",
+				".dsh-fs-btn.ghost:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f3f5);color:var(--dsw-alias-label-primary,#0f1115)}",
+				".dsh-fs-btn:disabled{opacity:.5;cursor:default}",
+				".dsh-fs-seg{display:inline-flex;gap:2px;padding:3px;border-radius:8px;background:var(--dsw-alias-bg-module-platform,#f5f6f7);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1))}",
+				".dsh-fs-seg button{border:0;background:transparent;color:var(--dsw-alias-label-secondary,#61666b);padding:3px 9px;border-radius:6px;font-size:12.5px;cursor:pointer;font-family:inherit}",
+				".dsh-fs-seg button[aria-selected=true]{background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#0f1115);box-shadow:0 1px 2px rgba(0,0,0,.08)}",
+				".dsh-fs-result{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:8px;background:var(--dsw-alias-bg-module-platform,#f5f6f7);padding:9px 11px;display:flex;flex-direction:column;gap:6px}",
+				".dsh-fs-url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:18px;word-break:break-all}",
+				".dsh-fs-url.rel{color:var(--dsw-alias-label-tertiary,#979da6);font-size:11.5px}",
+				".dsh-fs-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:var(--dsw-alias-bg-module-platform,#f5f6f7);color:var(--dsw-alias-label-secondary,#61666b);font-size:11px;line-height:17px;white-space:nowrap}",
+				".dsh-fs-pill.public{color:var(--dsw-alias-state-warn-primary,#b45309);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 38%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 8%,transparent)}",
+				".dsh-fs-pill.private{color:var(--dsw-alias-state-business-primary,#4176e6);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4176e6) 32%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4176e6) 7%,transparent)}",
+				".dsh-fs-err{color:var(--dsw-alias-state-error-primary,#dc2626);font-size:12.5px;line-height:19px}",
+				".dsh-fs-ok{color:var(--dsw-alias-state-success-primary,#16a34a);font-size:12.5px;line-height:19px}",
+				".dsh-fs-files{list-style:none;margin:0;padding:0}",
+				".dsh-fs-files li{display:flex;align-items:center;gap:9px;min-height:38px;padding:6px 2px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08));font-size:12.5px}",
+				".dsh-fs-files li:last-child{border-bottom:0}",
+				".dsh-fs-fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:6px}",
+				".dsh-fs-fmeta{color:var(--dsw-alias-label-tertiary,#979da6);font-size:11.5px;white-space:nowrap}",
+				".dsh-fs-setting{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}",
+				".dsh-fs-setting .dsh-fs-input{flex:1;min-width:220px}",
+				".dsh-fs-future{border:1px dashed var(--dsw-alias-border-l3,rgba(0,0,0,.16));border-radius:8px;padding:8px 10px;color:var(--dsw-alias-label-tertiary,#979da6);font-size:11.5px;line-height:17px}",
+				".dsh-fs-note{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:10px;background:var(--dsw-alias-bg-module-platform,#f5f6f7);padding:10px 12px;display:flex;flex-direction:column;gap:5px;color:var(--dsw-alias-label-secondary,#61666b);font-size:12px;line-height:18px}",
+				".dsh-fs-note b{color:var(--dsw-alias-label-primary,#0f1115);font-weight:500}",
+				".dsh-fs-picker{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:10px;background:var(--dsw-alias-bg-base,#fff);padding:10px;display:flex;flex-direction:column;gap:8px}",
+				".dsh-fs-picker-head{display:flex;align-items:center;gap:8px}",
+				".dsh-fs-picker-title{font-weight:500}",
+				".dsh-fs-picker-path{flex:1;min-width:0;color:var(--dsw-alias-label-tertiary,#979da6);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-fs-picker-nav{display:flex;gap:6px}",
+				".dsh-fs-picker-list{max-height:240px;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:8px;display:flex;flex-direction:column}",
+				".dsh-fs-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border:0;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08));background:transparent;color:var(--dsw-alias-label-primary,#0f1115);text-align:left;font-family:inherit;font-size:12.5px;cursor:pointer}",
+				".dsh-fs-picker-row:last-child{border-bottom:0}",
+				".dsh-fs-picker-row:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f3f5)}",
+				".dsh-fs-picker-ico{flex:none}",
+				".dsh-fs-picker-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-fs-picker-meta{color:var(--dsw-alias-label-tertiary,#979da6);font-size:11px;white-space:nowrap}",
+				".dsh-fs-picker-foot{display:flex;justify-content:flex-end}",
+				// tool card
+				".dsh-fs-tool{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));border-radius:10px;background:var(--dsw-alias-bg-base,#fff);font-size:12.5px;line-height:18px;max-width:100%}",
+				".dsh-fs-tool .dsh-fs-tico{color:var(--dsw-alias-label-tertiary,#979da6);flex:none;display:inline-flex}",
+				".dsh-fs-tool .dsh-fs-tmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}",
+				".dsh-fs-tool .dsh-fs-tname{font-weight:500;color:var(--dsw-alias-label-primary,#0f1115);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-fs-tool .dsh-fs-tpath{color:var(--dsw-alias-label-tertiary,#979da6);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-fs-tool .dsh-fs-tacts{display:flex;gap:5px;flex:none;align-items:center}"
+			].join("\n");
+			document.head.appendChild(style);
+		}
+
+		// ─────────────────────────────────────────────────────────────
+		// 小工具
+		// ─────────────────────────────────────────────────────────────
+		function pageOrigin() {
+			try {
+				if (typeof location !== "undefined" && (location.protocol === "http:" || location.protocol === "https:")) return location.origin;
+			} catch { /* ignore */ }
+			return "";
+		}
+
+		function fmtSize(bytes) {
+			var n = Number(bytes) || 0;
+			if (n < 1024) return n + " B";
+			var units = ["KB", "MB", "GB", "TB"];
+			var v = n / 1024;
+			var i = 0;
+			while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
+			return v.toFixed(v >= 10 ? 0 : 1) + " " + units[i];
+		}
+
+		function fmtTime(ms) {
+			var n = Number(ms);
+			if (!n) return "—";
+			try {
+				var d = new Date(n);
+				var p = function (x) { return String(x).padStart(2, "0"); };
+				return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+			} catch { return "—"; }
+		}
+
+		function errText(res) {
+			if (res && res.error) {
+				if (typeof res.error === "string") return res.error;
+				if (typeof res.error.message === "string") return res.error.message;
+				if (typeof res.error.code === "string") return res.error.code;
+			}
+			return "请求失败";
+		}
+
+		function copyText(text) {
+			if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+				return navigator.clipboard.writeText(String(text));
+			}
+			return new Promise(function (resolve, reject) {
+				try {
+					var ta = document.createElement("textarea");
+					ta.value = String(text);
+					ta.style.position = "fixed";
+					ta.style.opacity = "0";
+					document.body.appendChild(ta);
+					ta.select();
+					var ok = document.execCommand("copy");
+					document.body.removeChild(ta);
+					ok ? resolve() : reject(new Error("copy failed"));
+				} catch (e) { reject(e); }
+			});
+		}
+
+		function absUrl(url) {
+			if (typeof url !== "string" || url === "") return "";
+			if (/^https?:\/\//i.test(url)) return url;
+			var origin = pageOrigin();
+			if (!origin) return url;
+			return origin + (url.charAt(0) === "/" ? url : "/" + url);
+		}
+
+		function openUrl(url) {
+			var target = absUrl(url);
+			if (!target || typeof window === "undefined") return;
+			// 没有基址且页面不是 http(s)（如桌面壳 dsh-app://）时，相对链接无法确定去向，宁可不打开。
+			if (!/^https?:\/\//i.test(target)) return;
+			window.open(target, "_blank", "noopener,noreferrer");
+		}
+
+		// ─────────────────────────────────────────────────────────────
+		// 外链基址：唯一全局真源（服务端 settings）＋ 渲染/点击时实时解析
+		// 背景：0.4.4 及更早把「任意页面 location.origin」自动写成全局基址，且工具结果把绝对地址
+		// 固化进会话日志 ⇒ 用 127.0.0.1 打开 GUI 时全局基址被写成回环地址、历史卡片永远旧地址。
+		// 0.5.0：基址只在配置面显式同步；卡片与正文链接在「打开/复制/点击」时按最新基址解析。
+		// ─────────────────────────────────────────────────────────────
+		var LINK_SCHEME = "dsh-fileserve:";   // 与 server lib/index.js LINK_SCHEME 对应
+		var FS_ORIGIN = { origin: "", source: "auto", loaded: false };
+		var FS_ORIGIN_AT = 0;
+		var FS_ORIGIN_REFRESH_MS = 3000;
+
+		function setOriginCache(value) {
+			if (value && typeof value.origin === "string") {
+				FS_ORIGIN = { origin: value.origin, source: value.originSource === "manual" ? "manual" : "auto", loaded: true };
+				FS_ORIGIN_AT = Date.now();
+			}
+			return FS_ORIGIN.origin;
+		}
+
+		function currentBase() {
+			return FS_ORIGIN.origin || "";
+		}
+
+		function isLoopbackUrl(url) {
+			try {
+				var host = String(new URL(url).hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+				if (host === "localhost" || host.endsWith(".localhost")) return true;
+				if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+				return host === "::1" || host === "0:0:0:0:0:0:0:1" || host === "0.0.0.0";
+			} catch (e) { return false; }
+		}
+
+		/**
+		 * 解析一个链接是否落在 fileserve 上；返回 { path, origin, scheme }，非 fileserve 链接返回 null。
+		 * 支持三类：① 自有 scheme dsh-fileserve://files/...（0.6.0 起正文链接）；
+		 * ② 历史绝对地址 http(s)://<旧基址>/files/...（0.5.x 及更早落盘）；③ 相对 /files/...。
+		 */
+		function parseFileserveHref(href) {
+			if (typeof href !== "string" || href === "") return null;
+			var raw = href.trim();
+			if (raw === "" || raw.charAt(0) === "#") return null;
+			// ① 自有 scheme：dsh-fileserve://files/a.md / dsh-fileserve://public/a.md（无任何地址）
+			if (raw.slice(0, LINK_SCHEME.length).toLowerCase() === LINK_SCHEME) {
+				var rest = raw.slice(LINK_SCHEME.length);
+				if (rest.slice(0, 2) === "//") rest = rest.slice(2);
+				if (rest.charAt(0) !== "/") rest = "/" + rest;
+				if (!/^\/(files|public)(\/|$)/.test(rest.split(/[?#]/)[0])) return null;
+				return { path: rest, origin: "", scheme: true };
+			}
+			var parsed = null;
+			try { parsed = new URL(raw); } catch (e) { parsed = null; }
+			if (parsed) {
+				if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+				if (!/^\/(files|public)(\/|$)/.test(parsed.pathname)) return null;
+				return { path: parsed.pathname + parsed.search + parsed.hash, origin: parsed.origin, scheme: false };
+			}
+			// ③ 相对链接（宿主把相对 markdown 渲染成纯文本，这里仍兜住插件自绘的锚点/按钮）
+			var absPath = raw.charAt(0) === "/" ? raw : "/" + raw;
+			if (!/^\/(files|public)(\/|$)/.test(absPath.split(/[?#]/)[0])) return null;
+			return { path: absPath, origin: "", scheme: false };
+		}
+
+		/** 按「最新基址」解析 fileserve 链接；无基址返回空串（调用方自行回落）。 */
+		function resolveFileserveHref(href) {
+			var parsed = parseFileserveHref(href);
+			if (!parsed) return "";
+			var base = currentBase();
+			if (!base) return "";
+			return base + parsed.path;
+		}
+
+		/**
+		 * 全局链接改写：正文里的历史绝对链接（旧域名/回环/旧基址）在点击、中键、右键复制时
+		 * 一律解析到当前配置基址 —— 这样「改一次基址，所有会话（含历史）跟着变」。
+		 * 只在「确需改写」时拦截；已经是当前基址的链接保留宿主原生行为（含侧栏打开等设置）。
+		 */
+		function installLinkInterceptor() {
+			if (typeof document === "undefined" || document.__dshFileserveLinkHooked) return;
+			try { document.__dshFileserveLinkHooked = true; } catch (e) { return; }
+			function anchorOf(node) {
+				var el = node;
+				while (el && el !== document) {
+					if (el.tagName && String(el.tagName).toUpperCase() === "A" && el.getAttribute && el.getAttribute("href")) return el;
+					el = el.parentNode;
+				}
+				return null;
+			}
+			function rewrite(ev, mode) {
+				try {
+					var anchor = anchorOf(ev && ev.target);
+					if (!anchor) return;
+					var parsed = parseFileserveHref(anchor.getAttribute("href"));
+					if (!parsed) return;
+					var base = currentBase();
+					var target = "";
+					var needs = false;
+					if (parsed.scheme) {
+						// 自有 scheme：正文里没有任何地址，必须由插件解析后打开（当前基址优先，
+						// 无基址回落当前页面地址；桌面壳 dsh-app:// 无 http(s) 地址时静默不打开）。
+						var origin = base || pageOrigin();
+						if (!origin) return;
+						target = origin + parsed.path;
+						needs = true;
+					} else {
+						if (!base) return;                   // 历史绝对链接：没配置基址 ⇒ 不干预宿主原生
+						target = base + parsed.path;
+						needs = parsed.origin !== base && !(parsed.origin === "" && pageOrigin() === base);
+						// 已被本插件改写过 href 的锚点：宿主 React onClick 仍持有渲染时旧地址，必须继续接管
+						// （否则「先右键复制、再左键打开」会绕回旧域名）。
+						if (!needs && anchor.getAttribute("data-dsh-fs-rewritten") === "1") needs = true;
+					}
+					if (!needs) return;
+					if (mode === "context") {                // 右键菜单前改 href：复制链接地址即新基址
+						anchor.setAttribute("href", target);
+						anchor.setAttribute("data-dsh-fs-rewritten", "1");
+						return;
+					}
+					if (mode === "aux" && ev.button !== 1) return;
+					if (ev.preventDefault) ev.preventDefault();
+					if (ev.stopPropagation) ev.stopPropagation();
+					if (typeof window !== "undefined") window.open(target, "_blank", "noopener,noreferrer");
+				} catch (e) { /* 改写失败不阻断默认行为 */ }
+			}
+			try {
+				document.addEventListener("click", function (ev) { rewrite(ev, "click"); }, true);
+				document.addEventListener("auxclick", function (ev) { rewrite(ev, "aux"); }, true);
+				document.addEventListener("contextmenu", function (ev) { rewrite(ev, "context"); }, true);
+			} catch (e) { /* 无 DOM 环境（桩测试）忽略 */ }
+		}
+
+
+		/** 配置页/公开区按钮的链接目标：配置基址优先，无基址回落当前页面地址。 */
+		function pageLinkTarget(href) {
+			var live = resolveFileserveHref(href);
+			if (live) return live;
+			return absUrl(href);
+		}
+
+		/** 卡片/按钮的链接目标：当前基址优先（历史卡片也随最新基址走），无基址才回落历史绝对地址。 */
+		function cardTarget(meta) {
+			if (!meta || typeof meta !== "object") return "";
+			var href = typeof meta.url === "string" && meta.url ? meta.url : (typeof meta.externalUrl === "string" ? meta.externalUrl : "");
+			var live = resolveFileserveHref(href);
+			if (live) return live;
+			var parsed = parseFileserveHref(href);
+			if (parsed && parsed.origin) return href;
+			if (parsed) {
+				var abs = absUrl(parsed.path);
+				return /^https?:\/\//i.test(abs) ? abs : "";
+			}
+			return typeof meta.externalUrl === "string" ? meta.externalUrl : "";
+		}
+
+		// ─────────────────────────────────────────────────────────────
+		// 控制器：/api/fileserve/*
+		// ─────────────────────────────────────────────────────────────
+		function createController(connection) {
+			var store = createSnapshotStore({ status: "loading", loaded: false, data: null, error: "" });
+			function call(method, payload) {
+				var rpc = connection && connection.rpc;
+				if (!rpc || typeof rpc.call !== "function") {
+					return Promise.resolve({ ok: false, error: { code: "no-connection", message: "connection 服务不可用" } });
+				}
+				return rpc.call("/api", "fileserve/" + method, payload || {}).then(function (result) {
+					return result && typeof result === "object" ? result : { ok: false, error: { code: "bad-response", message: "响应格式异常" } };
+				}).catch(function (err) {
+					return { ok: false, error: { code: "rpc-failed", message: String((err && err.message) || err) } };
+				});
+			}
+			function applyStatus(res) {
+				if (res && res.ok && res.value && typeof res.value === "object") {
+					store.set({ status: "ready", loaded: true, data: res.value, error: "" });
+					return res.value;
+				}
+				store.set({ status: "error", loaded: false, data: null, error: errText(res) });
+				return null;
+			}
+			function applyStatus(res) {
+				if (res && res.ok && res.value && typeof res.value === "object") {
+					setOriginCache(res.value);
+					store.set({ status: "ready", loaded: true, data: res.value, error: "" });
+					return res.value;
+				}
+				store.set({ status: "error", loaded: false, data: null, error: errText(res) });
+				return null;
+			}
+			/** sync=false：只读拉取（任何页面装载/切回前台）；sync=true：仅配置面，允许自动采纳当前地址。 */
+			function refresh(sync) {
+				var payload = sync === true ? { origin: pageOrigin(), syncOrigin: true } : {};
+				return call("status", payload).then(applyStatus);
+			}
+			function refreshQuiet() {
+				var now = Date.now();
+				if (now - FS_ORIGIN_AT < FS_ORIGIN_REFRESH_MS) return Promise.resolve(null);
+				FS_ORIGIN_AT = now;
+				return refresh(false);
+			}
+			function resolveLink(path, isPublic) {
+				return call("resolve", { path: path, public: isPublic === true });
+			}
+			function setOrigin(origin, source) {
+				return call("set", { origin: origin, source: source }).then(function (res) {
+					if (res && res.ok) applyStatus(res);
+					return res;
+				});
+			}
+			function list(isPublic, path) {
+				return call("list", { public: isPublic === true, path: path || "" });
+			}
+			refresh(false);
+			// 切回前台/聚焦时只读刷新（别的设备改了基址，这里无需重启也能跟上）
+			try {
+				if (typeof window !== "undefined" && window.addEventListener) {
+					window.addEventListener("focus", function () { refreshQuiet(); });
+				}
+				if (typeof document !== "undefined" && document.addEventListener) {
+					document.addEventListener("visibilitychange", function () {
+						try { if (document.visibilityState === "visible") refreshQuiet(); } catch (e) { /* ignore */ }
+					});
+				}
+			} catch (e) { /* 无 DOM 环境忽略 */ }
+			function saveUi(ui) {
+				return call("set", { ui: ui }).then(function (res) {
+					if (res && res.ok) applyStatus(res);
+					return res;
+				});
+			}
+			/** 保存 settings（如 maxInlineBytes）；与 ui 写入同一 RPC，成功后刷新状态快照。 */
+			function saveSettings(payload) {
+				return call("set", payload || {}).then(function (res) {
+					if (res && res.ok) applyStatus(res);
+					return res;
+				});
+			}
+			return { store: store, refresh: refresh, refreshQuiet: refreshQuiet, resolve: resolveLink, setOrigin: setOrigin, list: list, saveUi: saveUi, saveSettings: saveSettings };
+		}
+
+		// ─────────────────────────────────────────────────────────────
+		// 页面：plugins.bundle.config（bundle 详情页里的一整块）
+		// ─────────────────────────────────────────────────────────────
+		function FileservePage(props) {
+			var snap = props.useFs(function (s) { return s; });
+			var data = snap && snap.data && typeof snap.data === "object" ? snap.data : null;
+			var loaded = !!(snap && snap.loaded);
+			var pageError = snap && snap.status === "error" ? snap.error : "";
+
+			var pathState = React.useState("docs/README.md");
+			var path = pathState[0];
+			var setPath = pathState[1];
+			var modeState = React.useState("files");
+			var mode = modeState[0];
+			var setMode = modeState[1];
+			var resultState = React.useState(null);
+			var result = resultState[0];
+			var setResult = resultState[1];
+			var genErrorState = React.useState("");
+			var genError = genErrorState[0];
+			var setGenError = genErrorState[1];
+			var busyState = React.useState(false);
+			var busy = busyState[0];
+			var setBusy = busyState[1];
+			var copiedState = React.useState("");
+			var copied = copiedState[0];
+			var setCopied = copiedState[1];
+			var pickerOpenState = React.useState(false);
+			var pickerOpen = pickerOpenState[0];
+			var setPickerOpen = pickerOpenState[1];
+			var pickerDataState = React.useState(null);
+			var pickerData = pickerDataState[0];
+			var setPickerData = pickerDataState[1];
+			var pickerErrorState = React.useState("");
+			var pickerError = pickerErrorState[0];
+			var setPickerError = pickerErrorState[1];
+			var pickerBusyState = React.useState(false);
+			var pickerBusy = pickerBusyState[0];
+			var setPickerBusy = pickerBusyState[1];
+
+			var originState = React.useState("");
+			var origin = originState[0];
+			var setOrigin = originState[1];
+			var originDirtyState = React.useState(false);
+			var originDirty = originDirtyState[0];
+			var setOriginDirty = originDirtyState[1];
+			var saveMsgState = React.useState("");
+			var saveMsg = saveMsgState[0];
+			var setSaveMsg = saveMsgState[1];
+			var limitState = React.useState("");
+			var limit = limitState[0];
+			var setLimit = limitState[1];
+			var limitDirtyState = React.useState(false);
+			var limitDirty = limitDirtyState[0];
+			var setLimitDirty = limitDirtyState[1];
+
+			React.useEffect(function () {
+				if (data && !originDirty) setOrigin(data.origin || "");
+			}, [data && data.origin, originDirty]);
+			React.useEffect(function () {
+				if (data && !limitDirty && data.maxInlineBytes != null) setLimit(String(data.maxInlineBytes));
+			}, [data && data.maxInlineBytes, limitDirty]);
+
+			// 打开配置面时显式同步一次当前页面地址（服务端只接受非回环地址，且手动模式下不覆盖）。
+			React.useEffect(function () {
+				if (typeof props.refresh === "function") props.refresh(true);
+			}, []);
+
+			function flashCopy(key, text) {
+				copyText(text).then(function () {
+					setCopied(key);
+					setTimeout(function () { setCopied(function (cur) { return cur === key ? "" : cur; }); }, 1200);
+				}, function () { /* 忽略 */ });
+			}
+
+			function generate() {
+				if (busy) return;
+				setBusy(true);
+				setGenError("");
+				setResult(null);
+				props.resolve(path, mode === "public").then(function (res) {
+					setBusy(false);
+					if (res && res.ok && res.value) { setResult(res.value); return; }
+					setGenError(errText(res));
+				}, function (err) {
+					setBusy(false);
+					setGenError(String((err && err.message) || err));
+				});
+			}
+
+			function loadPicker(dir) {
+				setPickerBusy(true);
+				setPickerError("");
+				props.list(mode === "public", dir || "").then(function (res) {
+					setPickerBusy(false);
+					if (res && res.ok && res.value) { setPickerData(res.value); return; }
+					setPickerData(null);
+					setPickerError(errText(res));
+				}, function (err) {
+					setPickerBusy(false);
+					setPickerData(null);
+					setPickerError(String((err && err.message) || err));
+				});
+			}
+
+			function openPicker() {
+				setPickerOpen(true);
+				loadPicker(mode === "public" ? "public" : "");
+			}
+
+			function chooseEntry(entry) {
+				if (entry && entry.directory) { loadPicker(entry.path); return; }
+				if (!entry) return;
+				setPath(entry.path);
+				setPickerOpen(false);
+				setResult(null);
+				setGenError("");
+			}
+
+			function chooseCurrentDir() {
+				if (!pickerData) return;
+				setPath(pickerData.current);
+				setPickerOpen(false);
+				setResult(null);
+				setGenError("");
+			}
+
+			function saveOrigin(source) {
+				if (busy) return;
+				var value = source === "auto" ? (pageOrigin() || "") : String(origin || "").trim();
+				if (source === "manual" && !/^https?:\/\//i.test(value)) {
+					setSaveMsg("基址必须以 http:// 或 https:// 开头");
+					return;
+				}
+				setBusy(true);
+				setSaveMsg("");
+				props.setOrigin(value, source).then(function (res) {
+					setBusy(false);
+					if (res && res.ok) {
+						setOriginDirty(false);
+						var saved = res.value && typeof res.value.origin === "string" ? res.value.origin : "";
+						if (res.value && res.value.originIgnored === "loopback") {
+							setSaveMsg("当前页面是回环地址（本机端口），自动模式不采纳；如需本机用途请点「保存」（手动）");
+						} else if (source === "auto") {
+							setSaveMsg("已切回自动：跟随当前页面地址（回环地址会被忽略）");
+						} else if (saved && isLoopbackUrl(saved)) {
+							setSaveMsg("已保存（回环地址只在本机有效，外部设备打不开）");
+						} else {
+							setSaveMsg("已保存");
+						}
+						setOrigin(saved);
+					} else {
+						setSaveMsg(errText(res));
+					}
+				}, function (err) {
+					setBusy(false);
+					setSaveMsg(String((err && err.message) || err));
+				});
+			}
+
+			function saveLimit() {
+				if (busy) return;
+				var raw = String(limit == null ? "" : limit).trim();
+				var n = Number(raw);
+				if (raw === "" || !isFinite(n) || Math.floor(n) !== n || n < 0) {
+					setSaveMsg("内联上限必须是不小于 0 的整数（字节；0 = 不内联）");
+					return;
+				}
+				if (typeof props.saveSettings !== "function") {
+					setSaveMsg("当前页面不支持保存该设置");
+					return;
+				}
+				setBusy(true);
+				setSaveMsg("");
+				props.saveSettings({ maxInlineBytes: n }).then(function (res) {
+					setBusy(false);
+					if (res && res.ok) {
+						setLimitDirty(false);
+						setLimit(String(res.value && res.value.maxInlineBytes != null ? res.value.maxInlineBytes : n));
+						setSaveMsg("内联上限已保存");
+					} else {
+						setSaveMsg(errText(res));
+					}
+				}, function (err) {
+					setBusy(false);
+					setSaveMsg(String((err && err.message) || err));
+				});
+			}
+
+			var originValue = originDirty ? origin : ((data && data.origin) || "");
+			var testOrigin = String(originValue || "").trim().replace(/\/+$/, "");
+			var testUrl = testOrigin ? testOrigin + "/public/" : "";
+			var sourceLabel = originDirty ? "待保存" : (data && data.originSource === "manual" ? "手动" : "自动");
+			var sourceCls = originDirty ? "" : (data && data.originSource === "manual" ? "" : "private");
+			var syncInfo = data && data.originSync && typeof data.originSync === "object" ? data.originSync : null;
+			var syncHint = "";
+			if (syncInfo && syncInfo.ignored === "loopback") syncHint = "本次自动同步已忽略：当前页面是回环地址。";
+			else if (syncInfo && syncInfo.ignored === "manual") syncHint = "手动模式：不会自动跟随页面地址。";
+			else if (syncInfo && syncInfo.ignored === "private-downgrade") syncHint = "本次自动同步已忽略：不把公网基址降级成内网地址。";
+			else if (syncInfo && (syncInfo.ignored === "empty" || syncInfo.ignored === "invalid")) syncHint = "当前页面不是 http(s) 地址（如桌面壳），无法自动同步；请手动填写基址。";
+			else if (data && data.originSanitized) syncHint = String(data.originSanitized);
+			var originHintText = (syncHint ? syncHint + " " : "") + "基址是全局唯一真源：配置面打开时按当前页面地址自动同步（回环地址与内网降级会被忽略）；手动保存后以手动值为准。改基址后所有会话（含历史）的卡片与正文链接都按最新基址打开；基址为空时工具返回相对链接。";
+
+			var pickerPanel = null;
+			if (pickerOpen) {
+				var pdata = pickerData;
+				var pcurrent = pdata && typeof pdata.current === "string" ? pdata.current : "";
+				var proot = pdata && typeof pdata.root === "string" ? pdata.root : "";
+				var pparent = pdata && typeof pdata.parent === "string" ? pdata.parent : "";
+				var pentries = pdata && Array.isArray(pdata.entries) ? pdata.entries : [];
+				var pnav = [
+					h("button", { key: "root", type: "button", className: "dsh-fs-btn ghost", disabled: !pdata || pcurrent === proot, onClick: function () { loadPicker(proot); } }, "根目录"),
+					h("button", { key: "up", type: "button", className: "dsh-fs-btn ghost", disabled: !pdata || pcurrent === proot || pparent === "", onClick: function () { loadPicker(pparent); } }, "上级")
+				];
+				pickerPanel = h("div", { className: "dsh-fs-picker" }, [
+					h("div", { className: "dsh-fs-picker-head", key: "head" }, [
+						h("span", { className: "dsh-fs-picker-title", key: "t" }, "选择文件"),
+						h("span", { className: "dsh-fs-picker-path", key: "p" }, pcurrent || "/"),
+						h("button", { key: "x", type: "button", className: "dsh-fs-btn ghost", onClick: function () { setPickerOpen(false); } }, "关闭")
+					]),
+					h("div", { className: "dsh-fs-picker-nav", key: "nav" }, pnav),
+					pickerBusy ? h("div", { className: "dsh-fs-muted", key: "busy" }, "读取中…") : null,
+					pickerError ? h("div", { className: "dsh-fs-err", key: "err" }, pickerError) : null,
+					!pickerBusy && !pickerError && pentries.length === 0 ? h("div", { className: "dsh-fs-muted", key: "empty" }, "（空目录）") : null,
+					!pickerBusy && !pickerError && pentries.length > 0 ? h("div", { className: "dsh-fs-picker-list", key: "list" }, pentries.map(function (entry) {
+						return h("button", {
+							key: entry.path || entry.name,
+							type: "button",
+							className: "dsh-fs-picker-row",
+							onClick: function () { chooseEntry(entry); }
+						}, [
+							h("span", { className: "dsh-fs-picker-ico", key: "i" }, entry.directory ? "📁" : "📄"),
+							h("span", { className: "dsh-fs-picker-name", key: "n" }, entry.name + (entry.directory ? "/" : "")),
+							h("span", { className: "dsh-fs-picker-meta", key: "m" }, entry.directory ? "目录" : fmtSize(entry.size))
+						]);
+					})) : null,
+					mode === "public" && pdata ? h("div", { className: "dsh-fs-picker-foot", key: "foot" }, [
+						h("button", { key: "dir", type: "button", className: "dsh-fs-btn", onClick: chooseCurrentDir }, "选当前目录（索引页）")
+					]) : null,
+					h("div", { className: "dsh-fs-muted", key: "hint" }, "点击目录进入，点击文件选中并填入路径。")
+				]);
+			}
+
+			var statusSection = h("section", { key: "status" }, [
+				h("h3", { key: "h" }, "运行状态", h("small", null, "服务端现读")),
+				pageError ? h("div", { className: "dsh-fs-err", key: "err" }, "服务端 API 不可用：" + pageError) : null,
+				!loaded && !pageError ? h("div", { className: "dsh-fs-muted", key: "loading" }, "读取中…") : null,
+				loaded && data ? h("dl", { className: "dsh-fs-facts", key: "facts" }, [
+					h("div", { key: "files" }, [h("dt", null, h("span", { className: "dsh-fs-code" }, "/files"), " 需登录"), h("dd", null, h("span", { className: "dsh-fs-dot" + (data.routes && data.routes.files ? "" : " warn") }), data.routes && data.routes.files ? "正常" : "未注册", data.root ? h("span", { className: "dsh-fs-code" }, data.root) : null)]),
+					h("div", { key: "public" }, [h("dt", null, h("span", { className: "dsh-fs-code" }, "/public"), " 免登录"), h("dd", null, h("span", { className: "dsh-fs-dot" + (data.routes && data.routes.public ? "" : " warn") }), data.routes && data.routes.public ? "正常" : "未注册", data.publicCount != null ? h("span", null, data.publicCount + " 项") : null)]),
+					h("div", { key: "tool" }, [h("dt", null, "agent 工具"), h("dd", null, h("span", { className: "dsh-fs-dot" + (data.tool && data.tool.registered ? "" : " warn") }), data.tool && data.tool.registered ? h("span", null, h("span", { className: "dsh-fs-code" }, "fileserve"), " 已注册") : "未注册")]),
+					h("div", { key: "strict" }, [h("dt", null, "严格公开区"), h("dd", null, h("span", { className: "dsh-fs-dot" + (data.strictPublic ? "" : " warn") }), data.strictPublic ? "已开启 · 拒绝软链/硬链" : "未开启")]),
+					h("div", { key: "api" }, [h("dt", null, "页面 API"), h("dd", null, h("span", { className: "dsh-fs-dot" + (data.api && data.api.registered ? "" : " warn") }), data.api && data.api.registered ? data.api.registered + " 个端点" : "不可用")]),
+					h("div", { key: "inline" }, [h("dt", null, "正文内联上限"), h("dd", null, data.maxInlineBytes === 0 ? "不内联（图片只给文件卡）" : (data.maxInlineBytes != null ? fmtSize(data.maxInlineBytes) : "—"))]),
+					h("div", { key: "ver" }, [h("dt", null, "版本"), h("dd", null, data.version || "—")])
+				]) : null
+			]);
+
+			var generatorSection = h("section", { key: "gen" }, [
+				h("h3", { key: "h" }, "取链接", h("small", null, "私链需登录，公链免登录")),
+				h("div", { className: "dsh-fs-box", key: "box" }, [
+					h("div", { className: "dsh-fs-row", key: "row" }, [
+						h("input", { key: "input", className: "dsh-fs-input", type: "text", value: path, placeholder: "docs/README.md 或 public/demo.md", onChange: function (e) { setPath(e.target.value); }, onKeyDown: function (e) { if (e.key === "Enter") generate(); }, style: { flex: "1", minWidth: "220px" } }),
+						h("button", { key: "browse", type: "button", className: "dsh-fs-btn", onClick: openPicker }, "浏览"),
+						h("div", { key: "seg", className: "dsh-fs-seg" }, [
+							h("button", { key: "f", type: "button", "aria-selected": mode === "files", onClick: function () { setMode("files"); setPickerOpen(false); } }, "私链"),
+							h("button", { key: "p", type: "button", "aria-selected": mode === "public", onClick: function () { setMode("public"); setPickerOpen(false); } }, "公链")
+						]),
+						h("button", { key: "go", type: "button", className: "dsh-fs-btn primary", disabled: busy, onClick: generate }, busy ? "生成中…" : "生成链接")
+					]),
+					h("div", { key: "hint", className: "dsh-fs-muted" }, "路径以服务工作区根为基准；/files 不提供目录页，/public 目录会打开索引页。"),
+					pickerPanel,
+					result ? h("div", { className: "dsh-fs-result", key: "result" }, [
+						h("div", { className: "dsh-fs-row", key: "badge", style: { gap: "8px" } }, [
+							h("span", { className: "dsh-fs-pill " + (result.mode === "public" ? "public" : "private"), key: "p" }, result.mode === "public" ? "公链 · 免登录" : "私链 · 需登录"),
+							result.externalUrl ? null : h("span", { className: "dsh-fs-muted", key: "noext" }, "未设置基址：以下为相对链接")
+						]),
+						h("div", { className: "dsh-fs-url", key: "abs" }, pageLinkTarget(result.url)),
+						h("div", { className: "dsh-fs-url rel", key: "rel" }, "相对路径：" + result.url),
+						h("div", { className: "dsh-fs-row", key: "acts" }, [
+							h("button", { key: "copy", type: "button", className: "dsh-fs-btn", onClick: function () { flashCopy("gen", pageLinkTarget(result.url)); } }, copied === "gen" ? "已复制" : "复制链接"),
+							h("button", { key: "open", type: "button", className: "dsh-fs-btn", onClick: function () { openUrl(pageLinkTarget(result.url)); } }, "打开")
+						])
+					]) : null,
+					genError ? h("div", { className: "dsh-fs-err", key: "err" }, genError) : null
+				])
+			]);
+
+			var files = data && Array.isArray(data.publicRecent) ? data.publicRecent : [];
+			var publicSection = h("section", { key: "pub" }, [
+				h("h3", { key: "h" }, "公开分享区", h("small", null, "免登录 · 任何人可访问")),
+				h("div", { className: "dsh-fs-box", key: "box" }, [
+					h("div", { className: "dsh-fs-row", key: "head", style: { justifyContent: "space-between" } }, [
+						h("span", { className: "dsh-fs-muted", key: "count" }, (data && data.publicCount != null ? data.publicCount : 0) + " 个文件 · 只显示最近 " + files.length + " 个"),
+						h("button", { key: "idx", type: "button", className: "dsh-fs-btn", onClick: function () { openUrl((data && data.origin ? data.origin : pageOrigin()) + "/public/"); } }, "打开索引页")
+					]),
+					files.length === 0 ? h("div", { className: "dsh-fs-muted", key: "empty" }, "公开区暂无文件。") : h("ul", { className: "dsh-fs-files", key: "list" }, files.map(function (f) {
+						var url = "/public/" + encodeURIComponent(f.name) + (f.directory ? "/" : "");
+						return h("li", { key: f.path || f.name }, [
+							h("span", { className: "dsh-fs-fname", key: "n" }, (f.directory ? "📁 " : "📄 ") + f.name + (f.directory ? "/" : "")),
+							h("span", { className: "dsh-fs-fmeta", key: "m" }, (f.directory ? "目录" : fmtSize(f.size)) + " · " + fmtTime(f.mtime)),
+							h("button", { key: "c", type: "button", className: "dsh-fs-btn ghost", onClick: function () { flashCopy("f:" + f.name, pageLinkTarget(url)); } }, copied === "f:" + f.name ? "已复制" : "复制"),
+							h("button", { key: "o", type: "button", className: "dsh-fs-btn", onClick: function () { openUrl(pageLinkTarget(url)); } }, "打开")
+						]);
+					})),
+					h("div", { key: "hint", className: "dsh-fs-muted" }, "公链不要把敏感文件放进来；/public 下的软链、硬链会被拒绝。")
+				])
+			]);
+
+			var settingsSection = h("section", { key: "set" }, [
+				h("h3", { key: "h" }, "设置", h("small", null, "外链基址：全局唯一，改后所有会话生效")),
+				h("div", { className: "dsh-fs-setting", key: "box" }, [
+					h("div", { className: "dsh-fs-row", key: "head", style: { justifyContent: "space-between" } }, [
+						h("span", { key: "l" }, "外链基址"),
+						h("span", { key: "chip", className: "dsh-fs-pill " + sourceCls }, sourceLabel)
+					]),
+					h("div", { className: "dsh-fs-row", key: "inputrow" }, [
+						h("input", { key: "i", className: "dsh-fs-input", type: "text", value: originValue, placeholder: "https://example.com", spellCheck: false, onChange: function (e) { setOrigin(e.target.value); setOriginDirty(true); setSaveMsg(""); } }),
+						h("button", { key: "auto", type: "button", className: "dsh-fs-btn", onClick: function () { setOrigin(pageOrigin()); setOriginDirty(true); setSaveMsg(""); } }, "使用当前页面地址"),
+						h("button", { key: "save", type: "button", className: "dsh-fs-btn primary", disabled: busy, onClick: function () { saveOrigin("manual"); } }, "保存"),
+						h("button", { key: "reset", type: "button", className: "dsh-fs-btn ghost", disabled: busy, onClick: function () { saveOrigin("auto"); } }, "恢复自动")
+					]),
+					h("div", { key: "hint", className: "dsh-fs-muted" }, originHintText),
+					h("div", { key: "limitrow", className: "dsh-fs-row" }, [
+						h("span", { key: "l" }, "正文内联图片上限"),
+						h("input", { key: "i", className: "dsh-fs-input", type: "number", min: "0", step: "1048576", value: limitDirty ? limit : (data && data.maxInlineBytes != null ? String(data.maxInlineBytes) : ""), onChange: function (e) { setLimit(e.target.value); setLimitDirty(true); setSaveMsg(""); }, style: { flex: "0 0 170px" } }),
+						h("button", { key: "save", type: "button", className: "dsh-fs-btn primary", disabled: busy, onClick: saveLimit }, "保存上限")
+					]),
+					h("div", { key: "limithint", className: "dsh-fs-muted" }, "单位字节；0 表示一律不内联；超过上限的图片只给文件卡与外链。默认 52428800（50 MiB，与宿主 /api/file 上限对齐）。"),
+					h("div", { key: "testrow", className: "dsh-fs-row" }, [
+						h("span", { key: "tl", className: "dsh-fs-muted" }, "测试链接："),
+						testUrl ? h("span", { key: "tu", className: "dsh-fs-url", style: { fontSize: "11.5px" } }, testUrl) : h("span", { key: "tn", className: "dsh-fs-muted" }, "（基址为空，先自动获取或手动填写）"),
+						testUrl ? h("button", { key: "tc", type: "button", className: "dsh-fs-btn ghost", onClick: function () { flashCopy("test", testUrl); } }, copied === "test" ? "已复制" : "复制") : null,
+						testUrl ? h("button", { key: "to", type: "button", className: "dsh-fs-btn", onClick: function () { openUrl(testUrl); } }, "试用") : null
+					]),
+					saveMsg ? h("div", { key: "msg", className: /已/.test(saveMsg) ? "dsh-fs-ok" : "dsh-fs-err" }, saveMsg) : null,
+					h("div", { key: "future", className: "dsh-fs-future" }, "预留：公开区开关、默认私链/公链等设置以后加在这里；状态文件按 key 扩展（0.7.0 已加正文内联上限）。")
+				])
+			]);
+
+			var securitySection = h("section", { key: "sec" }, [
+				h("h3", { key: "h" }, "安全说明"),
+				h("div", { className: "dsh-fs-note", key: "box" }, [
+					h("div", { key: "1" }, h("b", null, "只读"), "：两条路由只接受 GET/HEAD。"),
+					h("div", { key: "2" }, h("b", null, "敏感黑名单"), "：ENV.md、dotfile、credentials*、.pem/.key/.pat/.token、SSH 私钥名；请求路径与 realpath 真实路径双查。"),
+					h("div", { key: "3" }, h("b", null, "公链加严"), "：拒绝软链/硬链，目录索引隐藏；真实路径必须在 public 根内。"),
+					h("div", { key: "4" }, h("b", null, "已知残留"), "：/files 下的硬链仍无法按路径识别；/files/*.html 目前按同源 HTML 执行脚本，是否加沙箱待定。")
+				])
+			]);
+
+			return h("div", { className: "dsh-fs" }, [statusSection, generatorSection, publicSection, settingsSection, securitySection]);
+		}
+
+		// ─────────────────────────────────────────────────────────────
+		// 聊天工具卡：tool.call.toolview key=fileserve
+		// ─────────────────────────────────────────────────────────────
+		function FileserveToolCard(props) {
+			var phase = props.phase;
+			var block = props.block;
+			var copiedState = React.useState(false);
+			var copied = copiedState[0];
+			var setCopied = copiedState[1];
+
+			if (phase !== "result") {
+				return h("div", { className: "dsh-fs-tool" }, [
+					h("span", { className: "dsh-fs-tico", key: "i" }, iconDoc()),
+					h("span", { className: "dsh-fs-tmain", key: "m" }, [
+						h("span", { className: "dsh-fs-tname", key: "n" }, "文件服务"),
+						h("span", { className: "dsh-fs-tpath", key: "p" }, phase === "preparing" ? "准备中…" : "正在生成链接…")
+					])
+				]);
+			}
+			var meta = block && block.meta && typeof block.meta === "object" ? block.meta : null;
+			if (!meta || !meta.url) {
+				return h("div", { className: "dsh-fs-tool" }, [
+					h("span", { className: "dsh-fs-tico", key: "i" }, iconDoc()),
+					h("span", { className: "dsh-fs-tmain", key: "m" }, [h("span", { className: "dsh-fs-tname", key: "n" }, "文件服务"), h("span", { className: "dsh-fs-tpath", key: "p" }, "已生成链接")])
+				]);
+			}
+			var target = cardTarget(meta);
+			var isDir = meta.directory === true;
+			return h("div", { className: "dsh-fs-tool" }, [
+				h("span", { className: "dsh-fs-tico", key: "i" }, isDir ? iconFolder() : iconDoc()),
+				h("span", { className: "dsh-fs-tmain", key: "m" }, [
+					h("span", { className: "dsh-fs-tname", key: "n" }, (meta.name || "文件") + (isDir ? "/" : "")),
+					h("span", { className: "dsh-fs-tpath", key: "p", title: target }, (meta.path || "") + (meta.size ? " · " + fmtSize(meta.size) : ""))
+				]),
+				h("span", { className: "dsh-fs-pill " + (meta.mode === "public" ? "public" : "private"), key: "b" }, meta.mode === "public" ? "公链" : "私链"),
+				h("span", { className: "dsh-fs-tacts", key: "a" }, [
+					h("button", { key: "o", type: "button", className: "dsh-fs-btn primary", disabled: !target, title: target, onClick: function () { openUrl(target); } }, "打开"),
+					h("button", { key: "c", type: "button", className: "dsh-fs-btn ghost", disabled: !target, title: target, onClick: function () { copyText(target).then(function () { setCopied(true); setTimeout(function () { setCopied(false); }, 1200); }, function () { /* ignore */ }); } }, copied ? "已复制" : "复制"),
+					!isDir && typeof props.openFile === "function" ? h("button", { key: "s", type: "button", className: "dsh-fs-btn ghost", onClick: function () { try { props.openFile(meta.absolutePath || meta.path); } catch (e) { /* ignore */ } } }, "侧栏") : null
+				])
+			]);
+		}
+
+		function iconDoc() {
+			return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, [
+				h("path", { key: "a", d: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" }),
+				h("path", { key: "b", d: "M14 3v5h5" })
+			]);
+		}
+
+		function iconFolder() {
+			return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, [
+				h("path", { key: "a", d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" })
+			]);
+		}
+
+		// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3 契约） ──
+		var PANEL_ID = "fileserve";
+		var PANEL_ORDER = 65;
+		var PANEL_NS = NS + "-panel";
+		var PANEL_DICT = {
+			zh: { "page.title": "文件服务", "page.sub": "只读文件服务与公开区；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "文件服务" },
+			en: { "page.title": "File server", "page.sub": "Read-only file service and public area; same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "File server" }
+		};
+		var PP_CSS = [
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary,#0f1115)}",
+			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
+			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary,#0f1115)}",
+			".dsh-pp-headtext{min-width:0}",
+			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
+			".dsh-pp-sub{color:var(--dsw-alias-label-secondary,#61666b);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-body{margin-top:16px;min-width:0}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:12px;background:var(--dsw-alias-bg-layer-1,#fff);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
+			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary,#979da6);font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.16));background:var(--dsw-alias-bg-layer-2,#f5f6f7);cursor:pointer;transition:background .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary,#4176e6);border-color:var(--dsw-alias-state-business-primary,#4176e6)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+		].join("");
+		function injectPageCss() {
+			try {
+				if (!document.getElementById("dsh-pp-css-fileserve")) {
+					var st = document.createElement("style");
+					st.id = "dsh-pp-css-fileserve";
+					st.textContent = PP_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式注入失败不影响功能 */ }
+		}
+		var FILESERVE_ICON_WHALE = "M95.94 18.65C96.89 17.94 97.77 17.15 98.78 16.53C100.26 15.63 102.06 15.03 103.78 14.85C105.1 14.71 106.45 14.86 107.77 14.7C109.17 14.53 110.56 13.73 111.62 12.85C112.44 12.17 114.71 8.6 116.39 10.53C117.44 11.74 116.8 14.26 116.61 15.35C115.47 22.03 111.62 27.76 105.22 30.36C104.32 30.73 103.39 31.02 102.45 31.26C101.35 31.53 98.63 31.14 98.57 32.96C98.53 34.19 98.73 35.43 98.6 36.66C98.4 38.56 98.02 40.44 97.61 42.3C96.09 49.22 93.71 55.68 89.71 61.56C87.44 64.9 85.27 66.81 82.6 70.15C82.53 70.23 82.62 70.39 82.7 70.46C82.94 70.68 83.21 70.86 83.51 70.98C84.85 71.54 86.25 71.93 87.58 72.49C89.17 73.16 94.4 74.12 93.14 77.27C93.02 77.57 92.87 77.87 92.64 78.1C92.02 78.73 91.16 79.08 90.31 79.25C86.16 80.07 82.27 80.06 78.08 79.26C76.67 78.99 75.35 77.7 73.95 78.03C72.1 78.47 70.92 80.34 69.31 81.35C66.59 83.06 63.77 84.35 60.68 85.22C52 87.67 42.07 87.51 33.54 84.54C22.88 80.82 13.64 72.76 8.26 62.88C5.64 58.07 4.04 52.72 3.37 47.3C2.88 43.31 2.84 40.01 3.46 36.03C4.92 26.66 10.36 17.8 18.44 12.74C20.82 11.25 23.64 9.93 26.41 9.36C30.85 8.45 33.73 8.05 38.3 8.24C40.52 8.33 42.74 9.27 44.94 8.93C64.65 5.93 48.74 6.18 57.78 5.2C59.84 4.98 61.01 5.03 62.99 5.59C63.34 5.69 63.87 6.06 63.89 6.5C63.92 7.21 62.77 7.39 62.19 7.81C60.53 9.02 59.28 10.99 59.81 13.08C60.71 16.63 66.75 19.54 68.21 20.85C72.07 24.33 75.19 28.65 79.38 31.72C80.63 32.64 81.92 33.51 83.25 34.31C83.68 34.57 85.48 35.69 86.45 35.44C86.64 35.39 86.77 35.2 86.86 35.03C87.09 34.57 87.21 34.06 87.37 33.57C87.61 32.84 89 30.34 87.87 29.34C84.92 26.73 83.8 26.51 81.85 23.32C79.06 18.75 78.34 13.34 79.46 8.15C79.78 6.68 80.47 4.52 81.57 3.4C82.11 2.85 83.21 2.94 83.55 3.7C84.94 6.81 84.28 7.28 86.36 9.38C87.5 10.53 90.93 11.92 91.68 12.38C93.16 13.3 94.25 14.47 95.01 16.03C95.42 16.86 95.63 17.78 95.94 18.65ZM72.3 77.02C67.93 73.54 66.83 73.01 63.28 68.99C58.07 63.11 54.3 56.18 49.4 50.07C42.53 41.5 32.84 35.65 22.1 33.51C21.07 33.3 20.02 33.13 18.97 33.04C16.45 32.82 14.46 33.01 11.94 33.58C11.61 33.65 11.3 33.85 11.06 34.09C10.52 34.64 10.48 35.5 10.52 36.2C10.74 40.02 11.23 43.37 12.33 47.12C12.99 49.36 13.82 51.56 14.78 53.69C16.51 57.54 18.93 61.76 21.95 64.84C23.43 66.35 24.94 67.82 26.56 69.18C27.8 70.23 29.14 71.16 30.51 72.04C31.47 72.66 32.48 73.21 33.53 73.68C34.49 74.11 36.39 74.56 37.48 74.67C38 74.72 38.52 74.73 39.04 74.69C39.5 74.65 39.97 74.6 40.4 74.43C40.94 74.22 41.45 73.91 41.92 73.56C43.58 72.32 40.44 68.27 40.32 67.99C40.1 67.49 40.01 66.94 39.93 66.4C39.88 66.03 39.87 65.64 39.92 65.27C40.22 62.9 43.7 64.58 44.66 65.05C46.98 66.18 50.46 68.6 52.35 69.97C56.54 73.01 59.71 76.34 64.91 77.07C67.48 77.43 68.42 77.43 70.8 77.31C72.15 77.24 71.82 77.5 72.3 77.02ZM62.25 39.14C62.62 39.39 62.93 39.76 63.36 39.89C66.31 40.8 65.76 39.65 67.63 41.32C69.09 42.63 68.21 45.21 68.22 46.66C68.23 47.79 68.89 49.02 69.71 49.77C70.95 50.9 72.65 52.19 74.48 52.01C75.39 51.92 76.28 51.66 77.16 51.39C77.49 51.29 78.43 50.83 78.6 50.39C79.12 49.06 78.38 47.96 77.69 46.79C75.45 42.99 74.51 41.83 71.46 38.89C70.8 38.25 69.57 37.38 68.68 37.01C68.14 36.78 67.57 36.61 67 36.48C65.43 36.13 62.82 36.23 62.16 38.08C62.04 38.41 62.22 38.79 62.25 39.14ZM62.84 43.55a1.36 1.36 0 1 0 2.72 0a1.36 1.36 0 1 0 -2.72 0Z";
+		var FILESERVE_ICON_GLYPH = [
+			React.createElement("path", { d: "M0.55 2.6a1.15 1.15 0 0 1 1.15-1.15h3.15a1.15 1.15 0 0 1 1.15 1.15v.25h4.55a1.15 1.15 0 0 1 1.15 1.15v5.85a1.15 1.15 0 0 1-1.15 1.15H1.7a1.15 1.15 0 0 1-1.15-1.15z" }),
+		];
+		function FILESERVE_ICON(props) {
+			var size = props && props.size ? props.size : 18;
+			return React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "currentColor", color: "light-dark(#0577b4,#069be9)", "aria-hidden": "true" }, [
+				React.createElement("path", { key: "whale", transform: "translate(0.46 12.05) scale(0.13158)", fillRule: "evenodd", d: FILESERVE_ICON_WHALE }),
+				React.createElement("g", { key: "glyph", transform: "translate(11.35 1.15) scale(0.88)" }, FILESERVE_ICON_GLYPH)
+			]);
+		}
+		function EntrySwitch(props) {
+			var t = props.t;
+			var on = props.on === true;
+			return h("div", { className: "dsh-pp-entry", "data-pp-entry": BUNDLE_ID, "data-on": on ? "1" : "0" }, [
+				h("div", { className: "dsh-pp-entry-main", key: "m" }, [
+					h("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
+					h("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
+				]),
+				h("button", {
+					key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false",
+					"aria-label": t("entry.label"), className: "dsh-pp-sw", "data-pp-switch": "sidebar-entry",
+					disabled: props.busy === true, onClick: function () { props.onToggle(!on); }
+				})
+			]);
+		}
+		function FileservePageWithEntry(props) {
+			var t = props.entryT || props.t;
+			var snap = props.useFs(function (s) { return s; });
+			var busyS = React.useState(false);
+			var busy = busyS[0], setBusy = busyS[1];
+			var on = !!(snap && snap.data && snap.data.ui && snap.data.ui.sidebarEntry === true);
+			function toggle(next) {
+				if (busy) return;
+				setBusy(true);
+				Promise.resolve(props.savePluginUi({ sidebarEntry: next === true })).then(function () { setBusy(false); }, function () { setBusy(false); });
+			}
+			return h(React.Fragment, null, [
+				h(EntrySwitch, { key: "entry", t: t, on: on, busy: busy, onToggle: toggle }),
+				h(FileservePage, Object.assign({}, props, { key: "card" }))
+			]);
+		}
+		function PanelPage(props) {
+			var t = props.pageT || props.t;
+			return h("div", { className: "dsh-pp-page", "data-pp-page": BUNDLE_ID }, [
+				h("div", { className: "dsh-pp-inner", key: "in" }, [
+					h("div", { className: "dsh-pp-head", key: "hh" }, [
+						h("span", { className: "dsh-pp-ico", key: "i" }, h(FILESERVE_ICON, { size: 22 })),
+						h("div", { className: "dsh-pp-headtext", key: "tx" }, [
+							h("div", { className: "dsh-pp-title", key: "tt" }, t("page.title")),
+							h("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
+						])
+					]),
+					h("div", { className: "dsh-pp-body", key: "b" }, h(FileservePageWithEntry, props))
+				])
+			]);
+		}
+		/** 入口显隐同步：开 ⇒ panellist 行；关 ⇒ 注销侧栏行并在「更多」菜单注入一行（main 常驻）。 */
+		function syncSidebarEntry(ctx, opts) {
+			var offPanel = null, offMenu = null;
+			function apply(state) {
+				var on = !!(state && state.loaded && state.data && state.data.ui && state.data.ui.sidebarEntry === true);
+				if (on && !offPanel) {
+					offPanel = ctx.slots.inject("sidebar.panellist", function () {
+						return ctx.slots.register({ name: "sidebar.panellist", id: opts.id, order: opts.order, locale: opts.ns, label: function () { return opts.t("page.title"); } }, opts.icon);
+					});
+				} else if (!on && offPanel) { offPanel(); offPanel = null; }
+				if (!on && !offMenu) {
+					offMenu = ctx.slots.inject("sidebar.panellist.actions", function () {
+						return ctx.slots.register({ name: "sidebar.panellist.actions", id: opts.id, order: (opts.order || 0) - 100, locale: opts.ns, inject: function () { return { panelId: opts.id }; } }, opts.menuRow);
+					});
+				} else if (on && offMenu) { offMenu(); offMenu = null; }
+			}
+			apply(opts.store.getSnapshot());
+			ctx.effect(function () { return opts.store.subscribe(function () { apply(opts.store.getSnapshot()); }); }, "ui-fileserve: sidebar entry sync");
+		}
+		/** 「更多」菜单行：点开 ⇒ onOpen(panelId)。 */
+				/** 隐藏入口收起在「更多」菜单时，宿主的 sidebar.onOpen 只认已注册 panellist 的 id（未注册 ⇒ 静默无操作）⇒ 直接走 layout 服务切换 main 面板。 */
+		function openPanelViaLayout(ctx, id) {
+			if (!id) return false;
+			try {
+				var layout = ctx && ctx.layout;
+				if (!layout && ctx && typeof ctx.get === "function") { try { layout = ctx.get("layout", false); } catch (e) { layout = null; } }
+				if (layout && typeof layout.selectPanel === "function") { layout.selectPanel(id); return true; }
+			} catch (e) { /* 回落宿主 onOpen */ }
+			return false;
+		}
+		function makeEntryMenuRow(IconComp, ctx) {
+			return function EntryMenuRow(props) {
+				var t = props.t;
+				var primitives = null;
+				try { primitives = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { primitives = null; }
+				if (primitives && primitives.MenuItemButton) {
+					return h(primitives.MenuItemButton, {
+						icon: h(IconComp, { size: 16 }),
+						onSelect: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} }
+					}, t("entry.menu"));
+				}
+				return h("button", { type: "button", className: "dsh-pp-menu-row", onClick: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} } }, [
+					h("span", { key: "i", className: "dsh-pp-ico" }, h(IconComp, { size: 16 })),
+					h("span", { key: "l" }, t("entry.menu"))
+				]);
+			};
+		}
+		// ── 左栏常驻入口与统一页壳结束 ──
+		// ─────────────────────────────────────────────────────────────
+		// 注册
+		// ─────────────────────────────────────────────────────────────
+		var inject = ["slots", "locale", "connection", "layout"];
+
+		function apply(ctx) {
+			injectCss();
+			injectPageCss();
+			// 正文历史链接按最新基址解析（0.5.0 全局化；只作用于 /files、/public 路由）
+			installLinkInterceptor();
+			try {
+				ctx.effect(function () {
+					return ctx.locale.register(NS, { zh: {}, en: {} });
+				}, "ui-fileserve: dictionaries");
+			} catch { /* locale 不可用不阻塞 */ }
+			ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-fileserve: panel dictionaries");
+
+			var controller = createController(ctx.get("connection"));
+			var tPage = function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } };
+			var cardInjected = function () {
+				return {
+					hooks: { fs: controller.store },
+					refresh: controller.refresh,
+					resolve: controller.resolve,
+					setOrigin: controller.setOrigin,
+					list: controller.list,
+					savePluginUi: controller.saveUi,
+					saveSettings: controller.saveSettings,
+					pageT: tPage,
+					entryT: tPage
+				};
+			};
+			syncSidebarEntry(ctx, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, store: controller.store, icon: FILESERVE_ICON, menuRow: makeEntryMenuRow(FILESERVE_ICON, ctx), t: tPage });
+			ctx.slots.inject("main", function () {
+				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: cardInjected }, PanelPage);
+			});
+			try {
+				ctx.slots.inject("plugins.bundle.config", function () {
+					return ctx.slots.register({
+						name: "plugins.bundle.config",
+						key: BUNDLE_ID,
+						locale: NS,
+						inject: cardInjected
+					}, FileservePageWithEntry);
+				});
+			} catch { /* 插件页槽不可用 ⇒ 仅工具/路由可用 */ }
+
+			try {
+				ctx.slots.inject("tool.call.toolview", function () {
+					return ctx.slots.register({
+						name: "tool.call.toolview",
+						key: TOOL_NAME,
+						locale: NS
+					}, FileserveToolCard);
+				});
+			} catch { /* 工具卡槽不可用 ⇒ 通用工具行 */ }
+		}
+
+		exports.inject = inject;
+		exports.apply = apply;
+		return module.exports;
+	}
+});

@@ -5,6 +5,81 @@ window.__ModuleLoader__.load({
 		var exports = module.exports;
 		var React = require("react");
 
+		/* ★0.11.26（P3k）：**客户端版本**（交互卡底部标记与 window 诊断共用一处；只改版本号一处即可）。
+		   0.11.25 的“新卡稳定门”已按仲裁口径整段移除（回到 0.11.24 渲染路径），版本标记能力保留。
+		   0.11.27（P3l）：校准 QueuePanel 固定高度（92→120 / 380→408），见 QueuePanel 高度常量注释。
+		   0.11.28（P3l2）：openPanel（队列列表态）骨架阶段按就绪高度渲染（短常量 +28），修 393→421 台阶。
+		   0.11.29（P3m）：活动触发改“立即取数 + 短突发（+200/+500/+1000/+1800，最多 4 次）”，首帧不再等 400ms 去抖。
+		   0.11.30（P3n）：队列面板去掉内层滚动（滚动统一交页面）+ 分页“再显示 20 条”+ 骨架自然高度 + ROOM 诊断。
+		   0.11.31（P3o）：骨架可见化（主题自适应底色+1.2s pulse+“加载中…”）+ RENDER 重叠遥测 __DSH_NOTICE_OVERLAP__。
+		   0.11.32（P3p）：overlap 改嵌进已白名单的 payload.bottom.overlap（顶层新键会被端点丢弃）；窗口直读同源保留。
+		   0.11.34（P3r）：overlap 自限 ≤600B（bottom 约 260B ⇒ 合计 ≤900B），超长按 stack、host、pairs 顺序裁剪；
+		   版本常量/卡底标记/window 版本统一 0.11.34。
+		   0.11.35（P3s）：生产遥测实证两张卡回落同一 fallback 锚 ⇒ 渲染后 rect 相交时推进 marginTop（overlapNudge）；
+		   队列卡全框架首帧（QUEUE_FRAME_H=419 占位 + 禁用态按钮）+ reload 队列缓存（5s）。
+		   0.11.36（P3t）：QUEUE_FRAME_H=419 改作**整卡目标高度**（面板只填满剩余空间，数据到达 ±4 不跳）；
+		   缓存同步进 useState 初值（首帧即完整面板）；__DSH_NOTICE_OVERLAP_CHECK__ 供 VM 注入后手触发护栏。
+		   0.11.56（cost-kv，2026-11-28）：用户口述「这个卡片在手机上换行有问题 不好看」（/cost 卡子 agent 行金额逐字折行）——
+		   ① renderKvRows：值是纯金额的 kv 行改两列（标签可换行、金额 nowrap 右对齐 600），非金额行逐字不变；
+		   ② cost v2 卡头：去整行 nowrap；标题 flex:1 1 auto 可换行；trigger 去 maxWidth:42%+nowrap 随标题换行（旧写法 390/430 下溢出卡外 41–113px、箭头被推出卡外且关键信息被截断）。
+		   真 Chromium 读数：319/359 金额折行 9/7→0 行、标签越界 +159/+119→0px、卡高 1272/1112→752/692px；680 宽与旧版逐项相等。
+		   0.11.55（P4n）：用户口径“删掉横幅最上面那个按钮，只保留横幅展开后队列任务旁的二合一按钮；不要再看 20 条” ——
+		   删除头部 22px 胶囊与 dsh-qbtn 收起/队列按钮；右侧箭头(▸/▾)为唯一折叠开关（折叠=56px 紧凑条、无展开按钮/facts/面板）；
+		   展开面板按钮行 [刷新]+一个二合一（收起=默认3条 ⇄ 展开=23 条）；删除“再显示 20 条”分页入口。
+		   0.11.54（P4m）：用户口径“收起后整张队列卡不要再显示（不要 56px 折叠条）；展开后卡片上队列旁的收起/展开二合一” ——
+		   队列卡手动收起 ⇒ 只保留 22px 胶囊按钮（data-notice-q-toggle="collapsed"，文案“队列”），点击恢复整卡 405；
+		   展开态头部只有一个切换（data-notice-q-toggle="expanded"，title“收起任务队列”）；面板与分页的 [展开][收起] 按钮删除。
+		   会话级内存 Map 按 cardId 记录（刷新重置）。
+		   0.11.53（P4l）：P4l 结论 —— 算法对但真实 turntail 路径 rootRef 无 DOM 锚 ⇒ closest 为 null ⇒ unknown/no-row，
+		   且 TLDBG.fold 没写。修：兜底查询 document.querySelector('[data-chat-node-key$="turn-tail'+turnNo+'"]') 并缓存；
+		   ref callback 挂载后强制重算；每次 compute 无条件写 TLDBG.fold（含 no-row/unknown/anchored）；queue:folded 记 skipped。
+		   0.11.52（P4k）：P4k 真机给出 unknown 原因 —— turn-tail 尾号是**回合号**（9:turn-tail8 ⇒ 8），process 行
+		   flowKey 里 202 是全局 anchor seq（两套编号）；改为**回合边界法**：turnNo=turn-tail(\d+)$；向前遍历
+		   previousElementSibling ≤40，遇 turn-process<turnNo> 结尾即回合边界停止；收集有 [aria-expanded]/[data-step-process-body]
+		   的候选；无边界 ⇒ unknown/no-boundary（fail-open）；folded=全部候选有隐藏体且无 aria-expanded=true；
+		   折叠结果写入 __DSH_NOTICE_TLDBG__[turnNo].fold 供 VM 直读。
+		   0.11.51（P4j）：折叠判定遥测落库 —— 所有 queue 卡（turntail+node 路径）判定快照最近 ≤3 条写进
+		   RENDER 的 bottom.fold（每项 ≤80B：cardId前8/routed/turn/seq/state/reason/rowKey前24）；node 路径也尝试判定，
+		   fail-open 但必记 reason；store.js bottom 白名单放行 fold（保留优先级最高）。
+		   0.11.50（P4i）：P4i 实测 DOM —— turn-tail 行向上 6 层是整列 .EvIC1a_column（含全列 process body）⇒ 必 unknown；
+		   改为**列内兄弟行**判定：row.parentElement 向前遍历 previousElementSibling（≤8，跳过 h=0），按
+		   data-chat-node-key 尾号 seq 与候选 data-chat-flow-key 的 turn-tail<seq>/anchor-<seq> 匹配同回合；
+		   folded = 命中行有 [data-step-process-body][hidden] 且无 [aria-expanded="true"]；尾号缺失/不匹配 fail-open。
+		   0.11.49（P4h）：用户“任务折叠的时候不要显示队列，展开再显示” —— HistoryTurnTail 用 useTurnFolded(turnNo)
+		   判定回合折叠（[data-step-process-body][hidden] / aria-expanded，fail-open unknown 不藏），folded 时只藏 queue 卡；
+		   MutationObserver（150ms 节流）+ resize 重算，卸载清理；诊断 window.__DSH_NOTICE_FOLD__。
+		   0.11.48（P4g）：用户“数据可以是加载中，不一定是要缓存数据，毕竟不是实时的不太好” —— 队列面板**不再用缓存
+		   数据当最终渲染**：首帧即使 QUEUE_CACHE 命中也不渲染旧数据，显示“加载中…”并立即发新请求，新数据回来再替换；
+		   卡壳（头/facts/加载中骨架）首帧即渲染，H3=405 高度不变。
+		   0.11.47（P4f）：用户“queue 还是有点延迟”（已定位链路延迟非性能）—— notice/banner 事件到达即触发取数
+		   （1 秒内合并、已有突发在排只 merged）；轮询 2000→1500ms；命令活动突发 [0,80,200,450]；
+		   诊断 window.__DSH_NOTICE_LAT__；不改 store/index/taskqueue。
+		   0.11.45（P4c）：用户反馈“卡片太高/空白多、出现太慢” —— 彻底去掉展开态固定高度（QUEUE_PANEL_H 删除，
+		   面板/骨架按内容自然高度，骨架 3 行占位行高与真实行一致）；取数突发改 [0,100,300,700]ms + 轮询 2000ms；
+		   卡片壳（头/facts/骨架）随 store 条目当帧渲染，不等队列数据。
+		   0.11.44（P4b）：**队列取数改模块级单例 store**（不绑定组件生命周期）—— 0.11.43 的 alive/代际守卫把结果静默丢弃
+		   （fetchStart=1、fetchOk/fetchFail 全空、29 卡全骨架）：单飞结果无条件写 QUEUE_STORE 缓存 + notify 所有订阅者；
+		   fetchFail 时所有无数据面板显示错误态；诊断计数在缓存写入成功/失败时都更新。
+		   0.11.43（P3z-fix）：**紧急回归修** —— 0.11.42 在 QueuePanel 内裸用 `panelOpen`（该变量只在卡外层组件定义）⇒
+		   QueuePanel 渲染时 ReferenceError，React 卡片树整体崩溃 ⇒ “卡片一个都出不来”（生产已回滚 0.11.41）。
+		   修法：openPanel 由卡渲染处经 props 传入 QueuePanel（openPanelMode），effect 依赖用布尔值。
+		   0.11.42（P3z）：用户验收两点 —— ① 骨架高度=就绪高度（固定 QUEUE_PANEL_H 常量，数据到达不跳）；
+		   ② 重开 PWA 卡“加载中”：!data 时每 2s 自动重拉（最多 3 次）、收起→展开立即重拉、alive/generation 防旧 promise 覆盖、
+		   缓存优先渲染。版本 0.11.42。
+		   0.11.41（P3y）：修**僵尸骨架卡**（fetch 未回/未发出 ⇒ 骨架无限挂）—— QueuePanel 挂载无条件取数、单飞 + 3s 超时
+		   （失败 1.5s 重试一次）、再失败显示“队列加载失败 · 点击重试”错误态；诊断 window.__DSH_NOTICE_QUEUE_DIAG__。
+		   0.11.40（P3x）：折叠态 queue 卡不再套 419（折叠壳 height:56 !important 与 inline minHeight:419 打架 ⇒ 大空卡）——
+		   卡根 minHeight/flex、面板 flex:1、骨架占位**只在展开态 + queue + panelOpen** 生效；折叠态回折叠壳 56px。
+		   0.11.39（P3w）：生产实证 node 轨两条宿主行本身叠 84px（不是同栈兄弟）；兜底去重叠改**相邻卡对推进 wrapper marginTop**：
+		   need=(a.top+a.height+8)−b.top、持久 Map 重放、同一对只推一次、≤5 轮/2s 收敛、data-notice-overlap-push 标记。
+		   0.11.38（P3v）：**结构修复** —— turntail/shared-parent 同父多卡改输出单个 data-notice-stack 纵向栈容器
+		   （flex column gap8），不再多个独立 sibling；护栏 marginTop 持久化（重渲染不丢）；queue 卡根 border-box；
+		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
+		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
+		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
+		var NB_CLIENT_VER = "0.11.56";
+		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
+
 		// =====================================================================
 		// DSH 通知横幅 (dsh-notice-banner)
 		//
@@ -50,7 +125,7 @@ window.__ModuleLoader__.load({
 		// v0.4.0, 零 token) 实时拉列表, 排队任务可 编辑(textarea)/保存/取消/立即派发,
 		// 已派发/已取消只读 —— "派发前可编辑, 下发了一切方休"。
 		//
-		// v0.5.0: 面板改手风琴卡片式 —— 默认只露约 3 行 (92px), 点任务行展开该任务
+		// v0.5.0: 面板改手风琴卡片式 —— 默认只露约 3 行 (120px，0.11.27 起), 点任务行展开该任务
 		// 完整卡片 (完整内容+全部控件, 每次一条), 面板可整体放大滚动; 状态色
 		// 排队中=蓝 / 已派发=绿 / 已取消=琥珀橙; 已派发/已取消弱化+划线只读。
 		//
@@ -76,37 +151,37 @@ window.__ModuleLoader__.load({
 
 		var PALETTE = {
 			cost: {
-				accent: "#f59e0b",
-				accentSoft: "#f7ad31",
-				bg: "linear-gradient(180deg, rgba(245,158,11,0.15), rgba(245,158,11,0.05))",
-				border: "rgba(245,158,11,0.25)",
+				accent: "#ff8964",
+				accentSoft: "#ff622c",
+				bg: "linear-gradient(180deg, rgba(255,137,100,0.15), rgba(255,137,100,0.05))",
+				border: "rgba(255,137,100,0.25)",
 				badgeText: "#241a02",
 				body: "var(--dsw-alias-label-primary, #e8d9b8)",
 				meta: "var(--dsw-alias-label-secondary, #9aa3b2)"
 			},
 			notify: {
-				accent: "#22c55e",
-				accentSoft: "#4ed17e",
-				bg: "linear-gradient(180deg, rgba(34,197,94,0.14), rgba(34,197,94,0.05))",
-				border: "rgba(34,197,94,0.25)",
+				accent: "#0cc27a",
+				accentSoft: "#02aa6b",
+				bg: "linear-gradient(180deg, rgba(12,194,122,0.15), rgba(12,194,122,0.05))",
+				border: "rgba(12,194,122,0.25)",
 				badgeText: "#0c1f14",
 				body: "var(--dsw-alias-label-primary, #d9f0e2)",
 				meta: "var(--dsw-alias-label-secondary, #9aa3b2)"
 			},
 			queue: {
-				accent: "#4176e6",
-				accentSoft: "#5b8bf0",
-				bg: "linear-gradient(180deg, rgba(65,118,230,0.16), rgba(65,118,230,0.05))",
-				border: "rgba(65,118,230,0.25)",
+				accent: "#03b8e3",
+				accentSoft: "#00a2c7",
+				bg: "linear-gradient(180deg, rgba(3,184,227,0.15), rgba(3,184,227,0.05))",
+				border: "rgba(3,184,227,0.25)",
 				badgeText: "#0d1a33",
 				body: "var(--dsw-alias-label-primary, #dbe6f7)",
 				meta: "var(--dsw-alias-label-secondary, #9aa3b2)"
 			},
 			balance: {
-				accent: "#a78bfa",
-				accentSoft: "#8b5cf6",
-				bg: "linear-gradient(180deg, rgba(167,139,250,0.16), rgba(167,139,250,0.05))",
-				border: "rgba(167,139,250,0.25)",
+				accent: "#f89002",
+				accentSoft: "#db7e02",
+				bg: "linear-gradient(180deg, rgba(248,144,2,0.15), rgba(248,144,2,0.05))",
+				border: "rgba(248,144,2,0.25)",
 				badgeText: "#1b1033",
 				body: "var(--dsw-alias-label-primary, #e9e0fb)",
 				meta: "var(--dsw-alias-label-secondary, #9aa3b2)"
@@ -121,19 +196,19 @@ window.__ModuleLoader__.load({
 				meta: "var(--dsw-alias-label-secondary, #9aa3b2)"
 			},
 			ledger: {
-				accent: "#14b8a6",
-				accentSoft: "#0d9488",
-				bg: "linear-gradient(180deg, rgba(20,184,166,0.16), rgba(20,184,166,0.05))",
-				border: "rgba(20,184,166,0.25)",
+				accent: "#a99eff",
+				accentSoft: "#9683fe",
+				bg: "linear-gradient(180deg, rgba(169,158,255,0.15), rgba(169,158,255,0.05))",
+				border: "rgba(169,158,255,0.25)",
 				badgeText: "#052e2b",
 				body: "var(--dsw-alias-label-primary, #d6efe9)",
 				meta: "var(--dsw-alias-label-secondary, #9aa3b2)"
 			},
 			costs: {
-				accent: "#0ea5e9",
-				accentSoft: "#38bdf8",
-				bg: "linear-gradient(180deg, rgba(14,165,233,0.16), rgba(14,165,233,0.05))",
-				border: "rgba(14,165,233,0.25)",
+				accent: "#d2a306",
+				accentSoft: "#b88f06",
+				bg: "linear-gradient(180deg, rgba(210,163,6,0.15), rgba(210,163,6,0.05))",
+				border: "rgba(210,163,6,0.25)",
 				badgeText: "#082f49",
 				body: "var(--dsw-alias-label-primary, #d9ecf7)",
 				meta: "var(--dsw-alias-label-secondary, #9aa3b2)"
@@ -150,10 +225,10 @@ window.__ModuleLoader__.load({
 			},
 			// v0.9.0: 优雅重启 (kind=restart, dsh-graceful-restart) — 靛蓝家族, 内嵌状态+确认/取消按钮面板 (经 /graceful-restart RPC, 零 token)
 			restart: {
-				accent: "#818cf8",
-				accentSoft: "#6366f1",
-				bg: "linear-gradient(180deg, rgba(129,140,248,0.16), rgba(129,140,248,0.05))",
-				border: "rgba(129,140,248,0.25)",
+				accent: "#db88ff",
+				accentSoft: "#d264ff",
+				bg: "linear-gradient(180deg, rgba(219,136,255,0.15), rgba(219,136,255,0.05))",
+				border: "rgba(219,136,255,0.25)",
 				badgeText: "#14102e",
 				body: "var(--dsw-alias-label-primary, #e4e2f7)",
 				meta: "var(--dsw-alias-label-secondary, #9aa3b2)"
@@ -186,6 +261,72 @@ window.__ModuleLoader__.load({
 
 		/** 家族徽章文字; balance 按 mode 细分 (overview=余额 / detail=余额明细 / session=会话费用 / stats=参数统计 / test=计算验证); status=状态 (迷你行不显示徽章); restart=优雅重启; compat=适配状态 (两档同徽标, 用户 D5 裁定) */
 		var BADGES = { cost: "费用提醒", notify: "任务完成", queue: "任务队列", balance: "余额", error: "错误", ledger: "会话账本", costs: "多会话费用", status: "状态", restart: "优雅重启", compat: "适配状态" };
+
+		/**
+		 * ★ W10j 0.11.8：ledger 卡显示兼容映射（**display-only，不改 payload / 历史卡数据**）。
+		 *   背景：cost-ledger 0.3.4-0.3.7 把旧标签（合计预估/本回合/计算次数/含子 agent）改成
+		 *   「合计预估（团队）/本会话明细/本回合（本会话）/团队成员」，0.11.7 客户端折叠行只认「含子 agent」
+		 *   ⇒ 无胶囊，且差值回退 stats[1]（本会话明细）误显示。此处把本期新标签**还原为旧展示行**：
+		 *   · 折叠行：主数字=团队总量（stats[0]=合计预估），有树套胶囊；差值取「本回合（本会话）」；
+		 *   · 展开行序（旧）：合计预估 / 本回合 / 计算次数 / 含子 agent（树合计=团队总量-本会话明细，不双计）；
+		 *     「团队成员提醒」属 0.3.4 起新增格、旧卡没有 ⇒ **不映射**，保证展开严格为旧卡 4 行；
+		 *   · 团队/明细/次数取不到 ⇒ 如实缺失不伪造（旧叶子形态）；
+		 *   · 0.3.8 与 ≤0.3.3 的旧格式（含「含子 agent」标签）与其它家族**一律不映射**，行为逐字不变。
+		 * 返回 {stats, ...} 供渲染层使用；原始 banner.stats 永不修改。
+		 */
+		// [W10j-COMPAT-BEGIN]
+		function ledgerMoneyNum(text) {
+			if (typeof text === "number" && isFinite(text)) return text;
+			var m = String(text == null ? "" : text).replace(/,/g, "").match(/([0-9]+(?:\.[0-9]+)?)/);
+			return m ? parseFloat(m[1]) : NaN;
+		}
+		function ledgerYuan(n) { return "¥" + (Math.round(n * 100) / 100).toFixed(2); }
+		function ledgerStatByLabel(stats, label) {
+			for (var i = 0; i < stats.length; i++) {
+				var st = stats[i];
+				if (st && typeof st === "object" && typeof st.label === "string" && st.label === label) return st;
+			}
+			return null;
+		}
+		function ledgerLegacyTeamCompat(stats) {
+			try {
+				if (!Array.isArray(stats) || stats.length === 0) return null;
+				// 旧格式哨兵：0.3.8 与 ≤0.3.3 都带「含子 agent」统计格 ⇒ 不映射（逐字不变）
+				if (ledgerStatByLabel(stats, "含子 agent")) return null;
+				var ownStat = ledgerStatByLabel(stats, "本会话明细") || ledgerStatByLabel(stats, "合计预估（本会话）");
+				var teamStat = ledgerStatByLabel(stats, "合计预估（团队）");
+				var memberStat = ledgerStatByLabel(stats, "团队成员");
+				var deltaStat = ledgerStatByLabel(stats, "本回合（本会话）") || ledgerStatByLabel(stats, "本回合");
+				var calcStat = ledgerStatByLabel(stats, "计算次数");
+				if (!ownStat && !teamStat && !memberStat) return null; // 无任何本期新标签 ⇒ 不是 0.3.4-0.3.7 形态
+				var own = ownStat ? ledgerMoneyNum(ownStat.value) : NaN;
+				var team = teamStat ? ledgerMoneyNum(teamStat.value) : NaN;
+				var count = "";
+				if (teamStat && typeof teamStat.note === "string") {
+					var nm = teamStat.note.match(/([0-9]+)\s*个团队成员/);
+					if (nm) count = nm[1];
+				}
+				if (memberStat) {
+					var mv = String(memberStat.value == null ? "" : memberStat.value);
+					if (!count) { var mc = mv.match(/([0-9]+)\s*个/); if (mc) count = mc[1]; }
+					if (!isFinite(team)) { var mt = mv.match(/团队累计\s*[+＋]?\s*¥?\s*([0-9,]+(?:\.[0-9]+)?)/); if (mt) team = parseFloat(String(mt[1]).replace(/,/g, "")); }
+				}
+				var tree = NaN;
+				if (isFinite(own) && isFinite(team) && team - own > 0.004) tree = team - own;
+				var out = [];
+				if (isFinite(own)) out.push({ label: "合计预估", value: ledgerYuan(own), strong: true, note: "本会话累计" });
+				else if (isFinite(team)) out.push({ label: "合计预估", value: ledgerYuan(team), strong: true, note: "团队口径（本会话明细缺失）" });
+				if (deltaStat && deltaStat.value != null && String(deltaStat.value) !== "") {
+					var dnote = typeof deltaStat.note === "string" ? deltaStat.note.replace(/^本会话口径\s*·?\s*/, "") : "";
+					out.push({ label: "本回合", value: String(deltaStat.value), note: dnote });
+				}
+				if (calcStat) out.push({ label: "计算次数", value: String(calcStat.value == null ? "" : calcStat.value), note: calcStat.note || "每回合自动" });
+				if (isFinite(tree)) out.push({ label: "含子 agent", value: (count || "N") + " 个 · 树合计 +" + ledgerYuan(tree), note: "账本口径 · 截至当前已结算" });
+				if (out.length === 0) return null;
+				return { stats: out, legacyNewLabel: true, own: isFinite(own) ? own : null, team: isFinite(team) ? team : null, tree: isFinite(tree) ? tree : null, count: count || null };
+			} catch (e) { return null; }
+		}
+		// [W10j-COMPAT-END]
 
 		/**
 		 * v0.8.0 液态玻璃 v2: 注入的样式 (style 元素, 幂等)。
@@ -295,6 +436,11 @@ window.__ModuleLoader__.load({
 			".dsh-status[data-state=\"running\"]:after{content:\"\";position:absolute;inset-block:0;left:0;width:300px;background:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--dsw-alias-bg-base) 55%,transparent) 50%,transparent 100%);pointer-events:none;animation:2.6s ease-out infinite dsh-status-sweep}",
 			"@keyframes dsh-status-sweep{0%{left:-300px}90%,to{left:100%}}",
 			"@keyframes dsh-status-spin{to{transform:rotate(360deg)}}",
+			/* ★0.11.31（P3o）：队列面板加载骨架**可见化**（浅色主题白底白条不可见）—— 主题自适应底色 + 1.2s pulse + 文案。 */
+			"@keyframes dsh-qsk-pulse{0%,100%{opacity:.55}50%{opacity:1}}",
+			".dsh-qsk{background:var(--dsw-alias-fill-secondary, rgba(0,0,0,0.06));border-radius:4px;animation:1.2s ease-in-out infinite dsh-qsk-pulse}",
+			".dsh-qsk-tx{font-size:11px;line-height:14px;color:var(--dsw-alias-label-tertiary,#9aa3b2);opacity:.9;font-weight:500;white-space:nowrap}",
+			"@media (prefers-color-scheme: dark){.dsh-qsk{background:var(--dsw-alias-fill-secondary, rgba(255,255,255,0.10))}}",
 			/* v0.11.3 (2026-09-12) 折叠回合内保留关键家族横幅 —
 			   背景: dsh 0.1.2-rc.1「对话 Compact 模式」在回合结束(turn/end)后自动折叠"过程组", 判定写死在核心
 			   (@deepseek-ai/dsh-client-ui-chat: 节点 kind 不在 TURN_PROCESS_INDEPENDENT_KINDS[system-prompt/user/
@@ -312,6 +458,36 @@ window.__ModuleLoader__.load({
 			   **已从本常量移出** ⇒ 改为**受开关门控、按开关条件注入**（见下方 `FOLDKEEP_CSS` / `syncFoldKeepCss()`）。
 			   默认【关】⇒ **不注入** ⇒ 折叠时三类卡继承官方 `hidden="until-found"` ⇒ **不显示**（＝本批期望）；
 			   开关【开】⇒ 注入 ⇒ 与 v0.11.3 行为**逐字一致**（旧行为回归）。 */
+			/* ═══ v0.11.11（2026-11-27 账本卡重设计）折叠壳统一 56px ＋ 事实行 ＋ 宽屏单行 ＋ 展开态两列 ═══
+			   契约单一来源 docs/UI改动流程.md 第五节；判据见 docs/协作任务/账本卡重设计/计划.md#g.
+			   实现口径：卡片在折叠态加 `data-notice-fold="1"`，高度固定 56px、内边距收紧、内容垂直居中；
+			   事实行 `.dsh-nb-facts`（窄屏第二行）与宽屏内联副本 `.dsh-nb-ifact` 同一份数据（二者互斥显示）。
+			   ⚠️ 只用 !important 覆盖 React 内联样式（折叠态高度/布局必须压过旧内联 padding）。 */
+			".dsh-banner{container-type:inline-size}",
+			".dsh-banner[data-notice-fold=\"1\"]{height:56px !important;padding:6px 12px !important;display:flex !important;flex-direction:column !important;justify-content:center !important;gap:2px !important;overflow:hidden !important;box-sizing:border-box !important;position:relative !important}",
+			// v0.11.14 方案3：图标垂直居中跨两行；头行与事实行都缩进到标题列左缘（13+18+7=38px）
+			".dsh-banner[data-notice-fold=\"1\"] > div[role=\"button\"]{padding-left:25px !important}",
+			".dsh-banner[data-notice-fold=\"1\"] .dsh-nb-facts{padding-left:25px}",
+			".dsh-banner[data-notice-fold=\"1\"] [data-notice-fold-icon=\"1\"]{position:absolute !important;left:13px !important;top:50% !important;transform:translateY(-50%) !important;margin:0 !important}",
+			".dsh-banner[data-notice-fold=\"1\"] .dsh-nb-head{flex:0 0 auto;min-height:22px !important;margin-bottom:0 !important;gap:7px !important}",
+			".dsh-nb-facts{display:flex;flex-wrap:nowrap;align-items:baseline;gap:5px;margin-top:1px;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary,#9aa3b2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;min-width:0}",
+			".dsh-nb-facts .m{flex:none;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-secondary,#9aa3b2)}",
+			".dsh-nb-facts .m b{font-weight:600;color:var(--dsw-alias-label-primary,#eceff4)}",
+			".dsh-nb-facts .m.p{color:#14b8a6}",
+			".dsh-nb-facts .m.p b{color:inherit}",
+			".dsh-nb-facts .dot{flex:none;opacity:.5}",
+			".dsh-nb-ifact{display:none}",
+			"@container (min-width:560px){.dsh-nb-facts{display:none !important}.dsh-nb-ifact{display:inline-flex !important;align-items:baseline;gap:4px;margin-left:6px;font-size:10.5px;color:var(--dsw-alias-label-secondary,#9aa3b2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}.dsh-nb-ifact .m{flex:none;color:var(--dsw-alias-label-secondary,#9aa3b2)}.dsh-nb-ifact .m b{font-weight:600;color:var(--dsw-alias-label-primary,#eceff4)}.dsh-nb-ifact .m.p{color:#14b8a6}.dsh-nb-ifact .m.p b{color:inherit}.dsh-nb-ifact .dot{opacity:.5}}",
+			".dsh-nb-exp{display:flex;flex-direction:column;gap:10px;margin-top:2px}",
+			"@container (min-width:560px){.dsh-nb-exp{display:grid;grid-template-columns:1fr 1fr;gap:14px}}",
+			".dsh-nb-col{display:flex;flex-direction:column;gap:6px;min-width:0}",
+			".dsh-nb-inc{font-size:12px;color:var(--dsw-alias-label-primary,#eceff4);font-variant-numeric:tabular-nums;margin-top:2px}",
+			".dsh-nb-inc .k{color:var(--dsw-alias-label-secondary,#9aa3b2);margin-right:6px}",
+			".dsh-nb-disc{display:flex;align-items:center;gap:6px;width:100%;cursor:pointer;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#9aa3b2);font-size:12px;padding:2px 0;text-align:left;font-weight:600}",
+			".dsh-nb-disc .car{margin-left:auto;flex:none;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5.5px solid currentColor;transform:rotate(-90deg);transition:transform .15s}",
+			".dsh-nb-disc[aria-expanded=\"true\"] .car{transform:rotate(0)}",
+			".dsh-nb-detail{margin:2px 0 0 2px;display:flex;flex-direction:column;gap:6px}",
+			".dsh-nb-hist-title{font-size:12px;color:var(--dsw-alias-label-secondary,#9aa3b2);padding:2px 0}",
 		].join("");
 
 		/** 甲-0 受控面：**只在开关【开】时**注入的两条 CSS（白名单 `queue/restart/error`，不多放不漏放）。
@@ -329,6 +505,33 @@ window.__ModuleLoader__.load({
 			"[data-chat-flow-kind=\"notice-banner\"][data-turn-process-hidden]:has(" + NOTICE_FAMILY_SELECTOR + "){display:block !important;content-visibility:visible !important}",
 			"[data-chat-flow-kind=\"notice-banner\"][data-turn-process-hidden]:not(:first-child):has(" + NOTICE_FAMILY_SELECTOR + "){margin-top:var(--dsh-chat-flow-gap,16px)}"
 		].join("");
+
+		/* ★0.11.40（P3x 第 2 项，CSS 级兜底）：用户截图 IMG_7030 显示卡片盖在命令行/其它对话行上（行高≈0 或
+		   content-visibility 隐藏时内容溢出、盖住后续行，同时 scrollHeight 不含卡 ⇒ 滑动异常）。**仅作用于我们自己的
+		   flow 行 kind**（data-chat-flow-kind="notice-banner"），不动其它行；优先保证不叠/可滚。风险：宿主若用行高做
+		   虚拟化，强 auto 可能让滚动变重 —— 可在 localStorage 关：dsh-notice-row-css="0"（默认开；可随时回滚）。 */
+		var ROW_CSS_STYLE_ID = "dsh-notice-banner-rowflow";
+		var ROW_CSS_KEY = "dsh-notice-row-css";
+		var ROW_CSS = [
+			"[data-chat-flow-kind=\"notice-banner\"]{height:auto !important;max-height:none !important;content-visibility:visible !important;contain:none !important;overflow:visible !important;}",
+			"[data-chat-flow-kind=\"notice-banner\"] [data-notice-stack]{height:auto !important;}"
+		].join("");
+		function rowCssOn() {
+			try { return window.localStorage ? window.localStorage.getItem(ROW_CSS_KEY) !== "0" : true; } catch (e) { return true; }
+		}
+		function syncRowCss() {
+			try {
+				var old = document.getElementById(ROW_CSS_STYLE_ID);
+				if (!rowCssOn()) { if (old && old.parentNode) old.parentNode.removeChild(old); return false; }
+				if (old) return true;
+				var st = document.createElement("style");
+				st.id = ROW_CSS_STYLE_ID;
+				st.setAttribute("data-notice-row-css", "1");
+				st.textContent = ROW_CSS;
+				(document.head || document.documentElement).appendChild(st);
+				return true;
+			} catch (e) { return false; }
+		}
 
 		/* ★批4 `T29` 开关（`#A299` 用户裁，文案逐字照小预览）：折叠回合仍显示队列 / 重启 / 错误卡。
 		 *   · 持久化：`localStorage["dsh-notice-foldkeep"]`；`"1"` = 开；**缺键 / 非 `"1"` ⇒ 默认关**。
@@ -1165,6 +1368,158 @@ window.__ModuleLoader__.load({
 		}
 
 		/** 回合尾行槽的 list 贡献：owner props = `{turn: TurnLocation, seq, openFile}`（宿主清单见 `计划.md §4.3`） */
+		/* ★0.11.52（P4k）：**回合折叠判定（回合边界法）** —— turn-tail 行尾号=回合号；向前遍历同列 previousElementSibling
+		   （≤40，保留 data-* 判断），遇 data-chat-flow-kind="turn-process" 且 node-key 以 turn-process<turnNo> 结尾
+		   即回合边界；收集边界内自身/子树含 [aria-expanded] 或 [data-step-process-body] 的候选行。
+		   folded=候选非空且全部候选都有隐藏体（hidden 属性或内容 h=0）且无 aria-expanded=true；
+		   无边界/无候选 ⇒ unknown（fail-open，不藏）。 */
+		function nbFoldVerdictOfRow(row, turnNoHint) {
+			var out = { turn: null, seq: null, state: "unknown", reason: "no-row", rowKey: "", candidates: 0, boundary: false };
+			try {
+				if (!row || !row.getAttribute) return out;
+				var rk = String(row.getAttribute("data-chat-node-key") || row.getAttribute("data-chat-flow-key") || "");
+				out.rowKey = rk.slice(0, 24);
+				var tm = rk.match(/turn-tail(\d+)$/);
+				if (tm) { try { out.turn = parseInt(tm[1], 10); } catch (e0) { out.turn = null; } }
+				if (out.turn === null && turnNoHint != null) out.turn = Number(turnNoHint);
+				if (out.turn === null || !isFinite(out.turn)) { out.state = "unknown"; out.reason = "no-row"; return out; }
+				var turnNo = out.turn;
+				out.seq = String(turnNo);
+				var boundRe = new RegExp("turn-process" + turnNo + "$");
+				var cands = [], hitBoundary = false;
+				var sib = row.previousElementSibling, steps = 0;
+				while (sib && steps < 40) {
+					steps += 1;
+					var kind = "", nk = "";
+					try { kind = String(sib.getAttribute("data-chat-flow-kind") || ""); } catch (e1) { kind = ""; }
+					try { nk = String(sib.getAttribute("data-chat-node-key") || ""); } catch (e2) { nk = ""; }
+					if (kind === "turn-process" && boundRe.test(nk)) { hitBoundary = true; break; }
+					var hasMark = false;
+					try { hasMark = !!(sib.querySelector && (sib.querySelector("[aria-expanded]") || sib.querySelector("[data-step-process-body]"))); } catch (e3) { hasMark = false; }
+					if (hasMark) cands.push(sib);
+					sib = sib.previousElementSibling;
+				}
+				out.boundary = hitBoundary;
+				out.candidates = cands.length;
+				if (!hitBoundary) { out.state = "unknown"; out.reason = "no-boundary"; return out; }
+				if (!cands.length) { out.state = "unknown"; out.reason = "no-sibling"; return out; }
+				var allHidden = true, anyVisible = false, anyAriaTrue = false;
+				for (var i = 0; i < cands.length; i++) {
+					var c = cands[i];
+					var cHidden = false, cVis = false, cAria = false;
+					try {
+						var bnl = c.querySelectorAll("[data-step-process-body]");
+						for (var bi = 0; bi < bnl.length; bi++) {
+							var b = bnl[bi];
+							var hid = false;
+							try { hid = !!(b.getAttribute && b.getAttribute("hidden") !== null); } catch (e4) { hid = false; }
+							var bh = 0; try { bh = b.getBoundingClientRect ? b.getBoundingClientRect().height : (b.offsetHeight || 0); } catch (e5) { bh = 0; }
+							if (hid || bh <= 0) cHidden = true; else cVis = true;
+						}
+					} catch (e6) { cHidden = false; }
+					try { cAria = c.querySelectorAll('[aria-expanded="true"]').length > 0; } catch (e7) { cAria = false; }
+					if (!cHidden) allHidden = false;
+					if (cVis && !cAria) anyVisible = true;
+					if (cAria) anyAriaTrue = true;
+				}
+				if (allHidden && !anyAriaTrue && !anyVisible) { out.state = "folded"; out.reason = "hidden-body"; }
+				else if (anyAriaTrue || anyVisible || !allHidden) { out.state = "expanded"; out.reason = anyAriaTrue ? "aria-true" : "aria-false"; }
+				else { out.state = "unknown"; out.reason = "no-sibling"; }
+				return out;
+			} catch (e) { return out; }
+		}
+		/* ★0.11.49（P4h）：回合折叠判定 hook —— 从本 turnTail 栈出发找同 turn 容器（含 [data-step-process-body]
+		   或折叠按钮 [aria-expanded] 的祖先，最多 6 层）；folded = 存在 hidden 内容体且无 aria-expanded=true 的可见过程体。
+		   fail-open：拿不到任何标记 ⇒ "unknown"（不藏）。MutationObserver(body 属性) 150ms 节流 + resize 触发重算。 */
+		function useTurnFolded(turnNo) {
+			var foldedState = React.useState("unknown");
+			var rootRef = React.useRef(null);
+			var cachedRowRef = React.useRef(null);
+			var anchoredRef = React.useRef(false);
+			var mountedState = React.useState(0);
+			var mountedRing = mountedState[1];
+			var lastVerdictRef = React.useRef(null);
+			var refCbRef = React.useRef(null);
+			if (!refCbRef.current) {
+				refCbRef.current = function (el) {
+					rootRef.current = el || null;
+					if (el && !anchoredRef.current) { anchoredRef.current = true; try { mountedRing(function (v) { return v + 1; }); } catch (eRB) { /* 忽略 */ } }
+					if (!el) anchoredRef.current = false;
+				};
+			}
+			/* ★0.11.53（P4l）：**真实行锚兜底** —— ref.current 在真实 turntail 路径可能无 DOM 锚（closest=null），
+			   用 node-key 尾号查询并缓存，避免每次全量扫。 */
+			function resolveRow() {
+				try {
+					var el = rootRef.current;
+					if (el && el.closest) { var r0 = el.closest('[data-chat-flow-kind="turn-tail"]'); if (r0) { cachedRowRef.current = r0; return r0; } }
+					if (cachedRowRef.current && cachedRowRef.current.isConnected) return cachedRowRef.current;
+					if (turnNo == null || typeof document === "undefined" || !document.querySelector) return null;
+					var q = null;
+					try { q = document.querySelector('[data-chat-node-key="turn-tail' + turnNo + '"]'); } catch (eR0) { q = null; }
+					if (!q) { try { q = document.querySelector('[data-chat-node-key$="turn-tail' + turnNo + '"]'); } catch (eR1) { q = null; } }
+					if (!q) { try { q = document.querySelector('[data-chat-flow-kind="turn-tail"][data-chat-node-key*="turn-tail' + turnNo + '"]'); } catch (eR2) { q = null; } }
+					if (!q) {
+						try {
+							var all = document.querySelectorAll('[data-chat-flow-kind="turn-tail"]');
+							var re = new RegExp("turn-tail" + turnNo + "$");
+							for (var i = 0; i < all.length; i++) { try { if (re.test(String(all[i].getAttribute("data-chat-node-key") || ""))) { q = all[i]; break; } } catch (eR3) { /* 忽略 */ } }
+						} catch (eR4) { q = null; }
+					}
+					if (q) cachedRowRef.current = q;
+					return q || null;
+				} catch (e) { return null; }
+			}
+			React.useEffect(function () {
+				var alive = true;
+				var timer = null;
+				function compute() {
+					try {
+						var el = rootRef.current;
+						var verdict = "unknown";
+						if (el && el.closest) {
+							/* ★0.11.50（P4i）：**列内兄弟行**判定 —— turn-tail 行向上 6 层是整列（含全列 process body，必 unknown）；
+							   改为 row.parentElement 内向前找同回合 process 兄弟行（不依赖 hash 类名）。 */
+							var row = resolveRow();
+							var v = nbFoldVerdictOfRow(row, turnNo);
+							verdict = v.state;
+							/* ★0.11.53（P4l）：TLDBG.fold **无条件写**（含 no-row/unknown），条目缺失则创建。 */
+							try {
+								if (typeof window !== "undefined") {
+									window.__DSH_NOTICE_TLDBG__ = window.__DSH_NOTICE_TLDBG__ || {};
+									var tk = String(turnNo);
+									window.__DSH_NOTICE_TLDBG__[tk] = window.__DSH_NOTICE_TLDBG__[tk] || { turn: turnNo };
+									window.__DSH_NOTICE_TLDBG__[tk].fold = { state: v.state, reason: v.reason, candidates: v.candidates, boundary: v.boundary, rowKey: v.rowKey, anchored: !!(row) };
+								}
+							} catch (eTLF) { /* 忽略 */ }
+						}
+						try { window.__DSH_NOTICE_FOLD__ = window.__DSH_NOTICE_FOLD__ || {}; window.__DSH_NOTICE_FOLD__[String(turnNo)] = verdict; } catch (e6) { /* 忽略 */ }
+						if (alive && lastVerdictRef.current !== verdict) { lastVerdictRef.current = verdict; foldedState[1](verdict); }
+					} catch (e7) { if (alive) foldedState[1]("unknown"); }
+				}
+				function sched() {
+					if (timer) return;
+					timer = setTimeout(function () { timer = null; compute(); }, 150);
+				}
+				/* ★0.11.53（P4l）：未知态被观察变化触发时立即重算（不等节流）—— 历史重渲/挂载后尽快收敛。 */
+				function schedForce() {
+					try { if (lastVerdictRef.current === "unknown" || lastVerdictRef.current === null) compute(); else sched(); } catch (eSF) { sched(); }
+				}
+				compute();
+				var mo = null;
+				try {
+					if (typeof MutationObserver === "function") { mo = new MutationObserver(schedForce); mo.observe(document.body, { attributes: true, attributeFilter: ["hidden", "aria-expanded", "style", "class"] }); }
+				} catch (e8) { mo = null; }
+				try { window.addEventListener("resize", sched); } catch (e9) { /* 忽略 */ }
+				return function () {
+					alive = false;
+					try { if (mo) mo.disconnect(); } catch (e10) { /* 忽略 */ }
+					try { window.removeEventListener("resize", sched); } catch (e11) { /* 忽略 */ }
+					try { if (timer) clearTimeout(timer); } catch (e12) { /* 忽略 */ }
+				};
+			}, [turnNo, mountedState[0]]);
+			return [foldedState[0], refCbRef.current];
+		}
 		function HistoryTurnTail(props) {
 			// ★0.2.2 现读：会话身份由槽位 kit 直接给（`props.sessionId`），**不是** `currentSessionId()` ——
 			//   后者走 `ctx.get("sessions").list.getSnapshot()`（0.1.2 面）在 0.2.2 上返回 `null`
@@ -1191,6 +1546,10 @@ React.useEffect(function () {
 			}, [sid, storeRingTL[0]]);
 			var turnNo = null;
 			try { if (props && props.turn && typeof props.turn.turn === "number") turnNo = props.turn.turn; } catch (e) { turnNo = null; }
+			/* ★0.11.49（P4h）：回合折叠判定（fail-open：unknown ⇒ 不藏）。 */
+			var __foldHook = useTurnFolded(turnNo);
+			var turnFolded = __foldHook[0];
+			var turnStackRef = __foldHook[1];
 			if (!sid) return null;
 
 			// ★`#A74`：**常驻宿主登记**（挂载即登记；最大回合变化时唤醒同侪 ⇒ 常驻块"搬家"到最新回合尾）
@@ -1206,6 +1565,9 @@ React.useEffect(function () {
 				};
 			}, [turnNo]);
 			// ★`#A74`：**常驻状态/告警块**（只在最大回合实例渲染；数据驱动，无"活动才显示"兜底）
+			// ★0.11.19（b.1）：本常驻块是**状态卡区块的唯一渲染点**（锚点节点分支已不再构造 —— 流式期不出现、
+			//   不混入正文）；回合结束（`turn/end` 发布 `turn-tail` 行）后 `residentOwner()` 从 node 臂切回
+			//   turn 臂，本块即固定出现在**最新回合尾**；诊断属性 `data-notice-statecard-*` 原样保留。
 			var residentBlock = null;
 			try {
 				var __owner = residentOwner();
@@ -1240,41 +1602,77 @@ React.useEffect(function () {
 			//   **与历史卡同槽禁双显**：同一 `(kind,≈时间)` 或同 `anchorSeq` 已由历史卡渲染者跳过（`seen` 表）。
 			try {
 				var tlKeys = storeTurnLevelKeys(turnNo);
+				/* ★0.11.19（b.5）：命中 commandId 再解析（**当前锚点宇宙内**有命令行锚）的条目已改由 node 通道渲染
+				   （见 storeAlignAll 新框架路由），本槽只负责"无锚时的既有兜底" ⇒ 从待渲键里剔除，避免同卡双渲；
+				   ★0.11.20（P3b）：b.2 尾副本区块已按用户要求移除 ⇒ 本剔除即"同卡只渲一次"的最终口径：
+				   命中卡只走 node（过程组折叠时随之不可见，属去重后的已知取舍，交 P3 验证线观察）。
+				   ⚠️ 判据必须与 storeAlignAll 的 `builtSet` 同源（都用 cmdSeqUniverseOf）——否则会"剔了却没路由"⇒ 卡消失。
+				   legacy-render 回退位下不剔除（逐字维持旧行为）。失败 ⇒ 按原键渲染（最坏双渲，不丢卡）。 */
+				var _b5Drop = 0;
+				try {
+					if (storeSpatialOn() && tlKeys && tlKeys.length) {
+						var _tlKeep = [];
+						for (var _bi = 0; _bi < tlKeys.length; _bi++) {
+							var _be = storeState.byKey[tlKeys[_bi]];
+							if (_be && typeof _be.commandId === "string" && _be.commandId && cmdSeqUniverseOf(_be.commandId) != null) { _b5Drop += 1; continue; }
+							_tlKeep.push(tlKeys[_bi]);
+						}
+						if (_b5Drop > 0) tlKeys = _tlKeep;
+					}
+				} catch (eB5) { /* 剔除失败 ⇒ 按原键渲染（最坏双渲，不丢卡） */ }
+				/* ★0.11.20（P3b）：**b.2 回合尾副本区块已删除**（用户 2026-11-28 验收：同一张卡出现两份 ⇒ 重复区块）——
+				   同一张卡只由一条通道渲染一次：命中 b.5 的卡走 node，其余回合级卡走本回合级桶。
+				   `TLDBG.tailcopy` 字段保留空值 0（探针兼容），不再有 tailcopyKeys 写入与 `data-notice-tailcopy` 容器。 */
+				var seenSig = {}, seenSeq = {}, hi, hv;
+				for (hi = 0; hi < groups.length; hi++) {
+					if (!groups[hi] || groups[hi].turn !== turnNo) continue;
+					var gev = Array.isArray(groups[hi].events) ? groups[hi].events : [];
+					for (var gj = 0; gj < gev.length; gj++) {
+						hv = gev[gj] || {};
+						var hb = hv.data && typeof hv.data === "object" ? hv.data : {};
+						seenSig["k|" + String(hb.kind || "") + "|" + String(Math.round((typeof hv.time === "number" ? hv.time : 0) / 2000))] = 1;
+						if (typeof hv.seq === "number") seenSeq[hv.seq] = 1;
+					}
+				}
 				/* ★`#A65` 诊断面（只读，零行为影响）：`window.__DSH_NOTICE_TLDBG__[turn]` 记
-				 * 「本轮 turnTail 拿到的 key 数 / 实际渲染数 / 被跳过原因」——
-				 * 用于定位「turn=null 的卡（restart/queue）为何只走 node 槽且落在隐藏容器里」。 */
+				 * 「本轮 turnTail 拿到的 key 数 / 实际渲染数 / 被跳过原因 / 被 b.5 改走 node 数」——
+				 * 用于定位「turn=null 的卡（restart/queue）为何只走 node 槽且落在隐藏容器里」。
+				 * `tailcopy` 恒 0：0.11.20 起尾副本区块已移除（保留字段供旧探针兼容）。 */
 				try {
 					window.__DSH_NOTICE_TLDBG__ = window.__DSH_NOTICE_TLDBG__ || {};
-					window.__DSH_NOTICE_TLDBG__[String(turnNo)] = { turn: turnNo, lastTurn: storeTurnLevelCache.lastTurn, keys: (tlKeys || []).length, rendered: 0, skipped: [] };
+					window.__DSH_NOTICE_TLDBG__[String(turnNo)] = { turn: turnNo, lastTurn: storeTurnLevelCache.lastTurn, keys: (tlKeys || []).length, rendered: 0, skipped: [], tailcopy: 0, b5drop: _b5Drop };
 				} catch (e0) { /* 忽略 */ }
 				if (tlKeys && tlKeys.length) {
-					var seenSig = {}, seenSeq = {}, hi, hv;
-					for (hi = 0; hi < groups.length; hi++) {
-						if (!groups[hi] || groups[hi].turn !== turnNo) continue;
-						var gev = Array.isArray(groups[hi].events) ? groups[hi].events : [];
-						for (var gj = 0; gj < gev.length; gj++) {
-							hv = gev[gj] || {};
-							var hb = hv.data && typeof hv.data === "object" ? hv.data : {};
-							seenSig["k|" + String(hb.kind || "") + "|" + String(Math.round((typeof hv.time === "number" ? hv.time : 0) / 2000))] = 1;
-							if (typeof hv.seq === "number") seenSeq[hv.seq] = 1;
-						}
-					}
+					/* ★0.11.38（P3v）：**结构修复** —— 同一 turn-tail 父容器里多张卡不再各输出独立 sibling 包装
+					   （宿主给每个 sibling 同一位置 ⇒ 视觉重叠、marginTop 补丁会被重渲染覆盖），
+					   改为**一个 data-notice-stack 纵向栈容器**（flex column gap 8），卡作为子项按顺序排列。 */
+					var tlCards = [];
 					for (var ti = 0; ti < tlKeys.length; ti++) {
 						var te = storeState.byKey[tlKeys[ti]];
 						if (!te) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(tlKeys[ti] + ":missing"); } catch (e1) {} continue; }   /* 被丢弃 ⇒ 只少这一张（per-emitter 隔离） */
+						/* ★0.11.49（P4h）：任务折叠时**只隐藏 queue 卡**（restart/ledger 等照旧）；展开后恢复。 */
+						if (turnFolded === "folded" && String(te.kind) === "queue") { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push("queue:folded"); } catch (eF1) { /* 忽略 */ } continue; }
 						var tsig = "k|" + String(te.kind || "") + "|" + String(Math.round((typeof te.at === "number" ? te.at : 0) / 2000));
 						if (seenSig[tsig]) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(String(te.kind) + ":hist-sig"); } catch (e2) {} continue; }                                     /* 与历史卡同卡 ⇒ 只渲一处 */
 						if (typeof te.anchorSeq === "number" && seenSeq[te.anchorSeq]) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(String(te.kind) + ":hist-seq"); } catch (e3) {} continue; }
 						try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].rendered += 1; window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(String(te.kind) + ":rendered"); } catch (e4) {}
-						out.push(React.createElement(NoticeBannerView, {
+						tlCards.push(React.createElement(NoticeBannerView, {
 							key: "tl" + String(ti),
 							node: { key: String(props && props.seq ? props.seq : "") + "#tl" + ti, id: (props && props.id) || null,
 								kind: "notice-banner", data: Object.assign({}, te, { __routed: "turntail", __anchorSource: te.__anchorSource || "turn" }) },
 							t: props && props.t
 						}));
 					}
+					if (tlCards.length) out.push(React.createElement("div", {
+						key: "tlstack" + String(turnNo),
+						ref: turnStackRef,
+						"data-notice-stack": "1",
+						"data-notice-stack-kind": "turntail",
+						style: { display: "flex", flexDirection: "column", gap: 8, width: "100%" }
+					}, tlCards));
 					dbg["data-nb-hist-tl"] = String(tlKeys.length);
 				}
+				if (_b5Drop > 0) dbg["data-nb-hist-tl-b5drop"] = String(_b5Drop);   /* ★0.11.19（b.5）：本轮被改走 node 通道的回合级卡数 */
 			} catch (eTL) { /* 回合级渲染失败绝不影响历史卡 */ }
 			if (res.ok === true) {
 				for (var i = 0; i < groups.length; i++) {
@@ -1294,6 +1692,14 @@ React.useEffect(function () {
 				}
 			}
 			if (residentBlock) out.push(React.createElement("div", { key: "resident" }, residentBlock));
+			/* ★0.11.20（P3b ③ 骨架）：**最后回合尾的底部安全间距**（只在最大回合实例补；与尾锚栈同一函数/开关，
+			   仅写自家容器 padding-bottom；量不到/开关关 ⇒ 0 ⇒ 逐字零变化）。 */
+			try {
+				if (residentBlock) {
+					var __nbPadR = nbBottomPad();
+					if (__nbPadR) { dbg["data-notice-bottom-pad"] = String(__nbPadR); dbg.style = { paddingBottom: __nbPadR + "px" }; }
+				}
+			} catch (eNB2) { /* 底部间距失败绝不影响渲染 */ }
 			if (!out.length) return React.createElement("div", dbg);
 			return React.createElement("div", dbg, out);
 		}
@@ -1364,8 +1770,9 @@ React.useEffect(function () {
 		 * P1-2 客户端换源（设计稿 §4 三段式 + §5 外观零变化 + R8 降级）
 		 *   · 数据来源 = 自有 store（经既有 `/host-compat` 路由 → `notice/list`，**不新增通道**）；
 		 *   · 三段式：① 活动驱动刷新（任何会话事件顺带刷新，含一次 700ms 尾随刷新，覆盖
-		 *     "命令 handler 在 command/done 之前写条目"的场景）② 绝对时间戳 + 本地自绘
-		 *     （`at`/`ttlMs` 由本地判定可见性，零请求）③ 空闲兜底轮询 `pollMs`（默认 10000，
+		 *     "命令 handler 在 command/done 之前写条目"的场景；0.11.26 起再加“用户提交/命令活动”后的
+		 *     短突发刷新 +500/+1500/+3000ms 各一次，见 `storeBurstArm`）② 绝对时间戳 + 本地自绘
+		 *     （`at`/`ttlMs` 由本地判定可见性，零请求）③ 空闲兜底轮询 `pollMs`（0.11.26 起默认 2500，
 		 *     `localStorage["dsh-notice-pollMs"]` 可配；`0` = 仅活动刷新；隐藏即停；
 		 *     失败退避 5→15→60s；连续失败静默 —— 不打日志、不上屏）；
 		 *   · **渲染接入**（关键取舍）：store 条目**不是**会话事件 ⇒ 宿主事件驱动引擎无法凭空建节点。
@@ -1375,19 +1782,133 @@ React.useEffect(function () {
 		 *   · 未取到 service / 取数失败 / 条目全坏 ⇒ **渲染空气**（不 throw、不 pending、不重试风暴）。
 		 * ========================================================================================== */
 
-		/** 轮询间隔（可配；0 = 仅活动刷新）—— 默认 10000ms（设计稿 §4 ③） */
+		/** 轮询间隔（可配；0 = 仅活动刷新）—— 0.11.45 起默认 2000ms（0.11.26 起 2500ms；修 P3j restart 卡 ≈9.7s 迟到：
+		 *  命令→store 写入后最坏 2.5s 内被取到；隐藏即停 / 失败退避 / localStorage 覆盖语义全部保留）。 */
 		var NOTICE_POLL_MS = (function () {
 			try {
 				var raw = window.localStorage ? window.localStorage.getItem("dsh-notice-pollMs") : null;
 				var n = raw == null ? NaN : parseInt(raw, 10);
-				return isFinite(n) && n >= 0 ? n : 10000;
-			} catch (e) { return 10000; }
+				return isFinite(n) && n >= 0 ? n : 1500;
+			} catch (e) { return 1500; }
 		})();
 		/** 失败退避（ms；连续失败按序取，封顶 60s） */
 		var NOTICE_BACKOFF = [5000, 15000, 60000];
 		/** 活动驱动刷新的节流（ms）+ 尾随刷新延迟（覆盖命令类条目的写入时机） */
 		var NOTICE_TOUCH_THROTTLE_MS = 400;
 		var NOTICE_TOUCH_TRAIL_MS = 700;
+		/* ★0.11.29（P3m，用户验收：卡片仍要等约 1s；根因＝活动触发走 400ms 去抖 + 700ms 尾随，首取被拖到约 1s）：
+		   **活动触发改为“立即取数 + 短突发”** ——
+		   · 会话活动/anchor 挂载/watch 变化（及 command/run 等活动事件）⇒ **立刻发一次取数**（不等去抖；
+		     100ms 内已发过则合并；在飞请求由 `storeRefresh` 单飞直接复用）。
+		   · 随后 +200/+500/+1000/+1800ms 各补一次（去重合并：同一活动窗口最多 4 个在排；窗口内再活动只计 merged）。
+		   · 页面隐藏 ⇒ 不发；切会话 ⇒ 清全部突发/尾随定时器；无组件订阅 ⇒ 零请求（段 2 修复① 语义）。
+		   · 既有 700ms 尾随保留为兜底（不阻塞首帧）；400ms 去抖函数仅为订阅出现路径保留。
+		   诊断：`window.__DSH_NOTICE_FETCH__`（pollMs/armed/ticks/merged/immediate/lastImmediateAt/lastType；零 RPC、零新增 DOM）。 */
+		var NOTICE_BURST_DELAYS = [0, 80, 200, 450];
+		var NOTICE_IMMEDIATE_MERGE_MS = 100;
+		var NOTICE_ACTIVITY_TYPES = { "turn/start": 1, "command/run": 1, "command/done": 1 };
+		var NOTICE_BURST_TIMERS = [];
+		var NOTICE_BURST_DIAG = { pollMs: NOTICE_POLL_MS, armed: 0, ticks: 0, merged: 0, immediate: 0, lastAt: 0, lastImmediateAt: 0, lastType: null };
+		/* ★0.11.47（P4f）：链路延迟量化（仅调试读；不新增 DOM/RPC）—— banner 事件到达/取数发起/卡首渲染。 */
+		var NOTICE_LAT_DIAG = { bannerEventAt: 0, fetchAt: 0, cardRenderedAt: 0, kind: null, lastDelta: null };
+		var NB_BANNER_LAST_KICK = 0;   /* 同一秒内 banner 事件取数合并（防切会话历史重放风暴） */
+		try { if (typeof window !== "undefined") window.__DSH_NOTICE_LAT__ = NOTICE_LAT_DIAG; } catch (eLAT) { /* 无 window ⇒ 只留模块态 */ }
+		var storeLastDispatchAt = 0;   /* 最近一次真正发请求的时刻（100ms 内活动合并用） */
+		try { if (typeof window !== "undefined") window.__DSH_NOTICE_FETCH__ = NOTICE_BURST_DIAG; } catch (eNBF) { /* 无 window ⇒ 只留模块态 */ }
+		/** 活动事件 → “立即取数 + 短突发”（match 内调用：O(1) 本地判定，不取数、不碰 DOM）。 */
+		function storeBurstNote(event) {
+			try {
+				var ty = String((event && event.type) || "");
+				/* ★0.11.47（P4f）：**notice/banner 事件到达本身即触发取数**（此前只能等命令突发/轮询碰运气）；
+				   与 storeActivityRefresh 共用去重；同一秒最多 1 次（历史重放防风暴），已有突发在排只 merged++。 */
+				var isBanner = (ty === "notice/banner" || ty === "notice/banner-replace");
+				if (!isBanner && !NOTICE_ACTIVITY_TYPES[ty]) return;
+				NOTICE_BURST_DIAG.lastType = ty;
+				if (isBanner) {
+					var nowB = Date.now();
+					NOTICE_LAT_DIAG.bannerEventAt = nowB;
+					NOTICE_LAT_DIAG.kind = (event && event.data && event.data.kind) ? String(event.data.kind).slice(0, 24) : ty;
+					if (nowB - NB_BANNER_LAST_KICK < 1000) { NOTICE_BURST_DIAG.merged += 1; return; }
+					NB_BANNER_LAST_KICK = nowB;
+				}
+				storeActivityRefresh();
+			} catch (e) { /* 活动突发布点失败绝不影响 match */ }
+		}
+		/** 清空短突发定时器（切会话 / 页面隐藏 / 诊断复位用）。 */
+		function storeBurstClear() {
+			try {
+				for (var i = 0; i < NOTICE_BURST_TIMERS.length; i++) { try { clearTimeout(NOTICE_BURST_TIMERS[i]); } catch (e0) { /* 忽略 */ } }
+				NOTICE_BURST_TIMERS = [];
+			} catch (e) { /* 忽略 */ }
+		}
+		/** 短突发：去重合并 + 可见性/订阅门控 + 4 个一次性定时点（各自清理；不改变去抖/尾随语义）。 */
+		function storeBurstArm() {
+			try {
+				if (STORE_SUBSCRIBERS <= 0) return;   /* 无组件订阅 ⇒ 零请求（段 2 修复① 语义） */
+				try { if (document && document.hidden) return; } catch (eD) { /* 无 document（测试）⇒ 继续 */ }
+				if (NOTICE_BURST_TIMERS.length > 0) { NOTICE_BURST_DIAG.merged += 1; return; }   /* 去重合并：最多 4 个在排 */
+				NOTICE_BURST_DIAG.armed += 1;
+				NOTICE_BURST_DIAG.lastAt = Date.now();
+				for (var i = 0; i < NOTICE_BURST_DELAYS.length; i++) {
+					(function (ms) {
+						var id = setTimeout(function () {
+							try {
+								var k = NOTICE_BURST_TIMERS.indexOf(id);
+								if (k >= 0) NOTICE_BURST_TIMERS.splice(k, 1);
+							} catch (e0) { /* 忽略 */ }
+							try {
+								if (STORE_SUBSCRIBERS <= 0) return;
+								try { if (document && document.hidden) return; } catch (eD2) { /* 忽略 */ }
+								NOTICE_BURST_DIAG.ticks += 1;
+								storeRefreshCurrent();
+							} catch (e1) { /* 单次突发取数失败 ⇒ 交给既有退避/轮询 */ }
+						}, ms);
+						NOTICE_BURST_TIMERS.push(id);
+					})(NOTICE_BURST_DELAYS[i]);
+				}
+			} catch (e) { /* 突发调度失败绝不影响渲染/取数 */ }
+		}
+		/** 700ms 尾随兜底（保留 0.11.19 语义作保底；不阻塞首帧，隐藏时不发）。 */
+		function storeTrailFallback() {
+			try {
+				if (storeTrailTimer) return;
+				storeTrailTimer = setTimeout(function () {
+					storeTrailTimer = null;
+					try {
+						if (STORE_SUBSCRIBERS <= 0) return;
+						try { if (document && document.hidden) return; } catch (eD) { /* 忽略 */ }
+						storeRefreshCurrent();
+					} catch (e1) { /* 尾随失败 ⇒ 交给既有退避/轮询 */ }
+				}, NOTICE_TOUCH_TRAIL_MS);
+			} catch (e) { /* 忽略 */ }
+		}
+		/** **活动触发入口（0.11.29）**：立即取数（100ms 内合并）+ 短突发 4 次 + 700ms 尾随兜底。
+		 *  替代活动路径上的 400ms 去抖（去抖仅保留给“订阅出现”路径）；页面隐藏 ⇒ 不发。 */
+		function storeActivityRefresh() {
+			try {
+				if (STORE_SUBSCRIBERS <= 0) return;
+				try { if (document && document.hidden) return; } catch (eD2) { /* 无 document（测试）⇒ 继续 */ }
+				var now = Date.now();
+				if (!(storeLastDispatchAt > 0 && (now - storeLastDispatchAt) < NOTICE_IMMEDIATE_MERGE_MS)) {
+					NOTICE_BURST_DIAG.immediate += 1;
+					NOTICE_BURST_DIAG.lastImmediateAt = now;
+					NOTICE_LAT_DIAG.fetchAt = now;
+					NOTICE_LAT_DIAG.lastDelta = (NOTICE_LAT_DIAG.bannerEventAt > 0) ? Math.round(now - NOTICE_LAT_DIAG.bannerEventAt) : null;
+					storeRefreshCurrent();   /* 立即取数：不等 400ms 去抖；在飞请求由单飞 inFlight 直接复用 */
+				}
+				storeBurstArm();       /* +200/+500/+1000/+1800，同一活动窗口只排一次 */
+				storeTrailFallback();  /* 700ms 尾随兜底（不阻塞首帧） */
+			} catch (e) { /* 活动刷新失败绝不影响渲染/取数 */ }
+		}
+		/** 切会话 / 诊断复位：清突发 + 尾随 + 400ms 去抖定时器与“最近发请求”时间戳。 */
+		function storeActivityReset() {
+			try {
+				storeBurstClear();
+				if (storeTrailTimer) { try { clearTimeout(storeTrailTimer); } catch (e0) { /* 忽略 */ } storeTrailTimer = null; }
+				if (storeDebounceTimer) { try { clearTimeout(storeDebounceTimer); } catch (e1) { /* 忽略 */ } storeDebounceTimer = null; }
+				storeLastDispatchAt = 0;
+			} catch (e) { /* 忽略 */ }
+		}
 		var NOTICE_SCHEMA_VERSION = 1;
 		var NOTICE_ROLES = ["banner", "notice", "status"];
 		var NOTICE_STATES = ["running", "ok", "warn", "error", "info"];
@@ -1651,6 +2172,9 @@ React.useEffect(function () {
 		/** 应用一次取数结果（纯本地、同步、永不 throw） */
 		function applyStoreEntries(entries, sessionId) {
 			var now = Date.now();
+			/* ★0.11.20（P3b ③，P3a 回填）：**取数落地前**记录滚动 slack —— 落地后若"原贴底、新增高度把内容顶下去"
+			   则补滚一次（见 `nbNoteStoreLanded`；只读一行、无副作用）。 */
+			var __nbSlackBefore = nbSlackNow();
 			/* ★`#A65` 修：**版本号必须在本函数末尾（数据真正落库之后）再 +1** ——
 			 *   原来在函数顶部 +1，而本函数有**两次 `notifyStore()`**（第一次在落库前给"锚点重算"用）：
 			 *   第一次通知里订阅者按**旧 storeState** 建了回合级缓存（key=新的 rev）⇒ 第二次通知（数据已落库）
@@ -1697,11 +2221,16 @@ React.useEffect(function () {
 			//   ② 保活订阅复评（锚点订阅数为 0 ⇒ 挂上，保证**取数不停摆**）
 			odPersist();
 			odKeepAliveEnsure();
+			/* ★0.11.20（P3b ③）：**取数落地后**（两次 notifyStore 与 storeRev 均已跑完）→ rAF×2 检查是否补滚。 */
+			nbNoteStoreLanded(__nbSlackBefore, sessionId);
+			/* ★0.11.30（P3n）：取数落地后重算最近交互卡的 room（宿主/数据增长后卡底是否已纳入可滚范围）。 */
+			try { nbRoomEnsureLast(); } catch (eRmL) { /* 忽略 */ }
 		}
 		/** 取数（经既有 `/host-compat` → `notice/list`；失败 ⇒ 计数 + 静默，旧快照保留） */
 		function storeRefresh(sessionId) {
 			if (!sessionId) { storeState.sessionId = null; storeState.byKey = {}; storeState.keys = []; return Promise.resolve(); }
 			if (storeState.inFlight) return storeState.inFlight;
+			try { storeLastDispatchAt = Date.now(); } catch (eDts) { /* 忽略 */ }   /* ★0.11.29：100ms 内活动合并判据 */
 			// obs3S7 段W-2a T2-b 件D（设计稿 §5.2）：**只增字段** —— 带 `want` 时端点**追加** 5 键
 			//   （`slots/unplaced/counters/orderHash/indexDegraded`）；**回退位 ON ⇒ 不带 `want`**
 			//   ⇒ 端点逐字返回旧四键（= 装前请求形状，`L-a` 判据的另一半）。
@@ -1853,10 +2382,26 @@ React.useEffect(function () {
 			var _cntT = (p && p.counters && typeof p.counters === "object" && !Array.isArray(p.counters)) ? p.counters : (function () {
 				try { var a = storeAlignAll(); return a ? { pending: a.pending, pendingNoNode: a.pendingNoNode, slotIdHit: a.slotIdHit, newRulesPending: a.newRulesPending } : null; } catch (e) { return null; }
 			})();
-			compatRpc("notice/render-report", { sessionId: sid, expect: p.expect, actual: p.actual, unplaced: p.unplaced, unplacedRenderable: p.unplacedRenderable === undefined ? null : p.unplacedRenderable, cards: p.cards, cardsPanel: p.cardsPanel === undefined ? null : p.cardsPanel, visible: p.visible === undefined ? null : p.visible, counters: _cntT, kindPanel: p.kindPanel === undefined ? null : p.kindPanel, kindFolded: p.kindFolded === undefined ? null : p.kindFolded, kindUnshown: p.kindUnshown === undefined ? null : p.kindUnshown }).then(function (r) {
+			var _bottomT = storeBottomSnapshot();   /* ★0.11.23（P3e 遥测）：底部浮层/spacer/补滚快照（debug 位关 ⇒ null） */
+			/* ★0.11.32（P3p）：**overlap 必须嵌进已白名单的 bottom** —— index.js/store.js 只透传 bottom（0.11.23 批），
+			   顶层新键 overlap 会被端点静默丢弃；debug 关时 bottom 为 null ⇒ 退化为只带 overlap 的对象（保证可落记录）。 */
+			try {
+				var _overlapT = storeOverlapSnapshot();   /* always-on；与 __DSH_NOTICE_OVERLAP__ 同源 */
+				if (_overlapT) { if (!_bottomT || typeof _bottomT !== "object") _bottomT = {}; _bottomT.overlap = _overlapT; }
+			} catch (eOV) { /* overlap 失败绝不影响 RENDER */ }
+			/* ★0.11.51（P4j）：queue 卡折叠判定快照（最近 ≤3 条，每项 ≤80B）落入白名单 bottom.fold。 */
+			try {
+				var _foldT = nbFoldCollect();
+				if (_foldT && _foldT.length) { if (!_bottomT || typeof _bottomT !== "object") _bottomT = {}; _bottomT.fold = _foldT.slice(0, 3); }
+			} catch (eFD) { /* fold 失败绝不影响 RENDER */ }
+			compatRpc("notice/render-report", { sessionId: sid, expect: p.expect, actual: p.actual, unplaced: p.unplaced, unplacedRenderable: p.unplacedRenderable === undefined ? null : p.unplacedRenderable, cards: p.cards, cardsPanel: p.cardsPanel === undefined ? null : p.cardsPanel, visible: p.visible === undefined ? null : p.visible, counters: _cntT, kindPanel: p.kindPanel === undefined ? null : p.kindPanel, kindFolded: p.kindFolded === undefined ? null : p.kindFolded, kindUnshown: p.kindUnshown === undefined ? null : p.kindUnshown, bottom: _bottomT }).then(function (r) {
 					storeState.spatial.reports += 1;
 					if (r && r.ok === true && r.value && typeof r.value.seq === "number") storeState.spatial.lastReportSeq = r.value.seq;
 				}, function () { storeState.spatial.reports += 1; });
+				/* ★0.11.35（P3s）：渲染后 rAF×2 跑一次重叠护栏（只动 marginTop；诊断 overlapNudge）。 */
+				try {
+					if (typeof requestAnimationFrame === "function") requestAnimationFrame(function () { requestAnimationFrame(function () { try { storeOverlapEnforce(); } catch (eOE) { /* 忽略 */ } }); });
+				} catch (eRA) { /* 忽略 */ }
 			} catch (e) { /* 回报绝不影响渲染 */ }
 		}
 		/** 兜底轮询：失败退避 5→15→60s；隐藏即停；`pollMs === 0` 且无失败 ⇒ 不排期 */
@@ -1927,6 +2472,9 @@ React.useEffect(function () {
 					storeState.anchorSession = cur;
 				}
 				odKept = 0; odFbUsed = false;   // 段R C1/C2：切会话 ⇒ 本趟按需/保底计数归零
+				cmdSeqClear();                  // ★0.11.19（b.5）：切会话 ⇒ commandId → seq 映射作废（commandId 仅会话内唯一）
+				storeActivityReset();           // ★0.11.29（P3m）：切会话 ⇒ 清突发/尾随/去抖定时器与最近发请求时间戳
+				nbSpacerRemove();               // ★0.11.23（P3e）：切会话 ⇒ 移除底部滚出空间 spacer（旧会话的流末元素）
 				odPlanDone = false;             // 段R 路线A：**切会话 ⇒ 按需计划作废**（否则新会话锚点会被旧计划裁光）
 				odLastAnchorSeq = -1;
 				storeState.degraded = false;
@@ -2004,8 +2552,10 @@ React.useEffect(function () {
 			try {
 				document.addEventListener("visibilitychange", function () {
 					try {
-						if (document.hidden) { if (storeTimer) { clearTimeout(storeTimer); storeTimer = null; } }
-						else if (STORE_SUBSCRIBERS > 0) storeTick();
+						if (document.hidden) {
+							if (storeTimer) { clearTimeout(storeTimer); storeTimer = null; }
+							storeBurstClear();   /* ★0.11.29：页面隐藏 ⇒ 停短突发（定时点触发时也另有 hidden 门控） */
+						} else if (STORE_SUBSCRIBERS > 0) storeTick();
 					} catch (e) { /* 忽略 */ }
 				});
 			} catch (e) { /* 无 document（SSR/测试）⇒ 只靠订阅层 */ }
@@ -2419,6 +2969,49 @@ React.useEffect(function () {
 			var ks = Object.keys(odSeen);
 			for (var i = 0; i < ks.length; i++) { var r = odSeen[ks[i]]; if (r && r.cid === id) return Number(ks[i]); }
 			return null;
+		}
+		/* ═══ ★0.11.19（b.5，P0 基线后补）：**commandId 行身份再解析** ═════════════════════════════════
+		   前因（P0 夹具 f4ee3445 读数）：/queue list 卡 fad3dcac 被服务端 `buildIndex` 的 `byCmd` 臂错过
+		   （重建时点行事实面还没有 command 行）⇒ 服务端按 `byTurn` 落 `turn-tail` 行且不再重算；客户端照单
+		   全收 ⇒ 卡渲进 turn-tail 行、与自己的 command 行偏移 363px（同页 cancel 卡 byCmd 命中走 node 通道、
+		   只偏移 28px）。改法＝**客户端补映射**：`match()` 收到 `command/done` 时记 `commandId → event.seq`
+		   （模块级，切会话清空；不带 `commandId` 的事件跳过并计数）；新框架路由命中且在锚点宇宙内 ⇒
+		   `target=seq`（authoritative），优先级低于显式 `anchorSeq`；该 seq 无锚（不在宇宙）⇒ 不强改，
+		   逐字走既有 pending／turnTail 兜底。诊断面＝`window.__DSH_NOTICE_CMD__`（同一对象引用，VM 可直接读）。 */
+		var cmdSeqMap = {};
+		var cmdSeqDiag = { size: 0, seen: 0, recorded: 0, noId: 0, cleared: 0, hit: 0, miss: 0 };
+		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CMD__ = cmdSeqDiag; } catch (eCSD) { /* 无 window ⇒ 只留模块态 */ }
+		function cmdSeqSyncDiag() { try { cmdSeqDiag.size = Object.keys(cmdSeqMap).length; } catch (eCS0) { cmdSeqDiag.size = -1; } }
+		/** 记录一条 `command/done` 的 `commandId → seq`（非该类型直接返回；无 `commandId` 计 `noId` 后跳过 —— 禁静默）。 */
+		function cmdSeqRecord(event) {
+			try {
+				if (!event || event.type !== "command/done") return;
+				cmdSeqDiag.seen += 1;
+				var d = event.data;
+				var cid = (d && typeof d.commandId === "string" && d.commandId) ? d.commandId : null;
+				if (!cid) { cmdSeqDiag.noId += 1; cmdSeqSyncDiag(); return; }
+				if (typeof event.seq === "number" && isFinite(event.seq)) { cmdSeqMap[cid] = event.seq; cmdSeqDiag.recorded += 1; }
+				cmdSeqSyncDiag();
+			} catch (eCS1) { /* 记录失败绝不影响 match */ }
+		}
+		/** 切会话 ⇒ commandId 映射作废（commandId 仅会话内唯一；`storeRefreshCurrent` 调用）。 */
+		function cmdSeqClear() {
+			try { cmdSeqMap = {}; cmdSeqDiag.cleared += 1; cmdSeqSyncDiag(); } catch (eCS2) { /* 忽略 */ }
+		}
+		/** `commandId → command/done 的 seq`（查不到 ⇒ `null`；纯读、无副作用）。 */
+		function cmdSeqOf(id) {
+			try { if (typeof id !== "string" || !id) return null; var s = cmdSeqMap[id]; return (typeof s === "number" && isFinite(s)) ? s : null; } catch (eCS3) { return null; }
+		}
+		/** `commandId` 解析到**当前锚点宇宙内的 seq**（不带 sticky 快路径）—— 与 `storeAlignAll` 的 `builtSet`
+		 *  同判据，供 HistoryTurnTail 渲染侧剔除/保留决定（两处口径必须一致，否则会"剔了却没路由"⇒ 卡消失）。 */
+		function cmdSeqUniverseOf(id) {
+			try {
+				var s = cmdSeqOf(id);
+				if (s == null) return null;
+				var uni = storeAnchorUniverse();
+				for (var i = 0; i < uni.length; i++) { if (uni[i] && uni[i].seq === s) return s; }
+				return null;
+			} catch (eCS5) { return null; }
 		}
 		/** ★★(乙) T-B 复审（2026-09-21 `#A56`；用户已签契约面）：**A 侧"每卡 `slotId` → 我自己哪个锚点 seq"直配**
 		 *  —— 目的 = **结构性拆掉"经 `want.slots` 的 seq 桥"**：B 的行事实面（其 `seq` 取自 `command/run`）与我方
@@ -2847,7 +3440,12 @@ React.useEffect(function () {
 						// `on` ⇒ 回合级（行族 turn-tail/turn-process）；**无 turn 且无行**的三空族 ⇒ 桶 "?"（回合末尾兜底，
 						//   与 P1′ 同义，但改由 `turnTail` 槽渲染 ⇒ 可见）。
 						var _noTurnNoRow = (e.turn == null && !e.slotId);
-						if (histTurnSlotMode === true && (_tlv.on === true || _noTurnNoRow)) {
+						/* ★0.11.19（b.5）：commandId 已解析到**锚点宇宙内的命令行** ⇒ **不归回合级桶**，
+						   交下方新框架路由按 commandId 落到 command 锚点（覆盖服务端 turn-tail 落位；
+						   桶侧同步在 `storeTurnLevelAll()` 跳过，两处同一判据 ⇒ 不双渲）。无锚 ⇒ 维持原判。 */
+						var _cmdB = null;
+						if (typeof e.commandId === "string" && e.commandId) { var _cq = cmdSeqOf(e.commandId); if (_cq != null && builtSet[_cq] === 1) _cmdB = _cq; }
+						if (histTurnSlotMode === true && _cmdB == null && (_tlv.on === true || _noTurnNoRow)) {
 							var _tk = (_tlv.on === true) ? ((_tlv.turn == null) ? "?" : String(_tlv.turn)) : "?";
 							if (!res.turnLevel[_tk]) res.turnLevel[_tk] = [];
 							res.turnLevel[_tk].push(key);
@@ -2880,7 +3478,17 @@ React.useEffect(function () {
 						}
 						if (sseqT != null && seqSet[sseqT]) { target = sseqT; authoritative = true; res.slotIdHit += 1; res.authoritative += 1; }
 						else if (typeof e.anchorSeq === "number" && seqSet[e.anchorSeq]) { target = e.anchorSeq; res.anchorSeqHit += 1; }
-						else {
+						/* ★0.11.19（b.5）：**commandId 行身份再解析**（P0 基线后补）—— 优先级低于显式 `anchorSeq`、高于兜底。
+						   命中条件：`commandId` 在模块级 `cmdSeqMap` 里有 seq，且该 seq **在已建锚点/锚点宇宙内**
+						   （`builtSet` ＝ `storeAnchorUniverse()` 的 seq 集）⇒ `target=seq`（authoritative，计 `commandIdHit`）。
+						   服务端已 placed 到 command 行 ⇒ 上面的 `slotId` 臂先命中同一 seq，本臂不执行、不重复渲染；
+						   该 seq 无锚（不在宇宙）⇒ **不强改**，计 `commandIdMiss` 后逐字走既有 pending／turnTail 兜底。 */
+						else if (typeof e.commandId === "string" && e.commandId) {
+							var cSeqT = cmdSeqOf(e.commandId);
+							if (cSeqT != null && builtSet[cSeqT] === 1) { target = cSeqT; authoritative = true; res.commandIdHit += 1; res.authoritative += 1; }
+							else res.commandIdMiss += 1;
+						}
+						if (target == null) {
 							// 未定位（② 判）/ 会话级（② 判 `placeState:"session"`）**照实分流**；其余 ⇒ 如实 `pending`
 							if (e.placeState === "session" || (typeof e.cardId === "string" && e.cardId && sessionCardIds && sessionCardIds[e.cardId])) { res.sessionKeys.push(key); continue; }
 							var _pl = (typeof e.placeState === "string") ? e.placeState : null;
@@ -3039,6 +3647,9 @@ React.useEffect(function () {
 				storeRenderState.hint = res.hint;
 				try { window.__DSH_NOTICE_HINT__ = { index: res.indexDegraded ? "index-degraded" : "", anchor: res.noAnchorFallback > 0 ? "anchor-degraded" : "", codes: res.hint, sid: storeState.sessionId || null }; } catch (eH1) { /* 无 window ⇒ 只留状态位 */ }
 			} catch (eH0) { /* 点名失败绝不影响对齐结果 */ }
+			/* ★0.11.19（b.5）：把本轮 `commandId` 臂的命中/未命中数同步到诊断面（`window.__DSH_NOTICE_CMD__`，
+			   同一对象引用 ⇒ VM 场可直接读；命中即"再解析生效"，未命中即"映射有、seq 无锚"）。 */
+			try { cmdSeqDiag.hit = res.commandIdHit; cmdSeqDiag.miss = res.commandIdMiss; cmdSeqSyncDiag(); } catch (eCSD2) { /* 诊断失败绝不影响对齐 */ }
 			if (__t0) { NS_PERF.alignMs += performance.now() - __t0; if ((NS_PERF.aligns & 31) === 0) nsPerfFlush(); }
 			return res;
 		}
@@ -3233,6 +3844,7 @@ React.useEffect(function () {
 					type: "button",
 					className: "dsh-gbtn",
 					"data-variant": variant || "default",
+					"aria-disabled": disabled ? "true" : "false",
 					onClick: onClick,
 					disabled: !!disabled,
 					style: {
@@ -3376,19 +3988,167 @@ React.useEffect(function () {
 			);
 		}
 
+		/** ★0.11.26（P3k）：QueuePanel **限流上限**；★0.11.30（P3n）：改**分页**（每次“再显示 20 条”），
+		    并**去掉内层滚动**（P3m 诊断实证：面板内 overflow-y:auto 滚动区吃掉手指滑动 ⇒ 页面不动）；
+		    卡高由内容自然决定，滚动统一交给页面。 */
+		var QUEUE_DEFAULT_SHOW = 10;    /* 排队区默认渲染前 10 条 */
+		var HISTORY_DEFAULT_SHOW = 3;   /* 历史区默认渲染前 3 条（仿账本历史区 LEDGER_HISTORY_DEFAULT_SHOW） */
+		var QUEUE_PAGE_STEP = 20;       /* ★0.11.30：每次“再显示 20 条”（不一次性展开 338 条、也不用内层滚动） */
+		/* ★0.11.40（P3x 终稿）：**彻底去掉 QUEUE_FRAME_H / 卡根 minHeight / 固定高度** —— 用户实测折叠态仍占 419 空卡、
+		   展开态数据未到只好空着；卡高按内容自然高度，不预留 419。仅保留面板骨架的**近似就绪高度**（3 行可见占位行 +
+		   “加载中…”，高度≈ ready 面板；数据到达替换内容，允许自然高度变化 ≤40px）。 */
+		/* ★0.11.46（P4e）：**默认 3 条固定高度 H3=405**（P4e 真实拆解：head 43 / 按钮行 28 / 面板 116(3 行×30)
+		   / footer 18 / 版本 12，内容距卡底 3px；border-box）。展开 + openPanel + 当前显示行数 ≤3 ⇒ 卡根
+		   height/minHeight=405；点“再显示 20 条”（rowsShown>3）⇒ 取消固定高度、按内容动态增长；“收起”回 3 行恢复 405。
+		   折叠态 56 不变。 */
+		var QUEUE_CARD_H3 = 405;              /* 默认 3 条历史时的整卡高度（border-box） */
+		var QUEUE_SKELETON_ROW_H = 30;        /* 骨架占位行高 = 真实队列行高 30（P4e 面板 116 = 3×30 含分隔） */
+		/* ★0.11.35（P3s）：**reload 队列取数缓存** —— 客户端初始化/卡挂载时若 store 已含 queue 卡，立即并行取
+		   /queue 并缓存（window 变量 + 按 sessionId；重复 mount 复用 5s）；缓存不落盘、失败静默重试。 */
+		var QUEUE_CACHE_MS = 5000;
+		var QUEUE_CACHE = { sid: null, at: 0, data: null, inFlight: null };
+		/* ★0.11.41（P3y）：**僵尸骨架诊断** —— 现场判断 fetch 是否发出/回包/失败/重试（永不完成的骨架是 P3y 主诉）。 */
+		var QUEUE_DIAG = { mounts: 0, fetchStart: 0, fetchOk: 0, fetchFail: 0, retries: 0, lastError: null, lastAt: 0, inFlight: 0 };
+		try { if (typeof window !== "undefined") window.__DSH_NOTICE_QUEUE_DIAG__ = QUEUE_DIAG; } catch (eQD) { /* 无 window ⇒ 只留模块态 */ }
+		/* ★0.11.44（P4b）：**模块级队列取数单例 store**（不绑定任何组件生命周期）——
+		   单飞结果**无条件**落缓存并广播给所有订阅者；组件卸载/代际变化绝不丢弃结果；失败也记录并 notify。 */
+		var QUEUE_STORE = { cache: {}, inflight: {}, subs: {}, attempts: {}, errors: {}, _seq: 0 };
+		function queueStoreSid() { try { return String((storeState && storeState.sessionId) || ""); } catch (e) { return ""; } }
+		function queueStoreEntry(sid) { return QUEUE_STORE.cache[sid] || null; }
+		function queueStoreSnapshot(sid) {
+			var e = QUEUE_STORE.cache[sid] || null;
+			var err = QUEUE_STORE.errors[sid] || null;
+			return { data: e ? e.data : null, at: e ? e.at : 0, error: err, inflight: !!(QUEUE_STORE.inflight[sid]), failCount: QUEUE_STORE.attempts[sid] || 0 };
+		}
+		function queueStoreSubscribe(sid, fn) {
+			var m = QUEUE_STORE.subs[sid] || (QUEUE_STORE.subs[sid] = {});
+			var id = "s" + (++QUEUE_STORE._seq);
+			m[id] = fn;
+			return function () { try { delete m[id]; } catch (e) { /* 忽略 */ } };
+		}
+		function queueStoreNotify(sid) {
+			var m = QUEUE_STORE.subs[sid];
+			if (!m) return;
+			var sn = queueStoreSnapshot(sid);
+			for (var k in m) { try { m[k](sn); } catch (e) { /* 单个订阅者失败不影响其它 */ } }
+		}
+		/** 单飞取数：返回同一 promise；成功/失败都无条件写缓存/错误并 notify。 */
+		function queueFetch(sid) {
+			sid = String(sid || "");
+			if (QUEUE_STORE.inflight[sid]) return QUEUE_STORE.inflight[sid];
+			QUEUE_DIAG.fetchStart += 1; QUEUE_DIAG.inFlight = 1; QUEUE_DIAG.lastAt = Date.now();
+			try { window.__DSH_NOTICE_QUEUE_DIAG__ = QUEUE_DIAG; } catch (eD00) { /* 忽略 */ }
+			var done = false, timer = null;
+			var settle = function (errName, data) {
+				if (done) return;
+				done = true;
+				try { if (timer) clearTimeout(timer); } catch (eT) { /* 忽略 */ }
+				QUEUE_STORE.inflight[sid] = null;
+				QUEUE_DIAG.inFlight = 0; QUEUE_DIAG.lastAt = Date.now();
+				if (errName) {
+					QUEUE_DIAG.fetchFail += 1;
+					QUEUE_DIAG.lastError = String(errName).slice(0, 120);
+					QUEUE_STORE.errors[sid] = QUEUE_DIAG.lastError;
+					var att = QUEUE_STORE.attempts[sid] || 0;
+					if (att < 2) {   /* 首次失败 + 两次重试（共 3 次尝试）后停 ⇒ 面板错误态，不无限骨架 */
+						QUEUE_STORE.attempts[sid] = att + 1;
+						QUEUE_DIAG.retries += 1;
+						setTimeout(function () { try { queueFetch(sid); } catch (eR) { /* 忽略 */ } }, 1500);
+					}
+				} else {
+					QUEUE_DIAG.fetchOk += 1;
+					QUEUE_STORE.attempts[sid] = 0;
+					QUEUE_STORE.errors[sid] = null;
+				}
+				try { window.__DSH_NOTICE_QUEUE_DIAG__ = QUEUE_DIAG; } catch (eD01) { /* 忽略 */ }
+				queueStoreNotify(sid);
+				return errName ? { ok: false, error: errName } : { ok: true, data: data };
+			};
+			var pr = new Promise(function (resolve) {
+				timer = setTimeout(function () { resolve(settle("timeout")); }, 3000);
+				try {
+					queueRpc("list", {}).then(function (result) {
+						if (result && result.ok) {
+							/* **无条件落缓存**（即使所有组件已卸载/代际变化）。 */
+							QUEUE_STORE.cache[sid] = { data: result.value, at: Date.now() };
+							try { queueCacheSet(result.value); } catch (eC) { /* 忽略 */ }
+							resolve(settle(null, result.value));
+						} else {
+							resolve(settle((result && result.error && result.error.message) || "not-ok"));
+						}
+					}, function (err) { resolve(settle((err && err.message) || "rpc-reject")); });
+				} catch (eTh) { resolve(settle("rpc-throw:" + String((eTh && eTh.message) || eTh))); }
+			});
+			QUEUE_STORE.inflight[sid] = pr;
+			queueStoreNotify(sid);
+			return pr;
+		}
+		/** 重试入口：清失败计数后重发（所有面板共用）。 */
+		function queueRetry(sid) {
+			sid = String(sid || queueStoreSid());
+			QUEUE_STORE.attempts[sid] = 0;
+			QUEUE_STORE.errors[sid] = null;
+			queueStoreNotify(sid);
+			return queueFetch(sid);
+		}
+		function queueCacheKey() { try { return String((typeof storeState !== "undefined" && storeState.sessionId) || ""); } catch (e) { return ""; } }
+		function queueCacheGet() {
+			try {
+				var key = queueCacheKey();
+				var age = Date.now() - QUEUE_CACHE.at;
+				var has = !!QUEUE_CACHE.data;
+				var sidOk = !QUEUE_CACHE.sid || !key || QUEUE_CACHE.sid === key || QUEUE_CACHE.sid === String(storeState.sessionId || "");
+				var fresh = age >= 0 && age < QUEUE_CACHE_MS;
+				var out = (has && sidOk && fresh) ? QUEUE_CACHE.data : null;
+				/* ★0.11.37（P3u）：缓存命中诊断（VM 判据：reload 命中时首帧面板即完整，半截窗口 ≤300ms）。 */
+				try {
+					/* ★0.11.38（P3v）：**无条件写**（含未命中原因 no-cache/sid-mismatch/expired）；cache.sid 兜底当前会话 id。 */
+					if (typeof window !== "undefined") window.__DSH_NOTICE_QUEUE_CACHE_HIT__ = {
+						hit: !!out, reason: out ? "hit" : (!has ? "no-cache" : (!sidOk ? "sid-mismatch" : (!fresh ? "expired" : "unknown"))),
+						sid: key || null, cacheSid: QUEUE_CACHE.sid || String((typeof storeState !== "undefined" && storeState.sessionId) || "") || null,
+						age: age, at: QUEUE_CACHE.at || 0
+					};
+				} catch (eD) { /* 忽略 */ }
+				return out;
+			} catch (e) { return null; }
+		}
+		function queueCacheSet(data) {
+			try { QUEUE_CACHE.sid = queueCacheKey(); QUEUE_CACHE.at = Date.now(); QUEUE_CACHE.data = data || null; window.__DSH_NOTICE_QUEUE_CACHE__ = QUEUE_CACHE; } catch (e) { /* 忽略 */ }
+		}
+		function queuePrefetch() {
+			try {
+				if (queueCacheGet()) return;
+				if (QUEUE_CACHE.inFlight) return;
+				var pr = queueRpc("list", {});
+				QUEUE_CACHE.inFlight = pr;
+				pr.then(function (r) { QUEUE_CACHE.inFlight = null; if (r && r.ok && r.value) queueCacheSet(r.value); }, function () { QUEUE_CACHE.inFlight = null; });
+			} catch (e) { QUEUE_CACHE.inFlight = null; }
+		}
+		/** 分页判据（纯函数）：order 从 1 起；shownCount 为当前可见上限（默认 10/3，点“再显示”后递增）。 */
+		function nbQueueRowVisible(inQueue, order, shownCount) {
+			var cap = Number(shownCount);
+			if (!(cap > 0)) cap = inQueue ? QUEUE_DEFAULT_SHOW : HISTORY_DEFAULT_SHOW;
+			return order <= cap;
+		}
 		/**
-		 * 任务队列可编辑面板 (v0.5.0 手风琴卡片式): 默认只露出约 3 行任务 (maxHeight 92px),
+		 * 任务队列可编辑面板 (v0.5.0 手风琴卡片式): 默认只露出约 3 行任务 (面板固定高度 0.11.27 起为 120px，0.11.26 起为
+		 * 固定 height 而非 maxHeight，数据未就绪时渲染同高骨架 ⇒ 卡挂载→数据到达高度基本不变),
 		 * 点某任务行展开该任务完整卡片 (手风琴, 每次一条) —— 完整内容 + 全部控件, "打开一次
-		 * 就能干完所有事"; 面板可整体放大 (maxHeight 380px) 滚动浏览全部任务。
+		 * 就能干完所有事"; 面板可整体放大 (0.11.27 起固定 408px) 滚动浏览全部任务。
 		 * 状态色: 排队中=蓝 / 已派发=绿 / 已取消=琥珀橙; 已派发/已取消弱化+划线只读。
 		 * 数据经 /queue RPC 实时拉取 (dsh-taskqueue v0.4.0, 零 token)。
 		 */
 		var QueuePanel = React.memo(function QueuePanel(props) {
 			var p = props.p;
+			/* ★0.11.43（P3z-fix）：面板展开态由卡渲染处经 props 传入（QueuePanel 自身作用域没有 panelOpen；
+			   0.11.42 裸引用导致 ReferenceError ⇒ 卡片树崩溃）。 */
+			var openPanelMode = !!(props && props.openPanel === true);
+			/* ★0.11.48（P4g）：**不用缓存数据当最终渲染** —— 首帧即使 QUEUE_CACHE 命中也不渲染旧数据（非实时），
+			   显示“加载中…”并立即发新请求，新数据回来再替换；缓存仅可用于高度/结构占位（H3 固定高度已保证）。 */
 			var dataState = React.useState(null);
 			var data = dataState[0];
 			var setData = dataState[1];
-			var loadingState = React.useState(false);
+			var loadingState = React.useState(true);
 			var isLoading = loadingState[0];
 			var setLoading = loadingState[1];
 			var errState = React.useState("");
@@ -3409,29 +4169,83 @@ React.useEffect(function () {
 			var openState = React.useState(null);
 			var expandedId = openState[0];
 			var setExpandedId = openState[1];
-			var tallState = React.useState(false);
-			var listTall = tallState[0];
-			var setListTall = tallState[1];
-
-			function load() {
-				setLoading(true);
-				setErr("");
-				queueRpc("list", {}).then(function (result) {
-					setLoading(false);
-					if (result.ok) setData(result.value);
-					else setErr((result.error && result.error.message) || "加载失败");
-				});
+			/* ★0.11.30（P3n）：分页可见上限（默认 10/3；每次“再显示 20 条”递增；收起回默认）。
+			   内层滚动已移除 ⇒ 不再有 listTall（展开/收起高列表）态。 */
+			var queueShownState = React.useState(QUEUE_DEFAULT_SHOW);
+			var queueShown = queueShownState[0];
+			var setQueueShown = queueShownState[1];
+			var histShownState = React.useState(HISTORY_DEFAULT_SHOW);
+			var histShown = histShownState[0];
+			var setHistShown = histShownState[1];
+			/* ★0.11.55（P4n）：面板**二合一列表切换**（收起=默认 3 条 ⇄ 展开=23 条，即原 +20 口径）。 */
+			var listToggleState = React.useState(false);
+			var listOpen = listToggleState[0];
+			var setListOpen = listToggleState[1];
+			function toggleListOpen() {
+				try {
+					if (listOpen) { setHistShown(HISTORY_DEFAULT_SHOW); setQueueShown(QUEUE_DEFAULT_SHOW); setListOpen(false); }
+					else { setHistShown(HISTORY_DEFAULT_SHOW + QUEUE_PAGE_STEP); setQueueShown(QUEUE_DEFAULT_SHOW + QUEUE_PAGE_STEP); setListOpen(true); }
+				} catch (eTL) { /* 忽略 */ }
 			}
 
+			/* ★0.11.46（P4e）：**默认 3 条固定高度 H3=405** —— 展开 + openPanel + 当前显示行数 ≤3 时给卡根
+			   height/minHeight=405（border-box）；>3（点“再显示 20 条”）取消固定高度、按内容动态增长；
+			   折叠/卸载时清理。直接操作卡根 inline style（React 卡根 style 不含 height，重渲染不会覆盖）。 */
+			var cardRootRef = React.useRef(null);
 			React.useEffect(function () {
-				load();
-				// v0.5.2: 组件卸载时释放编辑锁 (防关页面/刷新导致永久锁; 服务端还有 TTL 兜底)
+				try {
+					var el = cardRootRef.current;
+					if (!el || !el.closest) return undefined;
+					var cardEl = el.closest("[data-notice-card-id]");
+					if (!cardEl) return undefined;
+					var rowsShown = Math.min(queueShown, queueTotalNow) + Math.min(histShown, historyCount);
+					if (openPanelMode && rowsShown <= 3) {
+						cardEl.style.height = QUEUE_CARD_H3 + "px";
+						cardEl.style.minHeight = QUEUE_CARD_H3 + "px";
+						cardEl.style.boxSizing = "border-box";
+					} else {
+						cardEl.style.height = "";
+						cardEl.style.minHeight = "";
+					}
+					return function () { try { cardEl.style.height = ""; cardEl.style.minHeight = ""; } catch (eC0) { /* 忽略 */ } };
+				} catch (eH0) { return undefined; }
+			}, [openPanelMode, queueShown, histShown, queueTotalNow, historyCount]);
+			/* ★0.11.44（P4b）：**订阅模块级队列 store**（不再在组件内持有单飞 promise/代际守卫 —— 那会静默丢结果）。
+			   首帧先读缓存；无缓存显示骨架；失败（3 次尝试后）所有无数据面板显示错误态。 */
+			var sidRef = React.useRef(queueStoreSid());
+			function load() { /* 兼容既有调用点（刷新/act/saveEdit）：一律走模块级单飞 fetch */ try { queueFetch(queueStoreSid()); } catch (eL0) { /* 忽略 */ } }
+			React.useEffect(function () {
+				QUEUE_DIAG.mounts += 1;
+				try { window.__DSH_NOTICE_QUEUE_DIAG__ = QUEUE_DIAG; } catch (eQ0) { /* 忽略 */ }
+				var sid = queueStoreSid();
+				sidRef.current = sid;
+				var snInit = queueStoreSnapshot(sid);
+				/* ★0.11.48（P4g）：缓存不直接渲染为已就绪 —— 首帧一律“加载中…”；缓存仅可作占位（H3 固定高度已保证高度）。 */
+				setLoading(true);
+				if (snInit.error) setErr("队列加载失败 · 点击重试");
+				var un = queueStoreSubscribe(sid, function (sn) {
+					try {
+						if (sn.data) { setData(sn.data); setLoading(false); setErr(""); }
+						else if (sn.error) { setLoading(false); setErr("队列加载失败 · 点击重试"); }
+						else setLoading(!!sn.inflight);
+					} catch (eSN) { /* 忽略 */ }
+				});
+				/* ★0.11.48（P4g）：无论缓存是否存在都立即发新请求（单飞去重；不用旧数据当最终渲染）。 */
+				try { if (!snInit.inflight) queueFetch(sid); } catch (eF0) { /* 忽略 */ }
 				return function () {
+					try { un(); } catch (eU) { /* 忽略 */ }
 					if (editingRef.current !== null) queueRpc("editend", { id: editingRef.current });
 				};
 			}, []);
 
 			var editingRef = React.useRef(null);
+
+			/* ★0.11.44（P4b）：收起→展开且无数据 ⇒ 重新发起（模块级单飞去重；失败态保留至重试）。 */
+			React.useEffect(function () {
+				try {
+					if (openPanelMode && !data) queueFetch(queueStoreSid());
+				} catch (eP0) { /* 忽略 */ }
+			}, [openPanelMode]);
 
 			/** 执行一个变更操作 (edit/cancel/runnow), 成功后刷新列表 */
 			function act(op, payload, successText) {
@@ -3481,20 +4295,10 @@ React.useEffect(function () {
 				setEditingId(null);
 			}
 
-			/** 手风琴: 点行展开该任务 (面板自动增高可滚动); 再点收起卡片 */
+			/** 手风琴: 点行展开该任务（卡高由内容决定，滚动交页面）；再点收起卡片 */
 			function toggleTask(id) {
 				if (expandedId === id) setExpandedId(null);
-				else {
-					setExpandedId(id);
-					setListTall(true);
-				}
-			}
-
-			/** 面板整体 展开/收起 (3 行 ↔ 380px 可滚动) */
-			function toggleTall() {
-				var next = !listTall;
-				setListTall(next);
-				if (!next) setExpandedId(null);
+				else setExpandedId(id);
 			}
 
 			var tasks = (data && data.tasks) || [];
@@ -3517,10 +4321,15 @@ React.useEffect(function () {
 				else historyCount++;
 				if (statusKind(ordered[i]) === "unknown") unknownCount++; // v0.11.5: 版本不匹配可见化
 			}
+			/* ★0.11.26（P3k）：渲染游标与按钮样式 —— 排队区/历史区分别计数（默认上限 10 / 3，展开后全部）。 */
+			var queueSeen = 0;
+			var histSeen = 0;
+			var queueTotalNow = pendingCount;
+			var moreBtnStyle = { marginLeft: "auto", fontSize: 11, padding: "0 8px", lineHeight: "20px", borderRadius: 7, background: "var(--dsh-btn-bg)", border: "1px solid var(--dsh-glass-bd)", color: "var(--dsw-alias-label-primary, #eceff4)", cursor: "pointer", fontWeight: 600, fontFamily: "inherit", flex: "none", transition: "all .2s ease" };
 
 			return React.createElement(
 				"div",
-				{ style: { marginTop: 8, borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 8 } },
+				{ ref: cardRootRef, style: { marginTop: 8, borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 8 } },
 				React.createElement(
 					"div",
 					{ style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, fontWeight: 600, color: "var(--dsw-alias-label-primary, #eceff4)", marginBottom: 6, flexWrap: "wrap" } },
@@ -3533,8 +4342,17 @@ React.useEffect(function () {
 					React.createElement(
 						"span",
 						{ style: { marginLeft: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
-						btn(listTall ? "收起" : "展开", toggleTall, false),
-						btn(isLoading ? "…" : "刷新", load, isLoading),
+						/* ★0.11.35（P3s）：全框架首帧即存在按钮行；数据未到时禁用（disabled + aria-disabled），只换文本/启用。 */
+						btn(isLoading ? "…" : "刷新", load, isLoading || !data),
+						/* ★0.11.55（P4n）：**一个**二合一列表切换（默认“展开” ⇒ 23 条；展开后“收起” ⇒ 3 条）。 */
+						React.createElement("span", {
+							className: "dsh-lbtn",
+							"data-notice-q-toggle": "list",
+							role: "button",
+							title: listOpen ? "收起任务列表" : "展开任务列表",
+							onClick: function (e) { try { e.stopPropagation(); } catch (e0) { /* 忽略 */ } toggleListOpen(); },
+							style: { fontSize: 11, padding: "0 8px", lineHeight: "20px", borderRadius: 7, background: "var(--dsh-btn-bg)", border: "1px solid var(--dsh-glass-bd)", color: "var(--dsw-alias-label-primary, #eceff4)", cursor: "pointer", fontWeight: 600, fontFamily: "inherit", flex: "none" }
+						}, listOpen ? "收起" : "展开"),
 						actionMsg
 							? React.createElement(
 									"span",
@@ -3547,12 +4365,10 @@ React.useEffect(function () {
 				React.createElement(
 					"div",
 					{
-						style: {
-							maxHeight: listTall ? 380 : 92,
-							overflowY: "auto",
-							transition: "max-height .25s ease",
-							scrollbarWidth: "thin"
-						}
+						/* ★0.11.30（P3n）：**去掉内层滚动**（P3m 实证：面板内 overflow-y:auto 滚动区高 120px、
+						   内容 sh=10234，手指落在卡上滑动被内层吃掉 ⇒ 页面 Δtop=0）⇒ 不设 height/overflow-y，
+						   卡高由内容自然决定，滚动统一交给页面；骨架亦为自然高度。 */
+						"data-nb-q-scroll": "0"
 					},
 					// v0.11.5 fail-loud: 出现未声明状态 (服务端版本高于本面板) ⇒ 顶部黄字告警,
 					//   绝不静默把未知状态当"排队中"展示; 告警行不计入任何计数。
@@ -3564,15 +4380,39 @@ React.useEffect(function () {
 								React.createElement("span", null, "有 " + unknownCount + " 个任务的状态本面板未适配（可能是服务端/面板版本不匹配）—— 它们不会被误派发，请核对版本后再操作。")
 							)
 						: null,
-					isLoading && !data
-						? React.createElement("div", { style: { color: p.meta, fontSize: 12, margin: "4px 6px" } }, "加载中…")
-						: err
-							? React.createElement("div", { style: { color: "#f87171", fontSize: 12, margin: "4px 6px" } }, "⚠ " + err)
+					/* ★0.11.30（P3n）：数据未就绪 ⇒ **3 行自然高度骨架**（不设固定高度、无内层滚动；
+					   数据到达后高度变化尽量小，由 ROOM 诊断量化）。 */
+					err
+						? React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, color: "#f87171", fontSize: 12, margin: "4px 6px" } },
+								"⚠ " + err,
+								React.createElement("button", { className: "dsh-lbtn", onClick: function (e) { try { e.stopPropagation(); } catch (e0) { /* 忽略 */ } try { queueRetry(queueStoreSid()); } catch (eRT) { /* 忽略 */ } }, style: { fontSize: 11, padding: "0 8px", lineHeight: "20px", borderRadius: 7, background: "var(--dsh-btn-bg)", border: "1px solid var(--dsh-glass-bd)", color: "var(--dsw-alias-label-primary, #eceff4)", cursor: "pointer", fontFamily: "inherit" } }, "重试"))
+						: !data
+							? React.createElement(
+									"div",
+									/* ★0.11.36（P3t）：骨架只**填满剩余空间**（面板 flex:1），整卡高度由根容器 minHeight=419 保证。 */
+									/* ★0.11.45（P4c）：可见占位行（3 行灰条 + 加载中…）；**自然高度**（行高与真实行一致 22px），
+									   不再固定 320/419、不预留大块空白；数据到达替换内容允许 ≤40px 自然变化。 */
+									{ "data-nb-q-skeleton": "1", style: { display: "flex", flexDirection: "column", gap: 10, padding: "6px 6px" } },
+									[0, 1, 2].map(function (si) {
+										/* ★0.11.31（P3o）：骨架可见化（主题自适应底色 + pulse + 加载中…）；
+										   ★0.11.45（P4c）：**行高与真实队列行一致**（QUEUE_SKELETON_ROW_H=22），自然高度。 */
+										return React.createElement("div", {
+											key: "sk" + si,
+											className: "dsh-qsk",
+											style: { height: QUEUE_SKELETON_ROW_H, width: si === 2 ? "55%" : "100%", display: "flex", alignItems: "center", paddingLeft: 4 }
+										}, si === 0 ? React.createElement("span", { className: "dsh-qsk-tx" }, "加载中…") : null);
+									})
+								)
 							: ordered.length === 0
 								? React.createElement("div", { style: { color: p.meta, fontSize: 12, margin: "4px 6px" } }, "(队列为空)")
 								: ordered.map(function (t) {
 									var isPending = t.status === "pending";
 									var isQSend = qsOf(t); // v0.8.3: 已派发未执行, 可撤回取消
+									/* ★0.11.30（P3n）：分页可见上限 —— 排队区 queueShown、历史区 histShown；
+									   每次“再显示 20 条”递增（判据＝纯函数 nbQueueRowVisible，自检同源）。 */
+									var inQueueRow = (isPending || isQSend);
+									var rowOrder = inQueueRow ? ++queueSeen : ++histSeen;
+									if (!nbQueueRowVisible(inQueueRow, rowOrder, inQueueRow ? queueShown : histShown)) return null;
 									var kind = statusKind(t); // v0.11.5: 族判定 (active=可操作, 其余只读)
 									var operable = isActive(t) || kind === "dispatched";
 									var isOpen = expandedId === t.id && operable;									// v0.11.5: 历史区首行前插分隔线 (只插一次, 用闭包 flag 保证)
@@ -3582,7 +4422,9 @@ React.useEffect(function () {
 												{ key: "g" + t.id, style: { display: "flex", alignItems: "center", gap: 8, margin: "8px 6px 4px", color: p.meta, fontSize: 11, fontWeight: 600, letterSpacing: 0.4 } },
 												React.createElement("span", { style: { flex: "1 1 auto", height: 1, background: "rgba(255,255,255,0.10)" } }),
 												React.createElement("span", null, "历史 · 已结束 (" + historyCount + ")"),
-												React.createElement("span", { style: { flex: "1 1 auto", height: 1, background: "rgba(255,255,255,0.10)" } })
+												React.createElement("span", { style: { flex: "1 1 auto", height: 1, background: "rgba(255,255,255,0.10)" } }),
+												/* ★0.11.30（P3n）：历史区**分页** —— 默认 3 条，每次「再显示 20 条」；有展开则给「收起」。 */
+												null
 											))
 										: null;
 									var row = React.createElement(
@@ -3629,11 +4471,11 @@ React.useEffect(function () {
 											isOpen ? "▴" : "▾"
 										)
 									);
-									if (!isOpen) return divider ? [divider, row] : row;
-									return [
-										divider,
-										row,
-										React.createElement(
+									/* ★0.11.26（P3k）：组装本行输出（分隔线 / 行 / 展开卡 / 排队区「显示全部」按钮）；键序不变。 */
+									var outRows = [];
+									if (divider) outRows.push(divider);
+									outRows.push(row);
+									if (isOpen) outRows.push(React.createElement(
 											"div",
 											{
 												key: "c" + t.id,
@@ -3695,8 +4537,9 @@ React.useEffect(function () {
 																]
 													)
 												: null
-										)
-									];
+										));
+									/* ★0.11.55（P4n）：删除“再显示 20 条”分页入口（由面板二合一按钮接管展开/收起）。 */
+									return outRows.length === 1 ? outRows[0] : outRows;
 								})
 				),
 				React.createElement(
@@ -3867,7 +4710,7 @@ React.useEffect(function () {
 					{ "data-compat-count": String(items.length), style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 4 } },
 					React.createElement("span", { style: { width: 6, height: 6, borderRadius: 3, background: sevColor, flex: "none" } }),
 					React.createElement("span", { style: { color: p.body || "#9aa3b2" } }, items.length + " 项降级"),
-					React.createElement("span", { style: { color: "#6b7280", fontSize: 11 } }, "（逐项见下 · 详情 设置 → 本地插件 → 适配状态）")
+					React.createElement("span", { style: { color: "#6b7280", fontSize: 11 } }, "（逐项见下 · 详情见插件页「宿主适配层」适配状态段）")
 				),
 				shown.map(function (it, i) {
 					return React.createElement(
@@ -4414,14 +5257,18 @@ React.useEffect(function () {
 						})
 					));
 				}
-				// ★A95：**anchorLevel 四读数**（row/session/global/未声明）—— 永久可见（有数就出），不冒充告警；
-				//   `未声明`恒 0（emit 已拦），保留读数以便回归时立刻看见。
+				// ★A95：**anchorLevel 四读数**（row/session/global/未声明）—— 排障读数，不冒充告警；
+				//   ★ W10o 0.11.9：可见条件收紧为 **真异常 > 0 或 未声明 > 0**。原条件（`会话+全局>0 || anomalyTotal>0`）
+				//   让"行 8398 · 会话 236 · 全局 6 · 未声明 0"这类**正常态锚定分布**恒显示（A95 永久可见口径作废，
+				//   用户 2026-11-26 报告"还是有告警"）。会话/全局级按既有口径**不计异常**（`未声明`恒 0，emit 已拦）；
+				//   **读数不丢**：`data-notice-anchorlevel-readout` / `data-notice-anchorlevel-json` 属性与取数一字不动，
+				//   仅在正常态不进 DOM 文本（排障靠属性与设置面）。真异常时本块必出（与 ③ 告警块同条件）。
 				if (gAnom) {
 					var lvRow = Number(gAnom.levelRow) || 0;
 					var lvSess = Number(gAnom.levelSession) || 0;
 					var lvGlob = Number(gAnom.levelGlobal) || 0;
 					var lvUnde = Number(gAnom.levelUndeclared) || 0;
-					if (lvSess + lvGlob + lvUnde > 0 || Number(gAnom.anomalyTotal) > 0) {
+					if (Number(gAnom.anomalyTotal) > 0 || lvUnde > 0) {
 						parts.push(mk("div", {
 							key: "anchorLevel", style: SC_PART, "data-notice-anchorlevel-readout": "1",
 							"data-notice-anchorlevel-json": scJson({ row: lvRow, session: lvSess, global: lvGlob, undeclared: lvUnde })
@@ -4431,8 +5278,30 @@ React.useEffect(function () {
 						));
 					}
 				}
+				// ★ W10j 0.11.8：未定位分栏（历史遗留 vs 真异常；anomalyTotal 口径不变）
+				//   ★ W10o 0.11.9：可见条件收紧为 **真异常 > 0**；只有历史遗留（正常态存量）时卡片区不出本行
+				//   （历史存量读数仍在插件页本插件配置段 › 历史存量，#A320 口径不变）。真异常时两栏读数照旧同屏。
+				//   ★ W10o 0.11.10：可见条件改 **`anomalyTotal > 0`**，且"真异常"数字改用 **`anomalyTotal`**（权威异常计数）。
+				//   原条件用 `realUnplaced`，会把 `71f615dc` 这类 **global 级未定位卡**（按系统口径会话/全局级不计异常、
+				//   `anomalyTotal=0`）在正常态渲染成"真异常 1 张"，被用户当成告警噪声。属性与 legacy/real 取数保留
+				//   （JSON 追加 `anomalyTotal` 便于机读对撞）。真异常时本块仍必出，与 ③ 告警块同条件。
+				if (gAnom) {
+					var lvLegacyU = Number(gAnom.legacyUnplaced);
+					var lvRealU = Number(gAnom.realUnplaced);
+					var lvAnomU = Number(gAnom.anomalyTotal) || 0;
+					var splitKnown = Number.isFinite(lvLegacyU) && Number.isFinite(lvRealU);
+					if (splitKnown && lvAnomU > 0) {
+						parts.push(mk("div", {
+							key: "unplacedSplit", style: SC_PART, "data-notice-unplaced-split": "1",
+							"data-notice-unplaced-split-json": scJson({ legacy: lvLegacyU, real: lvRealU, unplacedTotal: Number(gAnom.unplaced) || 0, anomalyTotal: lvAnomU })
+						},
+							mk("div", { style: SC_TITLE }, "未定位分栏：历史遗留 " + lvLegacyU + " 张（不参与异常判定） · 真异常 " + lvAnomU + " 张"),
+							mk("div", { style: SC_LINE }, "历史遗留＝旧库合并/封闭清单卡，仅保留读数；真异常仍点名并计入问题会话")
+						));
+					}
+				}
 				// ★`#A320` ①（用户裁「放到设置里面显示吧」）：**历史存量行已从会话面移除**（不再占会话版面）
-				//   ⇒ 改在「设置 › 本地插件 › **历史存量**」**独立卡**内显示（★批4b ①：`#A330` 前在「通知横幅」折叠开关卡里，
+				//   ⇒ 改在「插件页本插件配置段 › **历史存量**」**独立卡**内显示（★批4b ①：`#A330` 前在「通知横幅」折叠开关卡里，
 				//   用户裁「放在卡片折叠那里感觉怪怪的」⇒ 已独立成项；见 `legacyReadout()` / `LegacyCard` / `LegacySummary`）。
 				//   负向判据：**会话 DOM 里 `[data-notice-legacy-historic]` 与那段文案必须不存在**。
 				// ① 告警卡（生产者侧 / 写入类拒绝；**去重不掩盖**：合一条 + `×N`，而 ① 仍 N 条）
@@ -4777,6 +5646,10 @@ React.useEffect(function () {
 			}, function () { /* 传输失败：由下一拍复探再报 */ });
 		} catch (e) { /* 上报绝不影响渲染 */ }
 	}
+	/** 契约 r8：当前页面是否已有待滚卡（自有节点）。无卡且无滚动容器 ⇒ idle（非降级）；有卡而宿主面缺失才是真缺失。 */
+	function nsHasCards() {
+		try { return !!(typeof document !== "undefined" && document.querySelector && document.querySelector("[data-notice-banner]")); } catch (e) { return false; }
+	}
 	function nsSeamTick() {
 		try { nsSeamRep.ticks += 1; nsSeamRep.lastTickAt = Date.now(); } catch (eT) { /* 计数失败不影响主流程 */ }
 		try {
@@ -4794,10 +5667,15 @@ React.useEffect(function () {
 			if (lv.ok) {
 				if (nsSeamRep.last !== "ok") { nsSeamRep.last = "ok"; nsSeamSend("ok", "", lv); }
 			} else if (nsSeamRep.step >= NS_SEAM_PROBE_DELAYS.length) {
-				var why = (lv.service === "missing" && (lv.reason === "service-missing" || lv.reason === "bad-shape:toBottom" || lv.reason === "bad-shape:read"))
-					? (lv.reason === "service-missing" ? "hostScroll 客户端面服务未提供（复探窗口耗尽）" : ("hostScroll 服务形状不符（" + lv.reason.replace("bad-shape:", "缺 ") + " 函数）"))
-					: ("hostScroll 宿主面不可用（" + String(lv.reason || "unknown") + "）");
-				if (nsSeamRep.last !== "missing") { nsSeamRep.last = "missing"; nsSeamSend("missing", why, lv); }
+				var idle = (lv.service === "ok" && lv.host === "missing" && lv.reason === "no-scroll-host" && !nsHasCards());
+				if (idle) {
+					if (nsSeamRep.last !== "idle") { nsSeamRep.last = "idle"; nsSeamSend("idle", "no-scroll-host", lv); }
+				} else {
+					var why = (lv.service === "missing" && (lv.reason === "service-missing" || lv.reason === "bad-shape:toBottom" || lv.reason === "bad-shape:read"))
+						? (lv.reason === "service-missing" ? "hostScroll 客户端面服务未提供（复探窗口耗尽）" : ("hostScroll 服务形状不符（" + lv.reason.replace("bad-shape:", "缺 ") + " 函数）"))
+						: ("hostScroll 宿主面不可用（" + String(lv.reason || "unknown") + "）");
+					if (nsSeamRep.last !== "missing") { nsSeamRep.last = "missing"; nsSeamSend("missing", why, lv); }
+				}
 			}
 		} catch (e) { /* 忽略 */ }
 		/* 下一拍：早期窗口走 `NS_SEAM_PROBE_DELAYS`；窗口后**常驻** `NS_SEAM_STEADY_MS`
@@ -4856,6 +5734,1059 @@ React.useEffect(function () {
 			style: { display: "flex", flexDirection: "column", cursor: "pointer" }
 		}, edges, body, countSign);
 	}
+	/* ═══ ★0.11.23（P3e，现场截图回填）：**实测全部底部浮层 + 预留底部滚出空间** ─────────────────────────
+	   前因（用户 2026-11-28 截图 08:37/08:38，已强刷 0.11.22）：底部遮挡不止快捷条与输入框，还有一个
+	   "任务 1 进行中 · 5 待处理" 的任务条（taskqueue 浮层），三层叠合约 200px；卡在最后一行时被三层裁掉，
+	   且滚到最底（scrollTop 已最大）时再补滚也被夹住 ⇒ 滑动也露不全，要等布局变化。
+	   ⇒ 本版口径（替换 querySelector 单点测量）：
+	   A. **overlayTop 用 elementFromPoint 扫描**：取滚动容器 rect 中心 x，从 bottom−1 向上每 4px 采样（上限 360px）；
+	      命中容器外元素或容器自身（其下无内容）⇒ 视为遮挡层继续上移；首个命中"滚动容器内容流内元素"处
+	      overlayTop=y+1、overlayH=scrollRect.bottom−overlayTop；超限未命中 ⇒ overlaySrc=fallback、overlayFallback+1。
+	   B. **底部滚出空间补偿**：量滚动内容现有 padding-bottom（nativePad），need=max(0, overlayH−nativePad+16)；
+	      need>0 时在滚动内容流末尾维护 `<div data-notice-bottom-spacer>`（height=need、display block、
+	      pointer-events none、只加在流末、不入卡片）；多时收缩/移除；用 ResizeObserver 观察滚动容器/内容流/
+	      已发现的浮层元素并重算；切会话或最后一张交互卡卸载时移除。目标：滚到底时最后一行（含我们的卡）完整
+	      露在 overlayTop 之上；不改宿主已有结构，只加一个可识别 spacer。
+	   C. 补滚沿用给交互卡：mount/RO/+250ms/+600ms/+1200ms 复检，overlayTop 每次现算；
+	      needScroll=min(600, cardBottom−overlayTop)；近底 slack≤120；写 scrollTop += needScroll；
+	      同卡 500ms 一次；上翻 farSkip 不滚；卡完整即取消剩余复检定时器。
+	   D. 遥测：RENDER 上报 payload 增加 bottom 快照（≤1KB，debug 位开时）；键名见 storeBottomSnapshot。
+	   回滚：localStorage `dsh-notice-bottom-reveal="0"` 关补滚；`dsh-notice-bottom-spacing="1"` 可再开旧间距。 */
+	var NB_BOTTOM_SPACING_KEY = "dsh-notice-bottom-spacing";   /* 缺省关（0.11.23 起由 spacer 承担）；"1"=开旧间距 */
+	var NB_BOTTOM_REVEAL_KEY = "dsh-notice-bottom-reveal";     /* 缺省/其它=开；"0"=关（补滚回滚位） */
+	var NB_BOTTOM_DIAG = { spacingOn: false, revealOn: true, measures: 0, overlayTop: null, overlaySrc: null, overlayH: null, nativePad: null, spacerH: 0, overlayFallback: 0, scrollBottom: null, overlapPx: 0, appliedPx: 0, composerH: 0, nudges: 0, resizeNudges: 0, mountNudges: 0, storeChecks: 0, skipped: 0, farSkip: 0, throttled: 0, merged: 0, revealRetry: 0, userIntent: 0, skipUserN: 0, retryCancelN: 0, lastScrollWriteAt: 0, overlapNudge: 0, lastRetryAt: 0, lastNudgeAt: 0, lastNudge: null, lastReason: null, lastKey: null, lastCardId: null, lastNeed: null, lastBeforeSlack: null, lastAfterSlack: null, ancestorClip: null };
+	try { if (typeof window !== "undefined") window.__DSH_NOTICE_BOTTOM__ = NB_BOTTOM_DIAG; } catch (eNB0) { /* 无 window ⇒ 只留模块态 */ }
+	var NB_REVEAL_PENDING = false;   /* 取数落地合并窗口：同一帧多次触发只排一次 rAF×2 */
+	var NB_STORE_WANT = null;        /* 待处理的取数落地请求 { beforeSlack, sid }（同帧只留首个） */
+	var NB_RS_LAST_AT = 0;           /* resize/mount 面 100ms 节流时间戳 */
+	var NB_RS_TIMER = null;          /* 节流尾随定时器（窗口内请求合并为窗口末一次） */
+	var NB_RS_PENDING = null;        /* 节流尾随待执行 { key, el, tag } */
+	var NB_RS_CARD_AT = {};          /* 卡键 → 上次补滚时间（同一卡 500ms 内最多一次） */
+	var NB_RETRY_DELAYS = [250, 700];   /* 0.11.29（P3m）：复检降为两次（250/700）—— 用户上滑时不再被 1.2s 复检反复拽回 */
+	/* ★0.11.29（P3m，用户验收：卡立刻出现但“滑动不了/滑下去还要等”）——**补滚绝不抢用户滚动**：
+	   在滚动容器上捕获用户滚动意图（wheel/touchstart/touchmove/pointerdown + PageUp/PageDown/ArrowUp/ArrowDown/
+	   Space/Home/End keydown）⇒ 写 NB_USER_INTENT_AT；任何 nudge 前若“卡挂载后有过意图”或距最近意图 <2000ms
+	   ⇒ 跳过并计 skip:user-scroll，同时取消全部待执行复检；写 scrollTop 另有 300ms 写入节流。
+	   同一卡最多补 1 次（补完即取消剩余复检）；无意图时行为与 0.11.24 一致（仍贴底补滚）。 */
+	var NB_USER_INTENT_WINDOW_MS = 2000;   /* 意图后静默窗（ms）：窗内一律不抢滚 */
+	var NB_SCROLL_WRITE_MIN_MS = 300;      /* 两次写 scrollTop 的最小间隔（ms） */
+	var NB_USER_INTENT_AT = 0;             /* 最近一次用户滚动意图时刻（0=无） */
+	var NB_LAST_SCROLL_WRITE_AT = 0;       /* 最近一次写 scrollTop 时刻（写入节流用） */
+	var NB_CARD_MOUNT_AT = {};             /* 卡键 → 挂载时刻（判“卡挂载后是否有过用户意图”） */
+	var NB_INTENT_BOUND_EL = null;         /* 意图监听已绑定的滚动容器（换容器自动重绑） */
+	var NB_INTENT_HANDLER = null;          /* 意图监听函数（卸载/切会话解绑用） */
+	var NB_NEAR_BOTTOM = 240;        /* 0.11.24：距底 ≤240px 视为"接近底部"，卡到达时贴底（用户上翻更远不抢滚） */
+	var NB_SCROLL_NEAR = 4;          /* 已在底（slack≤4）⇒ 无需补滚 */
+	var NB_RETRY_TIMERS = {};        /* 卡键 → [timer ids]（卸载/卡完整/重排时清理） */
+	var NB_SCAN_STEP = 4;            /* elementFromPoint 扫描步长（px） */
+	var NB_SCAN_MAX = 360;           /* 扫描上限（px）：覆盖三层浮层约 200px + 余量 */
+	var NB_SPACER_EL = null;         /* 底部滚出空间 spacer（流末，data-notice-bottom-spacer） */
+	var NB_SPACER_FLOW = null;       /* spacer 所在内容流容器（缓存引用，失联即重找） */
+	var NB_SPACER_OBS = null;        /* ResizeObserver：滚动容器 + 内容流 + 已发现浮层 */
+	var NB_SPACER_CANDS = [];        /* 已发现遮挡层元素（≤6；RO 观察用） */
+	var NB_SPACER_WIN = null;        /* window resize 监听（无 ResizeObserver 时兜底） */
+	var NB_CARD_MOUNTED = 0;         /* 交互卡挂载计数：归零 ⇒ 移除 spacer */
+	var NB_LAST_CARD_EL = null;      /* 最近一张交互卡根元素（遥测/ancestorClip 用） */
+	/** 开关读取：`"0"` ⇒ 假、`"1"` ⇒ 真、其余 ⇒ 缺省（缺省值由调用方给；缺省语义＝回滚位口径）。 */
+	function nbSwitchOn(key, dflt) {
+		try { var v = window.localStorage ? window.localStorage.getItem(key) : null; if (v === "0") return false; if (v === "1") return true; } catch (e) { /* 忽略：无 localStorage ⇒ 用缺省 */ }
+		return dflt;
+	}
+	function nbScrollEl() { try { return document.querySelector("[data-conversation-scroll]"); } catch (e) { return null; } }
+	/** 当前滚动 slack（px）：scrollHeight - scrollTop - clientHeight；取不到 ⇒ null。 */
+	function nbSlackNow(sc) {
+		try { var el = sc || nbScrollEl(); if (!el) return null; return Math.max(0, Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)); } catch (e) { return null; }
+	}
+	function nbRevealOn() { try { NB_BOTTOM_DIAG.revealOn = nbSwitchOn(NB_BOTTOM_REVEAL_KEY, true); } catch (e) { NB_BOTTOM_DIAG.revealOn = true; } return NB_BOTTOM_DIAG.revealOn; }
+	/** 老口径（保留作扫描失败时的抢救量取）：composer 输入卡 / qi-strip 顶。 */
+	function nbOverlayDom() {
+		var out = { top: null, h: 0, src: null, fallback: false };
+		try {
+			var vh = (typeof window !== "undefined" && window.innerHeight) ? Number(window.innerHeight) : 0;
+			var tops = [], srcs = [];
+			var add = function (elm, name) {
+				try {
+					if (!elm || typeof elm.getBoundingClientRect !== "function") return;
+					if (elm.getClientRects && elm.getClientRects().length === 0) return;
+					var r = elm.getBoundingClientRect();
+					if (!r || !(r.height > 0) || !(r.top > 0)) return;
+					if (vh > 0 && r.top >= vh) return;
+					tops.push(r.top); srcs.push(name);
+				} catch (e) { /* 忽略单个元素 */ }
+			};
+			try { add(document.querySelector('[data-composer-card="true"]'), "composer"); } catch (e1) { /* 忽略 */ }
+			try {
+				var qs = document.querySelector(".dsh-qi-strip");
+				if (!qs) { var ql = document.querySelectorAll('[class*="qi-strip"]'); qs = (ql && ql.length) ? ql[0] : null; }
+				add(qs, "qi-strip");
+			} catch (e2) { /* 忽略 */ }
+			var sc = nbScrollEl();
+			var scR = sc ? sc.getBoundingClientRect() : null;
+			var contBottom = (scR && isFinite(scR.bottom)) ? Number(scR.bottom) : null;
+			if (tops.length) {
+				var top = Math.min.apply(null, tops);
+				if (contBottom !== null && contBottom < top) top = contBottom;
+				out.top = Math.max(0, Math.round(top) - 8);
+				out.h = (contBottom !== null) ? Math.max(0, Math.round(contBottom) - out.top) : 0;
+				out.src = srcs.join(",");
+			}
+		} catch (e) { /* 量取失败 ⇒ top=null */ }
+		return out;
+	}
+	/** A 面：**elementFromPoint 扫描底部浮层**（任务条/快捷条/输入框/键盘等任意浮层）。
+	 *  从滚动容器 rect.bottom−1 向上每 4px 采样（上限 360px）：命中容器外元素或容器自身（其下无内容）
+	 *  ⇒ 视为遮挡层继续上移；首个命中滚动容器内容流内元素处 ⇒ overlayTop=y+1、overlayH=容器底−overlayTop。
+	 *  超限未命中 ⇒ src=fallback（回退值由 nbOverlayMeasure 决定）。 */
+	function nbScanOverlay() {
+		var out = { top: null, h: 0, src: null, fallback: false, hits: 0, scrollBottom: null };
+		try {
+			var sc = nbScrollEl();
+			var scR = sc ? sc.getBoundingClientRect() : null;
+			if (!scR || !(scR.height > 0)) return out;
+			out.scrollBottom = Math.round(scR.bottom);
+			if (typeof document.elementFromPoint !== "function") return out;
+			var x = Math.round(scR.left + scR.width / 2);
+			var yStart = Math.floor(scR.bottom - 1);
+			var yLimit = Math.max(Math.round(scR.top) + 1, Math.round(scR.bottom) - NB_SCAN_MAX);
+			var found = null;
+			for (var y = yStart; y >= yLimit; y -= NB_SCAN_STEP) {
+				var el = null;
+				try { el = document.elementFromPoint(x, y); } catch (e0) { el = null; }
+				out.hits += 1;
+				if (!el) continue;
+				if (el === sc || !sc.contains(el)) {
+					if (el !== sc) nbSpacerRemember(el);   /* 记为浮层候选（供 RO 重算） */
+					continue;                              /* 遮挡层 ⇒ 继续上移 */
+				}
+				found = y;
+				break;                                     /* 首个内容流内元素 ⇒ 可见区下边界 */
+			}
+			if (found !== null) {
+				out.top = found + 1;
+				out.h = Math.max(0, Math.round(scR.bottom) - out.top);
+				out.src = "scan";
+			} else {
+				out.fallback = true;
+				out.src = "fallback";
+			}
+		} catch (e) { /* 扫描失败 ⇒ 上游回退 */ }
+		return out;
+	}
+	/** 内容可视底量取：扫描优先；扫描超限未命中 ⇒ 老 DOM 口径抢救（src=fallback-dom）⇒ 最后回退容器底。 */
+	function nbOverlayMeasure() {
+		var s = nbScanOverlay();
+		s.mode = "scan";
+		if (s.top != null) return s;
+		var d = nbOverlayDom();
+		d.mode = "scan";
+		if (d.top != null) { d.fallback = true; d.src = "fallback-dom"; return d; }
+		var sc = nbScrollEl();
+		var scR = sc ? sc.getBoundingClientRect() : null;
+		s.top = scR ? Math.round(scR.bottom) : null;
+		s.h = 0;
+		return s;
+	}
+	/** 内容可视底 = overlayTop（扫描值）。顺带维护 spacer、写诊断。取不到滚动容器 ⇒ null。 */
+	function nbVisibleBottom(sc) {
+		try {
+			var el = sc || nbScrollEl();
+			var scR = el ? el.getBoundingClientRect() : null;
+			var m = nbOverlayMeasure();
+			NB_BOTTOM_DIAG.overlayTop = m.top;
+			NB_BOTTOM_DIAG.overlaySrc = m.src;
+			NB_BOTTOM_DIAG.overlayH = (m.h == null ? null : Math.round(m.h));
+			if (m.top == null) { NB_BOTTOM_DIAG.overlayFallback += 1; return scR ? Math.round(scR.bottom) : null; }
+			if (m.fallback) NB_BOTTOM_DIAG.overlayFallback += 1;
+			if (scR && m.top > scR.bottom) return Math.round(scR.bottom);
+			return m.top;
+		} catch (e) { return null; }
+	}
+	/** 内容流容器：优先"卡片祖先中 sc 的直接子元素"，否则 sc 首个元素子节点，否则 sc 自身。 */
+	function nbSpacerFlowEl(sc) {
+		try {
+			if (NB_SPACER_FLOW && sc && sc.contains(NB_SPACER_FLOW)) return NB_SPACER_FLOW;
+			if (!sc) return null;
+			var card = null;
+			try { card = sc.querySelector("[data-notice-banner]"); } catch (e0) { card = null; }
+			var node = card;
+			while (node && node.parentElement && node.parentElement !== sc) node = node.parentElement;
+			if (node && node.parentElement === sc) { NB_SPACER_FLOW = node; return node; }
+			var first = sc.firstElementChild;
+			if (first) { NB_SPACER_FLOW = first; return first; }
+			NB_SPACER_FLOW = sc;
+			return sc;
+		} catch (e) { return null; }
+	}
+	/** 读取现有底部留白（nativePad）：优先内容流 computed padding-bottom，退而滚动容器自身。 */
+	function nbNativePad(sc, flow) {
+		try {
+			var v = null;
+			if (flow && typeof window !== "undefined" && window.getComputedStyle) v = window.getComputedStyle(flow).paddingBottom;
+			if (!v && sc && window.getComputedStyle) v = window.getComputedStyle(sc).paddingBottom;
+			var n = parseFloat(String(v || "").replace("px", ""));
+			if (isFinite(n)) return Math.max(0, Math.round(n));
+		} catch (e) { /* 忽略 */ }
+		return 0;
+	}
+	function nbSpacerRemember(el) {
+		try {
+			if (!el || el === NB_SPACER_EL) return;
+			for (var i = 0; i < NB_SPACER_CANDS.length; i++) if (NB_SPACER_CANDS[i] === el) return;
+			if (NB_SPACER_CANDS.length >= 6) return;
+			NB_SPACER_CANDS.push(el);
+		} catch (e) { /* 忽略 */ }
+	}
+	/** B 面：按扫描结果维护"底部滚出空间" spacer（流末、pointer-events none、只加一个）。 */
+	function nbSpacerApply(m) {
+		try {
+			var sc = nbScrollEl();
+			if (!sc) { nbSpacerRemove(); return; }
+			var flow = nbSpacerFlowEl(sc);
+			var nativePad = nbNativePad(sc, flow);
+			NB_BOTTOM_DIAG.nativePad = nativePad;
+			var overlayH = (m && !m.fallback && typeof m.h === "number") ? Math.round(m.h) : 0;
+			var need = Math.max(0, Math.min(400, overlayH - nativePad + 16));
+			if (!NB_SPACER_EL) {
+				try {
+					NB_SPACER_EL = document.createElement("div");
+					NB_SPACER_EL.setAttribute("data-notice-bottom-spacer", "1");
+					var st = NB_SPACER_EL.style;
+					st.display = "block"; st.width = "100%"; st.margin = "0"; st.padding = "0"; st.border = "0"; st.background = "transparent"; st.pointerEvents = "none"; st.flex = "0 0 auto";
+				} catch (e0) { NB_SPACER_EL = null; return; }
+			}
+			if (need > 0) {
+				if (NB_SPACER_EL.style.height !== need + "px") NB_SPACER_EL.style.height = need + "px";
+				NB_SPACER_EL.setAttribute("data-notice-bottom-spacer", String(need));
+				if (flow && NB_SPACER_EL.parentElement !== flow) {
+					try { flow.appendChild(NB_SPACER_EL); } catch (e1) { return; }
+				}
+				NB_BOTTOM_DIAG.spacerH = need;
+				nbSpacerEnsureObs(sc, flow);
+			} else {
+				NB_BOTTOM_DIAG.spacerH = 0;
+				try { if (NB_SPACER_EL.parentElement) NB_SPACER_EL.parentElement.removeChild(NB_SPACER_EL); } catch (e2) { /* 忽略 */ }
+			}
+		} catch (e) { /* spacer 维护失败绝不影响渲染 */ }
+	}
+	function nbSpacerEnsureObs(sc, flow) {
+		try {
+			if (typeof window === "undefined" || typeof window.ResizeObserver !== "function" || !sc) return;
+			if (!NB_SPACER_OBS) {
+				NB_SPACER_OBS = new window.ResizeObserver(function () { nbSpacerRefresh(); });
+			}
+			var targets = [sc];
+			if (flow && flow !== sc) targets.push(flow);
+			for (var i = 0; i < NB_SPACER_CANDS.length; i++) targets.push(NB_SPACER_CANDS[i]);
+			for (var j = 0; j < targets.length; j++) {
+				try { NB_SPACER_OBS.observe(targets[j]); } catch (e0) { /* 忽略单个 */ }
+			}
+			if (!NB_SPACER_WIN && typeof window.addEventListener === "function") {
+				NB_SPACER_WIN = function () { nbSpacerRefresh(); };
+				window.addEventListener("resize", NB_SPACER_WIN);
+			}
+		} catch (e) { /* 忽略 */ }
+	}
+	/** 重算一次（RO/窗口 resize 回调；不触发卡片滚动，只维护 spacer）。 */
+	function nbSpacerRefresh() {
+		try {
+			if (!nbScrollEl()) { nbSpacerRemove(); return; }
+			var m = nbScanOverlay();
+			NB_BOTTOM_DIAG.overlayTop = m.top;
+			NB_BOTTOM_DIAG.overlaySrc = m.src;
+			NB_BOTTOM_DIAG.overlayH = (m.h == null ? null : Math.round(m.h));
+			nbSpacerApply(m);
+			nbSpacerEnsureObs(nbScrollEl(), nbSpacerFlowEl(nbScrollEl()));
+		} catch (e) { /* 忽略 */ }
+	}
+	function nbRetryCancel(key) {
+		try {
+			var t = NB_RETRY_TIMERS[key];
+			if (t && t.length) { for (var i = 0; i < t.length; i++) { try { clearTimeout(t[i]); } catch (e0) { /* 忽略 */ } } }
+			delete NB_RETRY_TIMERS[key];
+		} catch (e) { /* 忽略 */ }
+	}
+	function nbRetryCancelAll() {
+		try { for (var k in NB_RETRY_TIMERS) { if (Object.prototype.hasOwnProperty.call(NB_RETRY_TIMERS, k)) nbRetryCancel(k); } } catch (e) { /* 忽略 */ }
+	}
+	/** C 面：延时复检（+250/+600/+1200ms）——宿主浮层布局可能晚于卡挂载定格，故定时重扫/重补。 */
+	function nbRetryArm(key, el) {
+		try {
+			if (!key || !el) return;
+			nbRetryCancel(key);
+			var ids = [];
+			for (var i = 0; i < NB_RETRY_DELAYS.length; i++) {
+				ids.push(setTimeout(function () {
+					try { nbRetryCheck(key, el); } catch (e) { /* 忽略 */ }
+				}, NB_RETRY_DELAYS[i]));
+			}
+			NB_RETRY_TIMERS[key] = ids;
+		} catch (e) { /* 忽略 */ }
+	}
+	function nbRetryCheck(key, el) {
+		try {
+			if (!el || !nbRevealOn()) return;
+			/* ★0.11.29：复检执行前先看用户意图 —— 有过意图 ⇒ 直接取消剩余复检、不再打扰。 */
+			if (nbUserScrollBlocked(key)) { NB_BOTTOM_DIAG.skipUserN += 1; NB_BOTTOM_DIAG.lastNudge = "skip:user-scroll"; nbUserTakeover(); return; }
+			var sc = nbScrollEl();
+			if (!sc) return;
+			var slack = nbSlackNow(sc);
+			if (slack == null) return;
+			NB_BOTTOM_DIAG.lastCardId = String(key || "");
+			NB_BOTTOM_DIAG.lastRetryAt = Date.now();
+			if (slack <= NB_SCROLL_NEAR) { NB_BOTTOM_DIAG.lastNudge = "retry:visible"; nbRetryCancel(key); return; }
+			if (slack > NB_NEAR_BOTTOM) { NB_BOTTOM_DIAG.farSkip += 1; NB_BOTTOM_DIAG.lastNudge = "skip:far:" + slack; return; }
+			var lastAt = Number(NB_RS_CARD_AT[key] || 0);
+			if (Date.now() - lastAt < 500) return;
+			nbScrollToBottom(key, "retry");
+		} catch (e) { /* 忽略 */ }
+	}
+	/** 0.11.24：贴底补滚——直接滚到最底（宿主已为 composer/浮层预留内容底部空间；不再依赖 overlay 量取）。
+	 *  仅当用户接近底部（slack≤NB_NEAR_BOTTOM）时调用；上翻更远由调用方跳过。 */
+	function nbScrollToBottom(key, tag) {
+		try {
+			var sc = nbScrollEl();
+			if (!sc) return false;
+			/* ★0.11.29（P3m）：用户意图优先 —— 命中即跳过并取消剩余复检。 */
+			if (nbUserScrollBlocked(key)) {
+				NB_BOTTOM_DIAG.skipUserN += 1;
+				NB_BOTTOM_DIAG.lastNudge = "skip:user-scroll";
+				NB_BOTTOM_DIAG.lastReason = String(tag || "");
+				nbUserTakeover();
+				return false;
+			}
+			var before = sc.scrollTop;
+			var target = Math.max(0, Math.round(sc.scrollHeight - sc.clientHeight));
+			if (target - before < 1) { NB_BOTTOM_DIAG.lastNudge = "skip:at-bottom"; return false; }
+			/* ★0.11.29（P3m）：写入节流（距上次写 <300ms ⇒ 不写）。 */
+			if (!nbScrollWriteAllowed()) { NB_BOTTOM_DIAG.skipped += 1; NB_BOTTOM_DIAG.lastNudge = "skip:write-throttle"; return false; }
+			sc.scrollTop = target;
+			nbScrollWriteMark();
+			NB_BOTTOM_DIAG.nudges += 1;
+			NB_BOTTOM_DIAG.lastNudgeAt = Date.now();
+			NB_BOTTOM_DIAG.lastReason = tag;
+			NB_BOTTOM_DIAG.lastKey = String(key || "");
+			NB_BOTTOM_DIAG.lastCardId = String(key || "");
+			NB_BOTTOM_DIAG.lastNeed = Math.round(target - before);
+			NB_BOTTOM_DIAG.lastAfterSlack = nbSlackNow(sc);
+			NB_BOTTOM_DIAG.lastNudge = "ok:" + tag + ":" + Math.round(sc.scrollTop - before);
+			if (tag === "mount") NB_BOTTOM_DIAG.mountNudges += 1;
+			else if (tag === "retry") NB_BOTTOM_DIAG.revealRetry += 1;
+			else NB_BOTTOM_DIAG.resizeNudges += 1;
+			NB_RS_CARD_AT[key] = Date.now();
+			/* ★0.11.29：同一卡最多补 1 次 —— 补完即取消剩余复检。 */
+			try {
+				var __c = (NB_RETRY_TIMERS[String(key || "")] || []).length;
+				if (__c > 0) { nbRetryCancel(key); NB_BOTTOM_DIAG.retryCancelN += __c; }
+			} catch (eC0) { /* 忽略 */ }
+			return true;
+		} catch (e) { return false; }
+	}
+	/** 公共补滚：写 scrollTop 一次 + 诊断（tag ∈ resize|mount|retry）。 */
+	function nbRevealApply(key, need, tag) {
+		try {
+			var sc = nbScrollEl();
+			if (!sc) return false;
+			var before = sc.scrollTop;
+			sc.scrollTop = before + need;
+			NB_BOTTOM_DIAG.nudges += 1;
+			NB_BOTTOM_DIAG.lastNudgeAt = Date.now();
+			NB_BOTTOM_DIAG.lastReason = tag;
+			NB_BOTTOM_DIAG.lastKey = String(key || "");
+			NB_BOTTOM_DIAG.lastCardId = String(key || "");
+			NB_BOTTOM_DIAG.lastNeed = Math.round(need);
+			NB_BOTTOM_DIAG.lastAfterSlack = nbSlackNow(sc);
+			NB_BOTTOM_DIAG.lastNudge = "ok:" + tag + ":" + Math.round(sc.scrollTop - before);
+			if (tag === "mount") NB_BOTTOM_DIAG.mountNudges += 1;
+			else if (tag === "retry") NB_BOTTOM_DIAG.revealRetry += 1;
+			else NB_BOTTOM_DIAG.resizeNudges += 1;
+			NB_RS_CARD_AT[key] = Date.now();
+			return true;
+		} catch (e) { return false; }
+	}
+	/* ★0.11.29（P3m）：用户滚动意图监听/判定 —— 补滚与用户抢滚动是“卡住滑不动”的根因，故所有 nudge
+	   一律先过 `nbUserScrollBlocked()`；命中即 skip + 取消全部复检（见 nbUserTakeover）。 */
+	function nbUserIntentNote(kind) {
+		try {
+			NB_USER_INTENT_AT = Date.now();
+			NB_BOTTOM_DIAG.userIntent += 1;
+			NB_BOTTOM_DIAG.lastNudge = "user:" + String(kind || "intent");
+			nbUserTakeover();
+		} catch (e) { /* 意图记录失败绝不影响宿主 */ }
+	}
+	function nbUserTakeover() {
+		try {
+			var n = 0, k;
+			for (k in NB_RETRY_TIMERS) { if (Object.prototype.hasOwnProperty.call(NB_RETRY_TIMERS, k)) n += (NB_RETRY_TIMERS[k] || []).length; }
+			nbRetryCancelAll();
+			NB_BOTTOM_DIAG.retryCancelN += n;
+		} catch (e) { /* 忽略 */ }
+	}
+	/** 该卡此刻是否禁止补滚：无意图 ⇒ false；卡挂载后有过意图，或距最近意图 <2s ⇒ true。 */
+	function nbUserScrollBlocked(key) {
+		try {
+			if (!NB_USER_INTENT_AT) return false;
+			var kk = String(key || "");
+			var mountAt = Number(NB_CARD_MOUNT_AT[kk] || 0);
+			if (mountAt > 0 && NB_USER_INTENT_AT >= mountAt) return true;
+			return (Date.now() - NB_USER_INTENT_AT) < NB_USER_INTENT_WINDOW_MS;
+		} catch (e) { return false; }
+	}
+	/** 写 scrollTop 节流：距上次写入 <300ms ⇒ 不写。 */
+	function nbScrollWriteAllowed() {
+		try { return !(NB_LAST_SCROLL_WRITE_AT > 0 && (Date.now() - NB_LAST_SCROLL_WRITE_AT) < NB_SCROLL_WRITE_MIN_MS); } catch (e) { return true; }
+	}
+	function nbScrollWriteMark() {
+		try {
+			NB_LAST_SCROLL_WRITE_AT = Date.now();
+			NB_BOTTOM_DIAG.lastScrollWriteAt = NB_LAST_SCROLL_WRITE_AT;
+		} catch (e) { /* 忽略 */ }
+	}
+	/** 在滚动容器上绑定用户意图监听（幂等；换容器自动重绑；wheel/touch/pointer 被动监听，keydown 过滤翻页键）。 */
+	function nbUserIntentBind(sc) {
+		try {
+			if (!sc || typeof sc.addEventListener !== "function") return;
+			if (NB_INTENT_BOUND_EL === sc) return;
+			nbUserIntentUnbind();
+			NB_INTENT_BOUND_EL = sc;
+			NB_INTENT_HANDLER = function (ev) {
+				try {
+					var ty = String((ev && ev.type) || "");
+					if (ty === "keydown") {
+						var k = String((ev && ev.key) || "");
+						if (!/^(PageUp|PageDown|ArrowUp|ArrowDown| |Spacebar|Space|Home|End)$/.test(k)) return;
+					}
+					nbUserIntentNote(ty || "intent");
+				} catch (e0) { /* 忽略 */ }
+			};
+			var opts = { passive: true };
+			var evs = ["wheel", "touchstart", "touchmove", "pointerdown"];
+			for (var i = 0; i < evs.length; i++) { try { sc.addEventListener(evs[i], NB_INTENT_HANDLER, opts); } catch (e1) { /* 忽略 */ } }
+			try { sc.addEventListener("keydown", NB_INTENT_HANDLER, false); } catch (e2) { /* 忽略 */ }
+			try { if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", NB_INTENT_HANDLER, false); } catch (e3) { /* 忽略 */ }
+		} catch (e) { /* 绑定失败 ⇒ 退回旧行为（不抢滚判据缺失但绝不崩） */ }
+	}
+	function nbUserIntentUnbind() {
+		try {
+			if (!NB_INTENT_BOUND_EL || !NB_INTENT_HANDLER) { NB_INTENT_BOUND_EL = null; NB_INTENT_HANDLER = null; return; }
+			var sc = NB_INTENT_BOUND_EL, fn = NB_INTENT_HANDLER;
+			var evs = ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"];
+			for (var i = 0; i < evs.length; i++) { try { sc.removeEventListener(evs[i], fn, false); } catch (e0) { /* 忽略 */ } }
+			try { if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("keydown", fn, false); } catch (e1) { /* 忽略 */ }
+		} catch (e) { /* 忽略 */ }
+		NB_INTENT_BOUND_EL = null; NB_INTENT_HANDLER = null;
+	}
+	/* ★0.11.30（P3n）A 类诊断：**卡是否真的可滚到**（用户/VM 复现前只观测、不改滚动逻辑）。
+	   每次卡挂载/数据变化（RO）记录：卡 bottom 是否 > 滚动容器可视底、scrollHeight 是否包含卡底、
+	   maxScroll 是否增长、首帧到 maxScroll 增长耗时；写 window.__DSH_NOTICE_ROOM__（零 RPC、零新增 DOM）。 */
+	var NB_ROOM_DIAG = { at: 0, tag: null, key: null, cardH: 0, cardTop: 0, cardBottom: 0, visBottom: 0, cardBelow: false, sh: 0, maxScroll: 0, maxScrollGrew: false, msToGrow: null, samples: 0, dayKey: null, recent: [], needed: 0, spacerH: 0, growMs: null, maxScrollBefore: 0, maxScrollAfter: 0, cardId: null, firstNeedAt: 0, firstEnoughAt: 0 };
+	try { if (typeof window !== "undefined") window.__DSH_NOTICE_ROOM__ = NB_ROOM_DIAG; } catch (eRM0) { /* 无 window ⇒ 只留模块态 */ }
+	var NB_ROOM_PREV = {};   /* 卡键 → { mountAt, firstMax, needSeenAt, enoughAt }（增长耗时用） */
+	var NB_OVERLAP_NUDGE = {};   /* ★0.11.38（P3v）：卡 id → 已推 marginTop（持久化，React 重渲染后仍生效） */
+	/* ★0.11.39（P3w）：兜底去重叠 —— 卡 id → 绝对 marginTop（持久 Map，重放不丢）；同一卡对只推一次；≤5 轮/2s 收敛。 */
+	var NB_OVERLAP_PUSH = {};
+	var NB_OVERLAP_PUSHED = {};
+	var NB_OVERLAP_SINCE = 0;
+	var NB_OVERLAP_ROUNDS = 0;
+	var NB_OVERLAP_PUSH_CAP = 600;
+	var NB_ROOM_SPACER_EL = null;   /* 0.11.30（P3n）：卡底未纳入可滚范围时的专用滚出空间（透明、pointer-events none） */
+	var NB_ROOM_FLOW = null;        /* spacer 所在内容流（缓存引用，失联重找） */
+	var NB_LAST_CARD_KEY = null;    /* 最近挂载交互卡键（store 更新后重算 room 用） */
+	function nbRoomSnapshot(key, el, tag) {
+		try {
+			if (!el || typeof el.getBoundingClientRect !== "function") return;
+			var sc = nbScrollEl();
+			if (!sc || typeof sc.getBoundingClientRect !== "function") return;
+			var k = String(key || "");
+			var now = Date.now();
+			var r = el.getBoundingClientRect();
+			var sr = sc.getBoundingClientRect();
+			var maxScroll = Math.max(0, Math.round(sc.scrollHeight - sc.clientHeight));
+			var rec = NB_ROOM_PREV[k];
+			if (!rec) { rec = { mountAt: now, firstMax: maxScroll }; NB_ROOM_PREV[k] = rec; }
+			if (!NB_ROOM_DIAG.maxScrollGrew && maxScroll > Number(rec.firstMax || 0)) {
+				NB_ROOM_DIAG.maxScrollGrew = true;
+				NB_ROOM_DIAG.msToGrow = rec.mountAt > 0 ? (now - rec.mountAt) : null;
+			}
+			NB_ROOM_DIAG.at = now;
+			NB_ROOM_DIAG.tag = String(tag || "mount");
+			NB_ROOM_DIAG.key = k.slice(0, 48);
+			NB_ROOM_DIAG.cardH = Math.round(r.height);
+			NB_ROOM_DIAG.cardTop = Math.round(r.top);
+			NB_ROOM_DIAG.cardBottom = Math.round(r.bottom);
+			NB_ROOM_DIAG.visBottom = Math.round(sr.bottom);
+			NB_ROOM_DIAG.cardBelow = r.bottom > sr.bottom + 1;
+			NB_ROOM_DIAG.sh = Math.round(sc.scrollHeight);
+			NB_ROOM_DIAG.maxScroll = maxScroll;
+			NB_ROOM_DIAG.samples += 1;
+			NB_ROOM_DIAG.dayKey = k.slice(0, 48);
+			try {
+				NB_ROOM_DIAG.recent.push({ at: now, tag: NB_ROOM_DIAG.tag, key: k.slice(0, 40), cardH: NB_ROOM_DIAG.cardH, cardBelow: NB_ROOM_DIAG.cardBelow, sh: NB_ROOM_DIAG.sh, maxScroll: maxScroll });
+				if (NB_ROOM_DIAG.recent.length > 8) NB_ROOM_DIAG.recent.shift();
+			} catch (eR1) { /* 忽略 */ }
+		} catch (e) { /* 诊断失败绝不影响渲染 */ }
+	}
+	/** 0.11.30（P3n）A 类真修：**卡底未纳入可滚范围时补滚出空间**（几何口径，不扫遮罩）。
+	 *  scrollHeight < cardBottomInContent + 16 ⇒ 在内容流末尾维护 data-notice-room-spacer（高 = 差值，≥16、上限 800）；
+	 *  同一 rAF 内写一次 scrollTop（用户意图窗口内不写，spacer 仍保留供手动滚）；宿主自行长够 ⇒ 收缩/移除。
+	 *  诊断 window.__DSH_NOTICE_ROOM__：needed/spacerH/growMs/maxScrollBefore/After/cardId。 */
+	function nbRoomRemove() {
+		try {
+			if (NB_ROOM_SPACER_EL && NB_ROOM_SPACER_EL.parentElement) { try { NB_ROOM_SPACER_EL.parentElement.removeChild(NB_ROOM_SPACER_EL); } catch (e0) { /* 忽略 */ } }
+			NB_ROOM_SPACER_EL = null;
+			NB_ROOM_FLOW = null;
+			NB_ROOM_DIAG.spacerH = 0;
+		} catch (e) { /* 忽略 */ }
+	}
+	function nbRoomMeasure(key, el) {
+		try {
+			if (!el || typeof el.getBoundingClientRect !== "function") return null;
+			var sc = nbScrollEl();
+			if (!sc) return null;
+			var r = el.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+			var h = Number(el.offsetHeight) || Number(r.height) || 0;
+			var cardTopInContent = r.top - sr.top + sc.scrollTop;
+			var cardBottomInContent = cardTopInContent + h;
+			var sh = Number(sc.scrollHeight) || 0;
+			var needed = Math.round(cardBottomInContent + 16 - sh);
+			return { sc: sc, r: r, sr: sr, h: Math.round(h), cardTop: Math.round(cardTopInContent), cardBottom: Math.round(cardBottomInContent), sh: Math.round(sh), needed: needed, maxScroll: Math.max(0, Math.round(sh - sc.clientHeight)) };
+		} catch (e) { return null; }
+	}
+	function nbRoomApply(key, el, tag) {
+		try {
+			var m = nbRoomMeasure(key, el);
+			if (!m) return;
+			var now = Date.now(), k = String(key || "");
+			var rec = NB_ROOM_PREV[k];
+			if (!rec) { rec = { mountAt: now, firstMax: m.maxScroll }; NB_ROOM_PREV[k] = rec; }
+			NB_ROOM_DIAG.at = now; NB_ROOM_DIAG.tag = String(tag || "room"); NB_ROOM_DIAG.key = k.slice(0, 48); NB_ROOM_DIAG.cardId = k.slice(0, 48);
+			NB_ROOM_DIAG.cardH = m.h; NB_ROOM_DIAG.cardTop = m.cardTop; NB_ROOM_DIAG.cardBottom = m.cardBottom;
+			NB_ROOM_DIAG.visBottom = Math.round(m.sr.bottom); NB_ROOM_DIAG.cardBelow = m.r.bottom > m.sr.bottom + 1;
+			NB_ROOM_DIAG.sh = m.sh; NB_ROOM_DIAG.maxScroll = m.maxScroll;
+			NB_ROOM_DIAG.samples += 1;
+			NB_ROOM_DIAG.maxScrollBefore = rec.firstMax;
+			if (m.needed > 16) {
+				if (!NB_ROOM_DIAG.firstNeedAt) { NB_ROOM_DIAG.firstNeedAt = now; NB_ROOM_DIAG.growMs = null; }
+				NB_ROOM_DIAG.needed = m.needed;
+				/* 维护滚出空间 spacer（流末、透明、pointer-events none；只加一个）。 */
+				if (!NB_ROOM_SPACER_EL) {
+					try {
+						NB_ROOM_SPACER_EL = document.createElement("div");
+						NB_ROOM_SPACER_EL.setAttribute("data-notice-room-spacer", "1");
+						var st = NB_ROOM_SPACER_EL.style;
+						st.display = "block"; st.width = "100%"; st.margin = "0"; st.padding = "0"; st.border = "0"; st.background = "transparent"; st.pointerEvents = "none"; st.flex = "0 0 auto";
+					} catch (eC) { NB_ROOM_SPACER_EL = null; }
+				}
+				var h = Math.max(16, Math.min(800, m.needed));
+				if (NB_ROOM_SPACER_EL) {
+					if (NB_ROOM_SPACER_EL.style.height !== h + "px") NB_ROOM_SPACER_EL.style.height = h + "px";
+					NB_ROOM_SPACER_EL.setAttribute("data-notice-room-spacer", String(h));
+					try {
+						var flow = nbSpacerFlowEl(m.sc);
+						if (flow && NB_ROOM_SPACER_EL.parentElement !== flow) flow.appendChild(NB_ROOM_SPACER_EL);
+					} catch (eA) { /* 忽略 */ }
+					NB_ROOM_DIAG.spacerH = h;
+					try { NB_BOTTOM_DIAG.roomNeeded = m.needed; NB_BOTTOM_DIAG.roomSpacerH = h; } catch (eB) { /* 忽略 */ }
+					/* 同一 rAF 内写一次 scrollTop（用户意图窗口内不写；spacer 仍保留供手动滚）。 */
+					if (!nbUserScrollBlocked(k) && nbScrollWriteAllowed()) {
+						var target = Math.max(0, Math.round(m.sc.scrollHeight - m.sc.clientHeight));
+						if (target - m.sc.scrollTop >= 1) { m.sc.scrollTop = target; nbScrollWriteMark(); }
+					}
+				}
+				if (!rec.needSeenAt) rec.needSeenAt = now;
+			} else {
+				/* 宿主 scrollHeight 已够用 ⇒ 收缩到 0/移除（避免空白累积）。 */
+				NB_ROOM_DIAG.needed = m.needed;
+				nbRoomRemove();
+				try { NB_BOTTOM_DIAG.roomNeeded = m.needed; NB_BOTTOM_DIAG.roomSpacerH = 0; } catch (eB2) { /* 忽略 */ }
+				if (rec.needSeenAt && !NB_ROOM_DIAG.firstEnoughAt) {
+					NB_ROOM_DIAG.firstEnoughAt = now;
+					NB_ROOM_DIAG.growMs = now - rec.needSeenAt;
+					rec.enoughAt = now;
+				}
+			}
+			NB_ROOM_DIAG.maxScrollAfter = Math.max(0, Math.round((Number(m.sc.scrollHeight) || 0) - m.sc.clientHeight));
+			NB_ROOM_DIAG.maxScrollGrew = NB_ROOM_DIAG.maxScrollAfter > rec.firstMax;
+			NB_ROOM_DIAG.msToGrow = rec.mountAt > 0 ? (now - rec.mountAt) : null;
+			try {
+				NB_ROOM_DIAG.recent.push({ at: now, tag: NB_ROOM_DIAG.tag, key: k.slice(0, 40), cardH: m.h, needed: m.needed, spacerH: NB_ROOM_DIAG.spacerH, cardBelow: NB_ROOM_DIAG.cardBelow, sh: m.sh, maxScroll: NB_ROOM_DIAG.maxScrollAfter });
+				if (NB_ROOM_DIAG.recent.length > 8) NB_ROOM_DIAG.recent.shift();
+			} catch (eR2) { /* 忽略 */ }
+		} catch (e) { /* room 维护失败绝不影响渲染 */ }
+	}
+	/** rAF×2 后按几何口径重算（卡挂载/数据变化/RO/取数落地均调；不改滚动逻辑以外行为）。 */
+	function nbRoomEnsure(key, el, tag) {
+		try {
+			if (!el) return;
+			requestAnimationFrame(function () { requestAnimationFrame(function () { try { nbRoomApply(key, el, tag); } catch (e) { /* 忽略 */ } }); });
+		} catch (e) { /* 忽略 */ }
+	}
+	/** store 更新后重算最近一张交互卡的 room（宿主内容可能刚增长）。 */
+	function nbRoomEnsureLast() {
+		try { if (NB_LAST_CARD_EL && NB_LAST_CARD_KEY) nbRoomEnsure(NB_LAST_CARD_KEY, NB_LAST_CARD_EL, "store"); } catch (e) { /* 忽略 */ }
+	}
+	/** 交互卡挂载进入/离开（维护 spacer 生命周期与延时复检）。 */
+	function nbCardMountEnter(key, el) {
+		try {
+			NB_CARD_MOUNTED += 1;
+			NB_LAST_CARD_EL = el || NB_LAST_CARD_EL;
+			NB_LAST_CARD_KEY = String(key || "");
+			try { NB_CARD_MOUNT_AT[String(key || "")] = Date.now(); } catch (eM0) { /* 忽略 */ }
+			try { nbUserIntentBind(nbScrollEl()); } catch (eM1) { /* 忽略 */ }
+			try { nbRoomEnsure(key, el, "mount"); } catch (eR1) { /* 忽略 */ }
+			nbResizeReveal(key, el, "mount");
+			nbRetryArm(key, el);
+		} catch (e) { /* 忽略 */ }
+	}
+	function nbCardMountLeave(key) {
+		try {
+			NB_CARD_MOUNTED = Math.max(0, NB_CARD_MOUNTED - 1);
+			try { delete NB_CARD_MOUNT_AT[String(key || "")]; } catch (eL0) { /* 忽略 */ }
+			nbRetryCancel(key);
+			try { if (NB_LAST_CARD_KEY === String(key || "")) { NB_LAST_CARD_EL = null; NB_LAST_CARD_KEY = null; } } catch (eL1) { /* 忽略 */ }
+			if (NB_CARD_MOUNTED === 0) nbSpacerRemove();
+		} catch (e) { /* 忽略 */ }
+	}
+	/** 移除 spacer 与观察者（切会话/最后一张交互卡卸载/诊断复位）。 */
+	function nbSpacerRemove() {
+		try {
+			nbRetryCancelAll();
+			try { nbUserIntentUnbind(); } catch (eU0) { /* 忽略 */ }
+			try { nbRoomRemove(); } catch (eU1) { /* 忽略 */ }
+			if (NB_SPACER_EL && NB_SPACER_EL.parentElement) { try { NB_SPACER_EL.parentElement.removeChild(NB_SPACER_EL); } catch (e0) { /* 忽略 */ } }
+			NB_SPACER_EL = null;
+			NB_SPACER_FLOW = null;
+			NB_SPACER_CANDS = [];
+			if (NB_SPACER_OBS) { try { NB_SPACER_OBS.disconnect(); } catch (e1) { /* 忽略 */ } }
+			NB_SPACER_OBS = null;
+			if (NB_SPACER_WIN && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+				try { window.removeEventListener("resize", NB_SPACER_WIN); } catch (e2) { /* 忽略 */ }
+			}
+			NB_SPACER_WIN = null;
+			NB_BOTTOM_DIAG.spacerH = 0;
+		} catch (e) { /* 忽略 */ }
+	}
+	/** 取数落地合并调度（0.11.20 面）：rAF×2 后统一执行一次。 */
+	function nbRevealSchedule(reason, beforeSlack, sid) {
+		try {
+			if (reason === "store-landing") { if (NB_STORE_WANT === null) NB_STORE_WANT = { beforeSlack: (beforeSlack == null ? null : beforeSlack), sid: sid || null }; }
+			if (NB_REVEAL_PENDING) { NB_BOTTOM_DIAG.merged += 1; return; }
+			NB_REVEAL_PENDING = true;
+			requestAnimationFrame(function () { requestAnimationFrame(function () {
+				NB_REVEAL_PENDING = false;
+				try { nbRevealExecute(); } catch (e) { /* 忽略 */ }
+			}); });
+		} catch (e) { /* 调度失败绝不影响渲染 */ }
+	}
+	/** 执行取数落地补滚（一次）：落地前贴底（≤25）+ 落地后 slack>25 ⇒ 滚到底（scrollTop += slack）。 */
+	function nbRevealExecute() {
+		var storeWant = NB_STORE_WANT; NB_STORE_WANT = null;
+		try {
+			if (!storeWant) return;
+			var sc = nbScrollEl();
+			NB_BOTTOM_DIAG.storeChecks += 1;
+			NB_BOTTOM_DIAG.lastBeforeSlack = storeWant.beforeSlack;
+			if (!sc) { NB_BOTTOM_DIAG.lastNudge = "no-scroll-el"; return; }
+			var after = nbSlackNow(sc);
+			NB_BOTTOM_DIAG.lastAfterSlack = after;
+			/* ★0.11.29（P3m）：store-landing nudge 同样先过用户意图/写入节流。 */
+			var __sid = String(storeWant.sid || "");
+			if (nbUserScrollBlocked(__sid)) {
+				NB_BOTTOM_DIAG.skipUserN += 1;
+				NB_BOTTOM_DIAG.skipped += 1;
+				NB_BOTTOM_DIAG.lastNudge = "skip:user-scroll";
+				nbUserTakeover();
+				return;
+			}
+			if (storeWant.beforeSlack != null && storeWant.beforeSlack <= NB_NEAR_BOTTOM && after != null && after > NB_SCROLL_NEAR) {
+				if (!nbScrollWriteAllowed()) { NB_BOTTOM_DIAG.skipped += 1; NB_BOTTOM_DIAG.lastNudge = "skip:write-throttle"; return; }
+				var before = sc.scrollTop;
+				sc.scrollTop = sc.scrollHeight - sc.clientHeight;
+				nbScrollWriteMark();
+				NB_BOTTOM_DIAG.nudges += 1;
+				NB_BOTTOM_DIAG.lastNudgeAt = Date.now();
+				NB_BOTTOM_DIAG.lastReason = "store-landing";
+				NB_BOTTOM_DIAG.lastKey = String(storeWant.sid || "");
+				NB_BOTTOM_DIAG.lastNudge = "ok:store-landing:" + Math.round(sc.scrollTop - before);
+			} else {
+				NB_BOTTOM_DIAG.skipped += 1;
+				NB_BOTTOM_DIAG.lastNudge = "skip:store:" + (after == null ? "?" : after);
+			}
+		} catch (e) { NB_BOTTOM_DIAG.lastNudge = "exec-fail"; }
+	}
+	/** 取数落地（applyStoreEntries 末尾调用）：落地前贴底才进入补滚调度；用户不在底 ⇒ 绝不滚动。 */
+	function nbNoteStoreLanded(beforeSlack, sid) {
+		try {
+			if (!nbRevealOn()) { NB_BOTTOM_DIAG.skipped += 1; return; }
+			if (beforeSlack == null) return;
+			if (beforeSlack > NB_NEAR_BOTTOM) { NB_BOTTOM_DIAG.skipped += 1; return; }
+			nbRevealSchedule("store-landing", beforeSlack, sid);
+		} catch (e) { /* 忽略 */ }
+	}
+	/** resize/mount 面的一次判定（rAF 后执行）：卡有部分低于内容可视底且用户近底（slack≤120）
+	 *  ⇒ scrollTop += need（上限 600，一次到位）；否则绝不滚动。只写 scrollTop。 */
+	function nbResizeRun(key, el, tag) {
+		try {
+			if (!el || typeof el.getBoundingClientRect !== "function") return;
+			if (!nbRevealOn()) return;
+			if (nbUserScrollBlocked(key)) { NB_BOTTOM_DIAG.skipUserN += 1; NB_BOTTOM_DIAG.lastNudge = "skip:user-scroll"; nbUserTakeover(); return; }
+			var now = Date.now();
+			var lastAt = Number(NB_RS_CARD_AT[key] || 0);
+			if (now - lastAt < 500) { NB_BOTTOM_DIAG.skipped += 1; return; }   /* 同一卡 500ms 内最多一次 */
+			var sc = nbScrollEl();
+			if (!sc) { NB_BOTTOM_DIAG.lastNudge = "no-scroll-el"; return; }
+			var slack = nbSlackNow(sc);
+			if (slack == null) return;
+			NB_BOTTOM_DIAG.lastCardId = String(key || "");
+			if (slack <= NB_SCROLL_NEAR) { NB_BOTTOM_DIAG.lastNudge = "skip:at-bottom"; return; }
+			if (slack > NB_NEAR_BOTTOM) { NB_BOTTOM_DIAG.farSkip += 1; NB_BOTTOM_DIAG.lastNudge = "skip:far:" + slack; return; }   /* 用户上翻较远 ⇒ 绝不滚动 */
+			nbScrollToBottom(key, tag === "mount" ? "mount" : "resize");
+		} catch (e) { /* 判定失败绝不影响渲染 */ }
+	}
+	/** resize/mount 通用入口：100ms 节流（窗口内请求合并为窗口末一次，只留最新卡）+ rAF 一帧后判定。 */
+	function nbResizeReveal(key, el, tag) {
+		try {
+			if (!nbRevealOn()) return;
+			if (!key || !el) return;
+			var now = Date.now();
+			var wait = 100 - (now - NB_RS_LAST_AT);
+			if (wait > 0) {
+				NB_BOTTOM_DIAG.throttled += 1;
+				NB_RS_PENDING = { key: key, el: el, tag: tag };
+				if (NB_RS_TIMER === null) {
+					NB_RS_TIMER = setTimeout(function () {
+						NB_RS_TIMER = null;
+						var p = NB_RS_PENDING; NB_RS_PENDING = null;
+						if (!p) return;
+						NB_RS_LAST_AT = Date.now();
+						try { requestAnimationFrame(function () { nbResizeRun(p.key, p.el, p.tag); }); } catch (e) { /* 忽略 */ }
+					}, wait);
+				}
+				return;
+			}
+			NB_RS_LAST_AT = now;
+			requestAnimationFrame(function () { nbResizeRun(key, el, tag); });
+		} catch (e) { /* 忽略 */ }
+	}
+	/** D 面：ancestorClip 诊断（从卡根向上到滚动容器，找 overflow 非 visible 且未完整包含卡 rect 或
+	 *  clientHeight < 卡高的祖先；最多 3 项；只读，不改 DOM）。 */
+	function nbAncestorClip(cardEl, sc) {
+		var out = [];
+		try {
+			var scEl = sc || nbScrollEl();
+			if (!cardEl || !scEl || typeof cardEl.getBoundingClientRect !== "function") return out;
+			var cr = cardEl.getBoundingClientRect();
+			var node = cardEl.parentElement;
+			var guard = 0;
+			while (node && node !== scEl && node !== document.body && guard++ < 24) {
+				try {
+					var cs = (typeof window !== "undefined" && window.getComputedStyle) ? window.getComputedStyle(node) : null;
+					var ov = cs ? String(cs.overflowY || cs.overflow || "") : "";
+					var r = node.getBoundingClientRect();
+					var ch = Number(node.clientHeight);
+					var ovClip = !!ov && ov !== "visible";
+					var rectClip = !(r.top <= cr.top + 1 && r.bottom >= cr.bottom - 1);
+					var hClip = isFinite(ch) && ch > 0 && ch < cr.height - 1;
+					if (ovClip && (rectClip || hClip)) {
+						var cls = "";
+						try { cls = String(node.className || "").replace(/\s+/g, ".").slice(0, 40); } catch (e1) { /* 忽略 */ }
+						out.push({ tag: String(node.tagName || "").toLowerCase().slice(0, 12), cls: cls, rect: { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) }, ch: isFinite(ch) ? Math.round(ch) : 0, ov: ov.slice(0, 12) });
+						if (out.length >= 3) break;
+					}
+				} catch (e2) { /* 忽略单个祖先 */ }
+				node = node.parentElement;
+			}
+		} catch (e) { /* 忽略 */ }
+		return out;
+	}
+	/** D 面：RENDER 遥测用的 bottom 快照（≤1KB；debug 位开时才返回；键名固定见交付件）。 */
+	function storeBottomSnapshot() {
+		try {
+			if (typeof noticeDebugOn !== "function" || !noticeDebugOn()) return null;
+			var m = NB_BOTTOM_DIAG;
+			var numOrNull = function (v) { return (typeof v === "number" && isFinite(v)) ? Math.round(v) : null; };
+			var ac = null;
+			if (Array.isArray(m.ancestorClip) && m.ancestorClip.length) {
+				ac = [];
+				for (var i = 0; i < m.ancestorClip.length && i < 3; i++) {
+					var a = m.ancestorClip[i] || {};
+					var rr = a.rect || {};
+					ac.push({ tag: String(a.tag || "").slice(0, 12), cls: String(a.cls || "").slice(0, 40), rect: { top: numOrNull(rr.top), bottom: numOrNull(rr.bottom), h: numOrNull(rr.h) }, ch: numOrNull(a.ch), ov: String(a.ov || "").slice(0, 12) });
+				}
+			}
+			var out = {
+				mode: "scan",
+				overlayTop: numOrNull(m.overlayTop),
+				overlayH: numOrNull(m.overlayH),
+				nativePad: numOrNull(m.nativePad),
+				spacerH: numOrNull(m.spacerH),
+				nudges: numOrNull(m.nudges),
+				resizeNudges: numOrNull(m.resizeNudges),
+				mountNudges: numOrNull(m.mountNudges),
+				revealRetry: numOrNull(m.revealRetry),
+				lastNeed: numOrNull(m.lastNeed),
+				lastCardId: (m.lastCardId == null ? null : String(m.lastCardId).slice(0, 48)),
+				ancestorClip: ac
+			};
+			var js = JSON.stringify(out);
+			if (js.length > 1024) return null;
+			return out;
+		} catch (e) { return null; }
+	}
+	/* ★0.11.51（P4j）：**queue 卡折叠判定遥测** —— 所有 queue 卡（turntail 与 node 路径）判定快照，最近 ≤3 条写进
+	   RENDER 的 bottom.fold；每项 ≤80B。node 路径也从卡所在 flowItem 向上找 [data-chat-flow-kind] 行、同列找同 seq
+	   的 process 兄弟行；判不出 ⇒ unknown + reason（fail-open，不藏），便于服务端 oplog 对照。 */
+	var NB_FOLD_TELEM = [];
+	function nbFoldCardSnapshot(cardEl, idx) {
+		try {
+			var out = { cardId: "", routed: "", turn: null, seq: null, state: "unknown", reason: "no-row", rowKey: "" };
+			if (!cardEl || !cardEl.getAttribute) return out;
+			try { out.cardId = String(cardEl.getAttribute("data-notice-card-id") || "").slice(0, 8); } catch (e0) { out.cardId = ""; }
+			try { out.routed = String(cardEl.getAttribute("data-notice-routed") || "").slice(0, 8); } catch (e1) { out.routed = ""; }
+			var row = null;
+			try { row = cardEl.closest ? cardEl.closest('[data-chat-flow-kind]') : null; } catch (e2) { row = null; }
+			var v = nbFoldVerdictOfRow(row, null);
+			out.turn = v.turn; out.seq = v.seq; out.state = v.state; out.reason = v.reason; out.rowKey = v.rowKey;
+			return out;
+			return out;
+		} catch (e) { return { cardId: "", routed: "", turn: null, seq: null, state: "unknown", reason: "no-row", rowKey: "" }; }
+	}
+	/** 采集最近 ≤3 张 queue 卡的折叠判定快照（供 bottom.fold 落库）。 */
+	function nbFoldCollect() {
+		try {
+			if (typeof document === "undefined" || !document.querySelectorAll) return NB_FOLD_TELEM;
+			var els = [];
+			try { var nl = document.querySelectorAll('[data-notice-banner="queue"][data-notice-card-id]'); for (var i = 0; i < nl.length && i < 12; i++) els.push(nl[i]); } catch (e0) { els = []; }
+			var out = [];
+			for (var j = 0; j < els.length && out.length < 3; j++) out.push(nbFoldCardSnapshot(els[j], j));
+			NB_FOLD_TELEM = out;
+			try { window.__DSH_NOTICE_FOLD_CARDS__ = out; } catch (e1) { /* 忽略 */ }
+			return out;
+		} catch (e) { return NB_FOLD_TELEM; }
+	}
+	/* ★0.11.31（P3o）：**重叠现场遥测（always-on，与 bottom 同级）** —— 每次 RENDER 上报 payload.overlap，
+	   同时 window.__DSH_NOTICE_OVERLAP__ 直读**同一对象**；只读 DOM、不改布局/定位。
+	   ① 卡两两 rect 相交（面积 >4px² 才记，最多 3 对）{a,b,area}；
+	   ② 卡与“非本插件内容”的重叠（宿主 [data-chat-turn]/[data-chat-node-key] 且非卡祖先/后代、position 非 static，
+	      面积 >4，最多 2 条）{cardId, otherTag/class 摘要, area}；
+	   ③ stack 摘要（每卡 computed position/zIndex/transform/parentFlowKind/data-chat-node-key，前 8 张）；
+	   ④ overlapAt 时间戳；JSON ≤1KB（超限按 stack→host→pairs 顺序裁剪）。 */
+	function storeOverlapSnapshot() {
+		try {
+			if (typeof document === "undefined" || !document.querySelectorAll) return null;
+			var out = { overlapAt: Date.now(), pairs: [], host: [], stack: [], cards: 0 };
+			var els = [];
+			try { var nl = document.querySelectorAll("[data-notice-card-id]"); for (var i = 0; i < nl.length && i < 40; i++) els.push(nl[i]); } catch (e0) { els = []; }
+			out.cards = els.length;
+			var rects = [];
+			var metaOf = function (el) {
+				try {
+					var r = el.getBoundingClientRect();
+					var nodeEl = null, turnEl = null;
+					try { nodeEl = el.closest ? el.closest("[data-chat-node-key]") : null; } catch (e1) { nodeEl = null; }
+					try { turnEl = el.closest ? el.closest("[data-chat-turn]") : null; } catch (e2) { turnEl = null; }
+					return { id: String(el.getAttribute("data-notice-card-id") || "").slice(0, 32), kind: String(el.getAttribute("data-notice-banner") || "").slice(0, 16), routed: String(el.getAttribute("data-notice-routed") || "").slice(0, 12), turn: turnEl ? String(turnEl.getAttribute("data-chat-turn") || "").slice(0, 12) : "", anchor: nodeEl ? String(nodeEl.getAttribute("data-chat-node-key") || "").slice(0, 24) : "", rect: { top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height) } };
+				} catch (e3) { return null; }
+			};
+			for (var ei = 0; ei < els.length; ei++) { var m = metaOf(els[ei]); if (m) rects.push({ el: els[ei], m: m }); }
+			var iArea = function (r1, r2) {
+				try {
+					var x = Math.max(0, Math.min(r1.left + r1.w, r2.left + r2.w) - Math.max(r1.left, r2.left));
+					var y = Math.max(0, Math.min(r1.top + r1.h, r2.top + r2.h) - Math.max(r1.top, r2.top));
+					return x * y;
+				} catch (e4) { return 0; }
+			};
+			/* ① 卡两两相交（>4px²；最多 3 对） */
+			for (var a = 0; a < rects.length && out.pairs.length < 3; a++) {
+				for (var b = a + 1; b < rects.length && out.pairs.length < 3; b++) {
+					var area = iArea(rects[a].m.rect, rects[b].m.rect);
+					if (area > 4) {
+						/* ★0.11.35（P3s）：pairs 增 renderedCount / containerKind（同一宿主槽位=shared-parent，跨槽=cross-slot）便于确认重叠现场。 */
+						var __sameParent = false;
+						try { __sameParent = !!(rects[a].el && rects[b].el && rects[a].el.parentElement && rects[a].el.parentElement === rects[b].el.parentElement); } catch (eSP) { __sameParent = false; }
+						out.pairs.push({ a: rects[a].m, b: rects[b].m, area: Math.round(area), renderedCount: rects.length, containerKind: __sameParent ? "shared-parent" : "cross-slot" });
+					}
+				}
+			}
+			/* ② 卡 vs 宿主非本插件内容（position 非 static 且非祖先/后代；最多 2 条） */
+			try {
+				var cands = [];
+				var cnl = document.querySelectorAll("[data-chat-turn],[data-chat-node-key]");
+				for (var ci = 0; ci < cnl.length && ci < 60; ci++) cands.push(cnl[ci]);
+				for (var rj = 0; rj < rects.length && out.host.length < 2; rj++) {
+					var cardEl = rects[rj].el;
+					for (var cj = 0; cj < cands.length && out.host.length < 2; cj++) {
+						var cand = cands[cj];
+						if (!cand || cand === cardEl) continue;
+						try { if (cardEl.contains && cardEl.contains(cand)) continue; if (cand.contains && cand.contains(cardEl)) continue; } catch (e5) { continue; }
+						var cs = null; try { cs = window.getComputedStyle(cand); } catch (e6) { cs = null; }
+						if (!cs || String(cs.position || "") === "static") continue;   /* 只记有层叠语义的宿主块，避免噪声 */
+						var cr = null; try { cr = cand.getBoundingClientRect(); } catch (e7) { cr = null; }
+						if (!cr || !(cr.width > 0) || !(cr.height > 0)) continue;
+						var ha = iArea(rects[rj].m.rect, { top: Math.round(cr.top), left: Math.round(cr.left), w: Math.round(cr.width), h: Math.round(cr.height) });
+						if (ha > 4) out.host.push({ cardId: rects[rj].m.id, otherTag: String(cand.tagName || "").toLowerCase().slice(0, 12), otherCls: String(cand.className || "").slice(0, 40), area: Math.round(ha) });
+					}
+				}
+			} catch (e8) { /* 宿主重叠探测失败 ⇒ 只留卡间对 */ }
+			/* ③ stack 摘要（前 8 张） */
+			for (var si = 0; si < rects.length && out.stack.length < 8; si++) {
+				try {
+					var el = rects[si].el, cs2 = null;
+					try { cs2 = window.getComputedStyle(el); } catch (e9) { cs2 = null; }
+					var flowEl = el.closest ? el.closest("[data-chat-flow-kind]") : null;
+					out.stack.push({
+						id: rects[si].m.id, kind: rects[si].m.kind,
+						pos: cs2 ? String(cs2.position || "") : "", z: cs2 ? String(cs2.zIndex || "") : "",
+						tf: cs2 ? String(cs2.transform || "").slice(0, 24) : "",
+						flow: flowEl ? String(flowEl.getAttribute("data-chat-flow-kind") || "").slice(0, 12) : "",
+						node: rects[si].m.anchor
+					});
+				} catch (e10) { /* 忽略 */ }
+			}
+			/* ★0.11.34（P3r）：**overlap 自限 ≤600B**（bottom 约 260B ⇒ 合计 ≤900B，store 侧总长硬限 1024B 兜底）；
+			   超长按 stack、host、pairs 顺序裁剪，保留 overlapAt/cards 与空数组语义；仍超（异常）⇒ 返回 null 不写。 */
+			var js = JSON.stringify(out);
+			while (js.length > 600) {
+				if (out.stack.length > 0) out.stack.pop();
+				else if (out.host.length > 0) out.host.pop();
+				else if (out.pairs.length > 0) out.pairs.pop();
+				else break;
+				js = JSON.stringify(out);
+			}
+			if (js.length > 600) return null;
+			window.__DSH_NOTICE_OVERLAP__ = out;   /* 页面侧直读：与 RENDER payload 同一对象引用 */
+			return out;
+		} catch (e) { return null; }
+	}
+	/* ★0.11.35（P3s）：**渲染后重叠护栏（A2 路径）** —— 生产遥测实证 queue/restart 两张卡回落同一 fallback 锚
+	   "21:notice-banner-context"、同一宿主槽位内包装容器 offset +28 相交（area=64328）。宿主槽位只能单挂载 ⇒
+	   给后渲染卡推进 marginTop（每次 ≤24px、最多 3 轮）直到任意两卡 rect 不相交（>4px² 判据）；诊断 overlapNudge。
+	   只改 marginTop（不改结构/定位逻辑），失败绝不影响渲染。 */
+	function storeOverlapEnforce() {
+		try {
+			if (typeof document === "undefined" || !document.querySelectorAll) return 0;
+			var nowMs = Date.now();
+			/* 2s 收敛窗：窗内最多 5 轮；窗过期或已无相交 ⇒ 重置轮次。 */
+			if (!NB_OVERLAP_SINCE || (nowMs - NB_OVERLAP_SINCE) > 2000) { NB_OVERLAP_SINCE = nowMs; NB_OVERLAP_ROUNDS = 0; }
+			if (NB_OVERLAP_ROUNDS >= 5) return 0;
+			NB_OVERLAP_ROUNDS += 1;
+			var els = [];
+			try { var nl = document.querySelectorAll("[data-notice-card-id]"); for (var i = 0; i < nl.length && i < 200; i++) els.push(nl[i]); } catch (e0) { return 0; }
+			if (els.length < 2) return 0;
+			var idOf = function (el, idx) { try { return String(el.getAttribute("data-notice-card-id") || ("idx:" + idx)); } catch (eI) { return "idx:" + idx; } };
+			/* 每次渲染重放持久 marginTop（React 重渲染可能重建 style）。 */
+			for (var rp = 0; rp < els.length; rp++) {
+				var rk = idOf(els[rp], rp);
+				if (NB_OVERLAP_PUSH[rk] > 0) { try { els[rp].style.marginTop = NB_OVERLAP_PUSH[rk] + "px"; els[rp].setAttribute("data-notice-overlap-push", String(NB_OVERLAP_PUSH[rk])); } catch (eR0) { /* 忽略 */ } }
+			}
+			/* 按 rect.top 排序（O(n log n)），只比相邻卡对。 */
+			var list = [];
+			for (var k = 0; k < els.length; k++) {
+				try { var r = els[k].getBoundingClientRect(); if (r.height > 0) list.push({ el: els[k], id: idOf(els[k], k), top: r.top, height: r.height, bottom: r.bottom, left: r.left, right: r.right }); } catch (e1) { /* 忽略 */ }
+			}
+			list.sort(function (a, b) { return a.top - b.top; });
+			var pairsBefore = 0, pushed = 0, lastNeed = 0;
+			var snapBefore = null; try { snapBefore = storeOverlapSnapshot(); } catch (eSB) { snapBefore = null; }
+			for (var a = 0; a < list.length - 1; a++) {
+				var A = list[a], B = list[a + 1];
+				if (!A || !B) continue;
+				var x = Math.max(0, Math.min(A.right, B.right) - Math.max(A.left, B.left));
+				var y = Math.max(0, Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top));
+				var area = x * y;
+				if (area <= 4) continue;
+				pairsBefore += 1;
+				if (NB_OVERLAP_PUSHED[A.id + "|" + B.id]) continue;   /* 同一对只推一次 */
+				/* need = a 底 + gap8 − b 顶（≥0；上限 600）；marginTop = max(现有, need)。 */
+				var need = Math.max(0, (A.top + A.height + 8) - B.top);
+				need = Math.min(NB_OVERLAP_PUSH_CAP, Math.round(need));
+				if (need <= 0) continue;
+				var existing = NB_OVERLAP_PUSH[B.id] || 0;
+				var target = Math.max(existing, need);
+				NB_OVERLAP_PUSH[B.id] = target;
+				NB_OVERLAP_PUSHED[A.id + "|" + B.id] = 1;
+				try {
+					B.el.style.marginTop = target + "px";
+					B.el.setAttribute("data-notice-overlap-push", String(target));
+				} catch (e2) { continue; }
+				pushed += 1; lastNeed = target;
+				NB_BOTTOM_DIAG.overlapNudge += 1;
+			}
+			/* 诊断：pushed/need/pairsBefore/pairsAfter + overlapNudge。 */
+			var snapAfter = null; try { snapAfter = storeOverlapSnapshot(); } catch (eSA) { snapAfter = null; }
+			var pairsAfter = (snapAfter && snapAfter.pairs) ? snapAfter.pairs.length : 0;
+			if (!pairsBefore) { NB_OVERLAP_SINCE = 0; NB_OVERLAP_ROUNDS = 0; }   /* 无相交不推、不算轮次 */
+			try {
+				if (typeof window !== "undefined" && window.__DSH_NOTICE_OVERLAP__ && typeof window.__DSH_NOTICE_OVERLAP__ === "object") {
+					window.__DSH_NOTICE_OVERLAP__.pushed = (window.__DSH_NOTICE_OVERLAP__.pushed || 0) + pushed;
+					window.__DSH_NOTICE_OVERLAP__.need = lastNeed;
+					window.__DSH_NOTICE_OVERLAP__.pairsBefore = pairsBefore;
+					window.__DSH_NOTICE_OVERLAP__.pairsAfter = pairsAfter;
+					window.__DSH_NOTICE_OVERLAP__.overlapNudge = NB_BOTTOM_DIAG.overlapNudge;
+					window.__DSH_NOTICE_OVERLAP__.overlapRounds = NB_OVERLAP_ROUNDS;
+				}
+			} catch (e3) { /* 忽略 */ }
+			return pushed;
+		} catch (e) { return 0; }
+	}
+	/* ★0.11.36（P3t）：**护栏验证入口（VM 用）** —— 注入重叠后直接调用即可触发一次 storeOverlapEnforce，
+	   返回 {overlapNudge, pairs}，不依赖按钮点击/RENDER；不改布局逻辑。 */
+	try {
+		if (typeof window !== "undefined") {
+			window.__DSH_NOTICE_OVERLAP_CHECK__ = function () {
+				try {
+					/* ★0.11.37（P3u）：先取 enforce 前 pairs 快照（含 renderedCount/containerKind）再执行护栏。 */
+					var snapBefore = storeOverlapSnapshot();
+					storeOverlapEnforce();
+					var snapAfter = storeOverlapSnapshot();
+					return { overlapNudge: NB_BOTTOM_DIAG.overlapNudge, pairsBefore: (snapBefore && snapBefore.pairs) || [], pairs: (snapBefore && snapBefore.pairs) || [], pairsAfter: (snapAfter && snapAfter.pairs) || [], renderedCount: (snapBefore && snapBefore.cards) || 0 };
+				} catch (e) {
+					return { overlapNudge: NB_BOTTOM_DIAG.overlapNudge, pairs: [], error: String((e && e.message) || e) };
+				}
+			};
+		}
+	} catch (eOC) { /* 无 window ⇒ 只留模块态 */ }
+	/** 只读量底部遮挡（安全间距口径；不写任何 DOM）：{scrollBottom, overlayTop, overlapPx, composerH}。
+	 *  口径：overlayTop＝composer 的 textarea 祖先链上（不越过滚动容器/body）可见块的最小 top；
+	 *  overlapPx＝滚动容器可视底与 overlayTop 的相交高度（上限 240）。宿主让位（交叠 0）⇒ 0。 */
+	function nbMeasureInsets() {
+		var out = { scrollBottom: null, overlayTop: null, overlapPx: 0, composerH: 0 };
+		try {
+			var sc = nbScrollEl();
+			var scR = sc ? sc.getBoundingClientRect() : null;
+			if (!scR || !(scR.height > 0)) return out;
+			out.scrollBottom = Math.round(scR.bottom);
+			var ta = composerTextarea();
+			var taR = ta ? ta.getBoundingClientRect() : null;
+			if (taR) out.composerH = Math.round(taR.height);
+			var node = ta, best = null, guard = 0;
+			while (node && node.nodeType === 1 && node !== sc && node !== document.body && guard++ < 8) {
+				var r = node.getBoundingClientRect();
+				if (r.height > 0 && r.height < 420 && (best === null || r.top < best)) best = r.top;
+				node = node.parentElement;
+			}
+			if (best === null) best = (taR ? taR.top : scR.bottom);
+			out.overlayTop = Math.round(best);
+			out.overlapPx = Math.max(0, Math.min(240, Math.round(scR.bottom - best)));
+		} catch (e) { /* 量取失败 ⇒ 0（不补） */ }
+		return out;
+	}
+	/** 本帧该补的安全间距（px；开关关/量不到 ⇒ 0）。0.11.23 起缺省关：底部空间由 spacer 承担。 */
+	function nbBottomPad() {
+		try {
+			NB_BOTTOM_DIAG.spacingOn = nbSwitchOn(NB_BOTTOM_SPACING_KEY, false);
+			NB_BOTTOM_DIAG.revealOn = nbSwitchOn(NB_BOTTOM_REVEAL_KEY, true);
+			if (!NB_BOTTOM_DIAG.spacingOn) { NB_BOTTOM_DIAG.appliedPx = 0; return 0; }
+			var m = nbMeasureInsets();
+			NB_BOTTOM_DIAG.measures += 1;
+			NB_BOTTOM_DIAG.scrollBottom = m.scrollBottom;
+			NB_BOTTOM_DIAG.overlapPx = m.overlapPx;
+			NB_BOTTOM_DIAG.composerH = m.composerH;
+			NB_BOTTOM_DIAG.appliedPx = m.overlapPx;
+			return m.overlapPx;
+		} catch (e) { return 0; }
+	}
+
+		/* ★0.11.54（P4m）：队列卡“手动收起”会话级内存态（按 cardId；重渲染保持，刷新页面重置）。 */
+		var NB_Q_COLLAPSED = {};
 		var NoticeBannerView = React.memo(function NoticeBannerView(props) {
 			var node = props.node;
 			var banner = node && node.data;
@@ -4863,6 +6794,39 @@ React.useEffect(function () {
 			//   （每条复用同一卡片组件 ⇒ 单卡外观零变化）；订阅 store 快照 ⇒ 条目更新/到达即重渲染。
 			var isStoreAnchor = !!(banner && banner.__storeWatch != null);
 			var storeRing = React.useState(0);
+			/* ★0.11.21（P3c）：交互卡（restart/queue，含子卡）的 DOM 引用 —— ResizeObserver 与挂载首帧判定用。 */
+			var cardDomRef = React.useRef(null);
+			/* ★0.11.21（P3c）：**卡变高/收缩后补滚** —— 卡挂载首帧执行一次判定，并对 restart/queue 卡挂
+			   ResizeObserver：高度变化后 rAF 一帧，若卡有部分低于内容可视底且用户近底（slack≤120）⇒
+			   scrollTop += 需露出高度（上限 600，一次到位）。100ms 节流＋同卡 500ms 一次；默认开、
+			   `dsh-notice-bottom-reveal="0"` 可关；诊断见 window.__DSH_NOTICE_BOTTOM__（resizeNudges/mountNudges/lastReason）。 */
+			React.useEffect(function () {
+				try {
+					var kd = banner && banner.kind;
+					if (!(kd === "restart" || kd === "queue")) return undefined;
+					if (kd === "queue") queuePrefetch();   /* ★0.11.35（P3s）：queue 卡挂载 ⇒ 并行立即取数并缓存（5s 复用） */
+					var key = String((node && node.key) || (banner && banner.cardId) || kd);
+					var el = cardDomRef.current;
+					if (!el) return undefined;
+					/* ★0.11.23（P3e）：挂载进入 = spacer 刷新 + 首帧判定 + 延时复检（+250/+600/+1200ms）。 */
+					nbCardMountEnter(key, el);
+					var RO = (typeof window !== "undefined" && typeof window.ResizeObserver === "function") ? window.ResizeObserver : null;
+					var ro = null;
+					if (RO) {
+						try {
+							ro = new RO(function () {
+								try { nbRoomEnsure(key, el, "resize"); nbResizeReveal(key, el, "resize"); nbRetryArm(key, el); } catch (eR0) { /* 忽略 */ }
+							});
+							ro.observe(el);
+						} catch (eRO) { ro = null; }
+					}
+					return function () {
+						try { if (ro) ro.disconnect(); } catch (eRO2) { /* 忽略 */ }
+						try { nbCardMountLeave(key); } catch (eML) { /* 忽略 */ }
+					};
+				} catch (eNB1) { /* 忽略 */ }
+				return undefined;
+			}, [node && node.key]);
 			// ★批14（2026-10-17）：未定位区「整组收起/展开」的重渲染触发器（用户逐字
 			//   「这些找不到的卡片本身也是一个特殊组 也要能折叠 不然太占地方了」＋
 			//   「默认就是折叠展示的 不用展开 但是每张卡片不能丢失 展开后不能遮挡残缺」）。
@@ -4892,6 +6856,18 @@ React.useEffect(function () {
 					odKeepAliveEnsure();
 				};
 			}, [isStoreAnchor, node && node.key]);
+			// ★0.11.19（b.3，用户 2026-11-27 口径之三「queue 卡等会话结束才扎堆出现」）：**锚点节点挂载 /
+			//   `storeWatch` 变化 ⇒ 去抖取数**（设计 b.3）。取数原本只由订阅出现（首订阅一次）、700ms 尾随与
+			//   10s 空闲轮询驱动 ⇒ 流式期新写的卡最坏要等 10s 才被拉到；而流式推进（tool/call、turn/end、
+			//   command/done 等锚点行）每次都会让宿主新建/重建本组件 ⇒ 挂载即视为"该拉一次"的信号。
+			//   ★0.11.29（用户验收：卡片仍要等约 1s）：活动触发改 **`storeActivityRefresh()` 立即取数 + 短突发**
+			//   （不再等 400ms 去抖；100ms 内重复活动合并；+200/+500/+1000/+1800 各补一次；700ms 尾随保底）。
+			//   单飞 `inFlight` 与失败退避照旧；不新增通道、不改端点。失败绝不影响渲染。
+			React.useEffect(function () {
+				if (!isStoreAnchor) return undefined;
+				try { storeActivityRefresh(); } catch (e) { /* 活动取数失败绝不影响渲染 */ }
+				return undefined;
+			}, [isStoreAnchor, banner && banner.__storeWatch]);
 			// ★ obs3S7 段W-2a T2-b 件D：**渲染回报**（设计稿 §5.2/§11「每次渲染后追加一条」）。
 			//   只在**尾锚点**报一次（与 PEND/未定位行的落点同源 ⇒ 每会话每趟恰一条），**≥5s 节流**（不刷屏、
 			//   不放大请求）；回报内容 = 应渲染 `expect` / 实渲染 `actual` / 未定位 `unplaced` / 本节点卡数 `cards`。
@@ -5018,6 +6994,9 @@ React.useEffect(function () {
 				// ★ `#A265` 件 B(a)：**PEND 提示行默认隐藏** —— 仅当 `localStorage["dsh-notice-debug"]==="1"`
 				//   （复用既有 `noticeDebugOn()`）时渲染。理由（用户拍板）：该行属**诊断**信息、非用户需要；
 				//   **零新增设置项**（复用既有 debug 开关）⇒ 不触发 UI 流程。锚点 `data-notice-pending` 与文本**一字未改**。
+				// ★0.11.19（b.1，用户 2026-11-27 口径之一「卡片混在会话中、位置漂移」）：本行按设计 b.1
+				//   「**仅在调试开关下渲染**」保留（默认 `noticeDebugOn()` 假 ⇒ **0 DOM**）——
+				//   锚点节点分支不再出现流式期 PEND 行；诊断属性 `data-notice-pending` 与文本原样保留。
 				var pendingHint = null;
 				if (isUniverseTail && alignInfo.pending > 0 && noticeDebugOn()) {
 					pendingHint = React.createElement("div", { style: { fontSize: 11, opacity: 0.65, padding: "0 4px" }, "data-notice-pending": String(alignInfo.pending) },
@@ -5083,35 +7062,24 @@ React.useEffect(function () {
 				//   `odAnomaly()` 给出 `stale-unrendered` / `pending-mismatch`（可机械判定）；**`overLimit>0` 不产生提示**；
 				//   正常态**只留中性 PEND 行**（本行**不含「降级」字样**、且**不复述** PEND 行已有的"窗口外历史卡"内容 = 语义去重）。
 				//   `fetch-failed`（连续取数失败）保留如实上报（属「该加载时不加载」家族；红线 6② 禁"报 OK 而功能坏"）。
+				// ★0.11.19（b.1）：同 PEND 行口径 —— 本行按设计 b.1「**仅在调试开关下渲染**」保留（默认 0 DOM），
+				//   锚点节点分支不再把 DEG 行混入流式正文；异常码仍由 `storeRenderState.degradeReason` /
+				//   `odAnomaly()` / 状态卡区块（回合尾）如实可见（不静默化）。
 				var degradeHint = null;
 				try {
 					var anomaly = odAnomaly(alignInfo);
 					if (!anomaly && storeRenderState.degradeReason === "fetch-failed") anomaly = "fetch-failed";
-					if (anomaly && isUniverseTail) {
+					if (anomaly && isUniverseTail && noticeDebugOn()) {
 						degradeHint = React.createElement("div", { style: { fontSize: 11, opacity: 0.65, padding: "0 4px" }, "data-notice-degrade": String(anomaly) },
 							OD_ANOMALY_TEXT[anomaly] || ("⚠ 卡片渲染异常（" + anomaly + "）"));
 					}
 				} catch (e2) { degradeHint = null; }
-				// ★ obs3S7 段W-2b `(a)(b)`：**状态卡区块** —— 文档序 = 卡片 → **未定位区** → **状态卡区块**
-				//   （`#A229` 五 F4②：未定位区是"应实不符"的即时证据，优先级更高 ⇒ 在前）。
-				//   §1.5 开关**只过滤 `kind:"alert"`**（`"degrade"` / `"session"` 一律显示）。
-				var stateCardsShown = [];
-				if (isUniverseTail) {
-					var scAll = storeStateCards();
-					var scMode = storeStateCardMode();
-					for (var sck = 0; sck < scAll.length; sck++) {
-						var scc = scAll[sck];
-						if (!scc || typeof scc !== "object") continue;
-						// §1.5 开关**落地口径（本行注释即口径，理由随附）**：`"session"` 模式 ⇒ **只隐藏「全局聚合」行**
-						//   （`kind:"alert"` 且 `scope !== "session"`）；**本会话的告警条目照常显示**（= 面板标签"只看本会话"
-						//   的字面语义）；`degrade` / `session` 两类**一律显示**（F2：不受开关影响）。
-						//   ⇒ 判据 3（默认 `"global"` ⇒ 非出事会话也看得见计数；关开关后仍显示全局 ⇒ 必红）成立。
-						if (String(scc.kind) === "alert" && String(scc.scope) !== "session" && scMode === "session") continue;
-						stateCardsShown.push(scc);
-					}
-				}
-				var __ownerN = residentOwner();
-				var stateCardBlock = (__ownerN.kind === "node" && __ownerN.seq === banner.__storeWatch) ? stateCardBlockEl(stateCardsShown, "resident", null) : null;
+				// ★0.11.19（b.1，用户 2026-11-27 口径之一）：**状态卡区块只回回合尾** ——
+				//   锚点节点分支**不再构造** `stateCardBlock`（流式期不出现、不与正文/思考重合、不随活动漂移）；
+				//   唯一渲染点改为 `HistoryTurnTail` 的 `residentBlock`（回合尾；见本文件 `HistoryTurnTail` 内
+				//   `★0.11.19（b.1）` 常驻块处）。诊断属性 `data-notice-statecard-*` 与聚合 JSON 原样保留在尾块。
+				//   ⇒ 流式期本分支恒 `null`；官方 `turn/end` 发布 `turn-tail` 行后固定出现在最新回合尾。
+				var stateCardBlock = null;
 				var nsHasBody = !!(stack.length || upN || pendingHint || degradeHint || unplacedHint || stateCardBlock);   /* ★批15：`#77` ⇒ `upN`（同源） */
 				if (!nsHasBody) return null; // 渲染空气（R8；宿主对空 flowItem 不占布局）
 				// T2-b 件D：**未定位区**（标题 + 卡片本体；`data-notice-unplaced` = 计数锚点、
@@ -5164,18 +7132,36 @@ React.useEffect(function () {
 				/* ★修2(a)（2026-10-13）：**非尾栈同样触发补滚** —— `isTail` 只作日志字段传入；
 				   旧实现把"是否尾锚"当闸门 ⇒ 插卡落非尾栈时一次都不补滚（段1 §A-2）。 */
 				nsCallScrollSeam(isUniverseTail, stack.length, banner.__storeWatch);   /* ★唯一调用点（契约 §4.11） */
-				return React.createElement("div", { "data-notice-stack": "1", style: { display: "flex", flexDirection: "column", gap: 8 } }, nsChildren);
+				/* ★0.11.20（P3b ③ 骨架）：**尾锚栈底部安全间距**（仅自家渲染层；量不到/开关关 ⇒ 0）。
+				   目的：让底部交互卡可被滚到输入区/快捷条上方（宿主未让位时才补，见 nbMeasureInsets 口径）。 */
+				var __nbPad = isUniverseTail ? nbBottomPad() : 0;
+				return React.createElement("div", { "data-notice-stack": "1", "data-notice-stack-kind": "node", "data-notice-bottom-pad": __nbPad ? String(__nbPad) : undefined, style: { display: "flex", flexDirection: "column", gap: 8, paddingBottom: __nbPad ? (__nbPad + "px") : undefined } }, nsChildren);
 			}
 			if (!banner || typeof banner !== "object") return null;
 			var key = node && node.key != null ? String(node.key) : (node && node.id != null ? String(node.id) : "");
 			var tick = React.useState(0);
 			var setTick = tick[1];
+			/* ★0.11.54（P4m）：队列卡手动收起态（cardId 级；session 内存 Map）。 */
+			var __qKey = "";
+			try { __qKey = String((banner && banner.cardId) || (node && node.key) || ""); } catch (eQK) { __qKey = ""; }
+			var __qCollapsed = !!(__qKey && NB_Q_COLLAPSED[__qKey]);
+			var __qSetCollapsed = function (v) {
+				try { if (v) NB_Q_COLLAPSED[__qKey] = 1; else delete NB_Q_COLLAPSED[__qKey]; } catch (eQS) { /* 忽略 */ }
+				try { setTick(function (x) { return x + 1; }); } catch (eQT) { /* 忽略 */ }
+			};
 			var kind = banner.kind === "cost" ? "cost" : banner.kind === "queue" ? "queue" : banner.kind === "balance" ? "balance" : banner.kind === "error" ? "error" : banner.kind === "ledger" ? "ledger" : banner.kind === "costs" ? "costs" : banner.kind === "status" ? "status" : banner.kind === "restart" ? "restart" : banner.kind === "compat" ? "compat" : "notify";
 			// ★ obs3S7 段 2b-G1-a 件2②（T15；仲裁 `#A15` 已批）：**逐卡身份暴露到 DOM** —— **纯属性、零外观/位置改动**。
 			//   值 = 发射侧给的 `banner.cardId`（`banner-kit` 已声明的可选契约键，32 hex / 小写；**不新增契约键**）；
 			//   发射侧未给（现网仅 `dsh-cost-guard` 一家在写）⇒ **空串** —— 属性**仍在位**，故探针可机械判别
 			//   "属性在位 vs 缺失"（正控：撤掉本属性 ⇒ 探针必红）；非空覆盖率由探针**如实申报**，不得当缺陷掩盖。
 			var noticeCardIdAttr = (typeof banner.cardId === "string" && banner.cardId) ? banner.cardId : "";
+			/* ★0.11.47（P4f）：卡首渲染时刻（queue/restart 交互卡）—— LAT 诊断 lastDelta = 渲染 − banner 事件。 */
+			try {
+				if (banner && (banner.kind === "queue" || banner.kind === "restart")) {
+					NOTICE_LAT_DIAG.cardRenderedAt = Date.now();
+					if (NOTICE_LAT_DIAG.bannerEventAt > 0) NOTICE_LAT_DIAG.lastDelta = Math.round(NOTICE_LAT_DIAG.cardRenderedAt - NOTICE_LAT_DIAG.bannerEventAt);
+				}
+			} catch (eLAT2) { /* 忽略 */ }
 			// v0.11.4 (阶段 1 · B1): 适配状态横幅 (kind=compat, 契约 §8) —— 两档 severity 走两套家族色
 			//   (degraded = cost 琥珀 / blocked = error 红), 故 PALETTE 查表按 severity 选键;
 			//   data-family 仍是 "compat" (家族标记), 浅色主题着色用 data-severity 区分 (见 INJECTED_CSS)。
@@ -5270,6 +7256,12 @@ React.useEffect(function () {
 				? (Array.isArray(banner.items) && banner.items.length > 0 ? [] : (typeof banner.body === "string" && banner.body ? [banner.body] : []))
 				: (Array.isArray(banner.lines) ? banner.lines : []);
 			var stats = Array.isArray(banner.stats) ? banner.stats : [];
+			// ★ W10j 0.11.8：0.3.4-0.3.7 期新标签 ledger 卡显示兼容（display-only；0.3.8/≤0.3.3 旧格式与其它家族不触碰）
+			var ledgerCompat = null;
+			if (kind === "ledger" && stats.length > 0) {
+				ledgerCompat = ledgerLegacyTeamCompat(stats);
+				if (ledgerCompat && Array.isArray(ledgerCompat.stats) && ledgerCompat.stats.length > 0) stats = ledgerCompat.stats;
+			}
 			var kv = Array.isArray(banner.kv) ? banner.kv : [];
 			var title = banner.title || "";
 			var subtitle = typeof banner.subtitle === "string" && banner.subtitle ? banner.subtitle : "";
@@ -5299,9 +7291,9 @@ React.useEffect(function () {
 				var chip2 = null;
 				if (treeStat2 && isFinite(ownNum2)) {
 					var tv2 = String(treeStat2.value || "");
-					var mTree = tv2.match(/树合计\s*[+＋−-]?\s*¥?\s*([\d.]+)/);
+					var mTree = tv2.match(/树合计\s*[+＋−-]?\s*¥?\s*([\d,.]+)/);
 					var mCnt = tv2.match(/(\d+)\s*个/);
-					var treeNum2 = mTree ? parseFloat(mTree[1]) : NaN;
+					var treeNum2 = mTree ? parseFloat(String(mTree[1]).replace(/,/g, "")) : NaN;
 					if (isFinite(treeNum2)) {
 						chip2 = {
 							sumText: "¥" + (Math.round((ownNum2 + treeNum2) * 100) / 100).toFixed(2),
@@ -5391,6 +7383,221 @@ React.useEffect(function () {
 					? React.createElement("div", { style: { marginTop: 6, color: "#b45309", fontSize: 12, lineHeight: 1.6, borderTop: "1px dashed rgba(245,158,11,0.25)", paddingTop: 5 } }, banner.helper)
 					: null
 			) : null;
+			// ═══ v0.11.11（2026-11-27 账本卡重设计）：折叠事实行 ＋ 展开态二级折叠 ＋ 两列 ═══
+			// 契约：docs/UI改动流程.md 第五节（折叠态统一 56px、事实行至少一项可读事实、禁空行）。
+			var detailState = React.useState(false);
+			var detailOpen = detailState[0];
+			var setDetailOpen = detailState[1];
+			/** 卡片时刻（北京 HH:MM）；取不到返回空串（由来源/状态兜底，禁空事实行）。 */
+			var foldClock = (function () {
+				var ms = Number(banner.at || banner.time || 0);
+				if (!isFinite(ms) || ms <= 0) return "";
+				try { var d = new Date(ms + 8 * 3600 * 1000); var p2 = function (x) { return (x < 10 ? "0" : "") + x; }; return p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()); } catch (e) { return ""; }
+			})();
+			var foldFacts = [];
+			var pushFact = function (label, value, accent, title, fkey) {
+				if (value === undefined || value === null || String(value) === "") return;
+				foldFacts.push({ label: label ? String(label) : "", value: String(value), accent: accent === true, title: title ? String(title) : "", key: fkey ? String(fkey) : (label ? String(label) : "") });
+			};
+			var yuan2 = function (n) { var v = Number(n); return isFinite(v) ? "¥" + (Math.round(v * 100) / 100).toFixed(2) : ""; };
+			if (kind === "ledger") {
+				var fgText = "";
+				for (var fgi = 0; fgi < stats.length; fgi++) { if (stats[fgi] && stats[fgi].label === "峰谷拆分") { fgText = String(stats[fgi].value || ""); break; } }
+				var mpk = fgText.match(/峰\s*¥?\s*([\d.]+)/);
+				var mvl = fgText.match(/谷\s*¥?\s*([\d.]+)/);
+				// v0.11.18（用户 2026-11-27）：峰谷拆分里的「未归属」（未观测到时段、按高峰价保守计入）
+				// 不再单独露出一个词，直接并入「峰」显示 ⇒ 峰+谷 与 本回合增量恒等，细节放悬停说明。
+				var mres = fgText.match(/未归属\s*¥?\s*([\d.]+)/);
+				var resVal = mres ? parseFloat(mres[1]) : 0;
+				if (resVal > 0) {
+					var peakVal = (mpk ? parseFloat(mpk[1]) : 0) + resVal;
+					pushFact("峰", "¥" + (Math.round(peakVal * 100) / 100).toFixed(2), true, "含未归属 ¥" + resVal.toFixed(2) + "：部分 token 未观测到时段，按高峰价保守计入", "peak");
+					if (mvl) pushFact("谷", "¥" + mvl[1], true, "", "valley");
+				} else {
+					if (mpk) pushFact("峰", "¥" + mpk[1], true, "", "peak");
+					if (mvl) pushFact("谷", "¥" + mvl[1], true, "", "valley");
+				}
+				// 额度快照：v0.3.10 载具＝已登记 stats 格「额度快照」（banner-kit 字段门禁不接受未登记顶层键）
+				for (var qsi = 0; qsi < stats.length; qsi++) {
+					var qst = stats[qsi];
+					if (qst && qst.label === "额度快照" && qst.value) { pushFact("", String(qst.value), false, typeof qst.note === "string" ? qst.note : "", "quota"); break; }
+				}
+				if (foldFacts.length === 0 && ledDelta) pushFact("本回合", ledDelta, true, "", "delta");
+				if (foldFacts.length === 0 && subtitle) pushFact("会话", String(subtitle).split(" · ")[0]);
+			} else if (kind === "queue") {
+				if (banner.taskId != null) pushFact("任务", "#" + banner.taskId);
+				var qlines = Array.isArray(banner.lines) ? banner.lines.join(" ") : "";
+				var qmode = qlines.indexOf("等低谷") >= 0 ? "等低谷" : (qlines.indexOf("立即") >= 0 ? "立即派发" : (typeof banner.text === "string" ? banner.text : ""));
+				pushFact("状态", qmode);
+				pushFact("时刻", foldClock);
+			} else if (kind === "restart") {
+				pushFact("原因", banner.reason);
+				var phaseMap = { scheduled: "已排程", observing: "静默观察", exiting: "退出中", done: "已完成", canceled: "已取消" };
+				if (banner.phase) pushFact("阶段", phaseMap[banner.phase] || banner.phase);
+				if (typeof banner.remainSec === "number") pushFact("剩余", banner.remainSec + "s");
+				pushFact("时刻", foldClock);
+			} else if (kind === "notify") {
+				if (typeof banner.elapsedMs === "number") pushFact("用时", Math.max(1, Math.round(banner.elapsedMs / 1000)) + "s");
+				var reasonMap = { completed: "完成", interrupted: "中断", failed: "失败", canceled: "取消" };
+				if (banner.reason) pushFact("结果", reasonMap[banner.reason] || banner.reason);
+				if (banner.turn != null) pushFact("回合", "#" + banner.turn);
+				pushFact("时刻", foldClock);
+			} else if (kind === "cost") {
+				var craw = banner.raw && typeof banner.raw === "object" ? banner.raw : {};
+				if (typeof craw.turn === "number") pushFact("本回合", yuan2(craw.turn));
+				if (typeof craw.ctx === "number") pushFact("上下文", Math.round(craw.ctx / 1000) + "k");
+				var stMap = { A: "建议切换", B: "建议继续", C: "超限" };
+				if (banner.status) pushFact("状态", stMap[banner.status] || banner.status);
+				pushFact("时刻", foldClock);
+			} else if (kind === "balance") {
+				var mu = String(banner.subtitle || "").match(/可用[:：]\s*(\S+)/);
+				if (mu) pushFact("可用", mu[1]);
+				if (stats.length > 0 && stats[0] && stats[0].label) pushFact(stats[0].label, stats[0].value);
+				pushFact("时刻", foldClock);
+			} else if (kind === "compat") {
+				var itemsArr = Array.isArray(banner.items) ? banner.items : [];
+				var okN = 0, badN = 0;
+				for (var ci2 = 0; ci2 < itemsArr.length; ci2++) {
+					var ist = String((itemsArr[ci2] && (itemsArr[ci2].state || itemsArr[ci2].status)) || "").toUpperCase();
+					if (ist === "OK") okN += 1; else if (ist === "DEGRADED" || ist === "BLOCKED" || ist === "SKIPPED") badN += 1;
+				}
+				if (itemsArr.length) { pushFact("OK", okN); pushFact("降级", badN); }
+				pushFact("时刻", foldClock);
+			} else if (kind === "error") {
+				pushFact("来源", banner.source);
+				pushFact("时刻", foldClock);
+			} else if (kind === "costs") {
+				if (Array.isArray(banner.sessions)) pushFact("会话", banner.sessions.length + " 个");
+				pushFact("时刻", foldClock);
+			}
+			// 判据 12：事实行不得为空 ⇒ 兜底来源/状态（仍读不到时刻时）
+			if (foldFacts.length === 0) pushFact("来源", badge || kind);
+			/** 事实段（窄屏第二行与宽屏内联共用一份数组；CSS 互斥显示）。 */
+			var renderFacts = function (cls) {
+				var kids = [];
+				for (var fi2 = 0; fi2 < foldFacts.length; fi2++) {
+					var f = foldFacts[fi2];
+					if (fi2 > 0) kids.push(React.createElement("span", { key: "fd" + fi2, className: "dot" }, "·"));
+					kids.push(React.createElement("span", { key: "fm" + fi2, className: "m" + (f.accent ? " p" : ""), title: f.title || undefined, "data-notice-fact": f.key || "v" },
+						f.label ? (f.label + " ") : null,
+						React.createElement("b", null, f.value)));
+				}
+				return React.createElement("div", { className: cls, "data-notice-fold-facts": String(foldFacts.length) }, kids);
+			};
+			var factsRow = renderFacts("dsh-nb-facts");
+			var factsInline = renderFacts("dsh-nb-ifact");
+			/** 统计格网格（非 ledger 展开态原样；ledger 收进明细二级折叠）。 */
+			var renderStatsGrid = function () {
+				if (stats.length === 0) return null;
+				return React.createElement(
+					"div",
+					{ style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 6, marginBottom: 4 }, "data-notice-ledger-stats": ledgerCompat ? "compat4" : "raw" },
+					stats.map(function (s, i) {
+						return React.createElement(
+							"div",
+							{
+								key: i,
+								className: "dsh-stat",
+								"data-notice-ledger-stat-label": String((s && s.label) || ""),
+								style: {
+									background: s.bg || "var(--dsh-stat-bg)",
+									border: s.border || "1px solid rgba(255,255,255,0.06)",
+									borderRadius: 8,
+									padding: "5px 10px",
+									backdropFilter: "blur(4px)",
+									WebkitBackdropFilter: "blur(4px)"
+								}
+							},
+							React.createElement("div", { style: { color: p.meta, fontSize: 11 } }, s.label),
+							React.createElement(
+								"div",
+								{
+									style: {
+										fontSize: s.size || 14,
+										fontWeight: 700,
+										marginTop: 1,
+										fontVariantNumeric: "tabular-nums",
+										...(s.color ? { color: s.color } : s.strong ? { color: THEME_ACCENT } : {})
+									}
+								},
+								s.value,
+								s.note ? React.createElement("small", { style: { fontWeight: 500, color: p.meta, fontSize: 11, marginLeft: 3 } }, s.note) : null
+							)
+						);
+					})
+				);
+			};
+			/** 键值行（非 ledger 展开态）。
+			 *  ★0.11.56（cost 卡手机端换行修复，2026-11-28 用户口述「这个卡片在手机上换行有问题 不好看」）：
+			 *  **值是纯金额的行**（`¥123.45`，当前仅 /cost 的 `子 agent · <label>` 行）改两列 —— 标签可换行
+			 *  （`flex:1 1 auto;min-width:0`）＋ 金额不换行右对齐（`flex:0 0 auto;white-space:nowrap`）。
+			 *  旧写法标签 `flex:none` ＋ 卡根 `break-word` ⇒ 长标签把金额列挤到 **7px**、`¥5.45` 逐字折 3–5 行，
+			 *  标签本身越出卡缘 100–160px（生产 390/430 真 DOM 复现，用户手机实拍 IMG_7035）。
+			 *  非金额行（长文本值）逐字不变；桌面 680px 读数与旧版逐项相等（真 Chromium 对撞）。
+			 *  机械锚点：金额行 `className="dsh-kv-amt"`（只增，供探针/判据定位）。 */
+			var KV_AMOUNT_RE = /^¥\s?[\d,]+(?:\.\d+)?$/;
+			var renderKvRows = function () {
+				if (kv.length === 0) return null;
+				return React.createElement(
+					"div",
+					{ style: { color: p.body, marginTop: 4 } },
+					kv.map(function (row, i) {
+						var metric = KV_AMOUNT_RE.test(String(row.v == null ? "" : row.v));
+						return React.createElement(
+							"div",
+							{ key: i, className: metric ? "dsh-kv-amt" : undefined, style: { display: "flex", gap: 8, fontSize: 12.5, marginTop: 3, ...(metric ? { alignItems: "baseline" } : {}) } },
+							React.createElement("span", { style: metric
+								? { color: p.meta, flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }
+								: { color: p.meta, flex: "none", minWidth: 68 } }, row.k),
+							React.createElement("span", { style: metric
+								? { flex: "0 0 auto", minWidth: 0, whiteSpace: "nowrap", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: 600 }
+								: { flex: 1, fontVariantNumeric: "tabular-nums" } }, row.v)
+						);
+					})
+				);
+			};
+			/** ledger 展开态：本回合增量行 ＋ 两列（左：明细二级折叠＋委托树；右：账本历史）。 */
+			var ledgerExpBody = null;
+			if (kind === "ledger" && !collapsed) {
+				var incText = "";
+				var quotaKv = null;
+				var kvRest = [];
+				for (var kvi = 0; kvi < kv.length; kvi++) {
+					if (!kv[kvi]) continue;
+					if (kv[kvi].k === "本回合增量") { if (!incText) incText = String(kv[kvi].v || ""); }
+					else if (kv[kvi].k === "额度快照") { if (!quotaKv) quotaKv = kv[kvi]; } // v0.11.12: 额度明细提到展开态首屏（不再只藏在二级折叠里）
+					else kvRest.push(kv[kvi]);
+				}
+				ledgerExpBody = React.createElement("div", { "data-notice-ledger-body": "1" },
+					incText ? React.createElement("div", { className: "dsh-nb-inc" }, React.createElement("span", { className: "k" }, "本回合增量"), incText) : null,
+					quotaKv && quotaKv.v ? React.createElement("div", { className: "dsh-nb-inc", "data-notice-quota": "1" }, React.createElement("span", { className: "k" }, "额度快照"), String(quotaKv.v)) : null,
+					// 额度快照详情随 kv「额度快照」行收进「计算细则与定价」二级折叠（信息不丢失、不重复）
+
+					React.createElement("div", { className: "dsh-nb-exp" },
+						React.createElement("div", { className: "dsh-nb-col" },
+							React.createElement("button", {
+								className: "dsh-nb-disc",
+								"aria-expanded": detailOpen ? "true" : "false",
+								"data-notice-ledger-detail-toggle": "1",
+								onClick: function (e) { try { e.stopPropagation(); } catch (e0) { /* 忽略 */ } setDetailOpen(!detailOpen); }
+							}, "计算细则与定价", React.createElement("span", { className: "car" })),
+							detailOpen
+								? React.createElement("div", { className: "dsh-nb-detail", "data-notice-ledger-detail": "1" },
+										renderStatsGrid(),
+										kvRest.map(function (row, i) {
+											return React.createElement("div", { key: i, style: { display: "flex", gap: 8, fontSize: 11.5, lineHeight: 1.45 } },
+												React.createElement("span", { style: { color: p.meta, flex: "none", minWidth: 60 } }, row.k),
+												React.createElement("span", { style: { flex: 1, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" } }, row.v));
+										}))
+								: null,
+							banner.sessionId ? React.createElement(LedgerTree, { p: p, sessionId: banner.sessionId }) : null
+						),
+						React.createElement("div", { className: "dsh-nb-col" },
+							(Array.isArray(banner.history) || banner.sessionId) ? React.createElement(LedgerHistory, { p: p, sessionId: banner.sessionId, history: banner.history }) : null
+						)
+					)
+				);
+			}
 			var toggle = function () {
 				if (key === "") return;
 				collapseByKey.set(key, !(collapseByKey.get(key) === true));
@@ -5442,6 +7649,7 @@ React.useEffect(function () {
 				{
 					"data-notice-banner": kind,
 					"data-family": kind,
+					ref: cardDomRef,
 					// ★`#A40`：**路由面**（只读）：`turntail`＝由 `conversation.chat.turnTail` 槽渲染（首次加载即可见）；
 					//   `node`＝由 `conversation.chat.node` 锚点行渲染（命令级/过程级，允许随步骤折叠）
 					"data-notice-routed": String((banner && banner.__routed) || "node"),
@@ -5453,6 +7661,8 @@ React.useEffect(function () {
 					// v0.11.4: compat 两档 severity 共用 data-family="compat", 用 data-severity 区分家族色 (浅色主题着色)
 					"data-severity": kind === "compat" ? compatSeverity : undefined,
 					"data-collapsed": collapsed ? "true" : undefined,
+					// v0.11.11 段1/1.5：折叠壳统一高度标记（CSS 契约 docs/UI改动流程.md 第五节）
+					"data-notice-fold": collapsed ? "1" : undefined,
 					className: "dsh-banner",
 					style: {
 						border: "1px solid " + p.border,
@@ -5466,7 +7676,11 @@ React.useEffect(function () {
 						boxShadow: "0 2px 12px rgba(0,0,0,0.08)",
 						backdropFilter: "blur(12px)",
 						WebkitBackdropFilter: "blur(12px)",
-						transition: "box-shadow .3s ease, border-color .3s ease"
+						transition: "box-shadow .3s ease, border-color .3s ease",
+						position: "relative",   /* ★0.11.37：版本标记绝对定位的定位参照（不占文档流） */
+						boxSizing: "border-box", /* ★0.11.38（P3v）：padding 12+12/边框 1+1 含在 419 内 ⇒ 总高 419±2 */
+						/* ★0.11.40（P3x 终稿）：**卡根不设 minHeight/固定高度**（用户实测折叠态仍占 419 空卡、展开态数据未到只好空着）；
+						   卡高按内容自然高度，折叠壳 CSS 仍 56px。head/facts/按钮行/面板一律自然排列。 */
 					}
 				},
 				React.createElement(
@@ -5479,21 +7693,30 @@ React.useEffect(function () {
 						style: {
 							display: "flex",
 							alignItems: "center",
-							gap: 8,
+							gap: collapsed ? 7 : 8,
 							fontWeight: 600,
-							fontSize: 13.5,
+							fontSize: collapsed ? 12.5 : 13.5,
 							cursor: "pointer",
 							userSelect: "none",
-							minHeight: 30,
+							minHeight: collapsed ? 22 : 30,
 							marginBottom: collapsed ? 0 : 6,
-							color: "var(--dsw-alias-label-primary, #e6e8ec)",
-							...(v2 ? { whiteSpace: "nowrap" } : {})
+							minWidth: 0,
+							color: "var(--dsw-alias-label-primary, #e6e8ec)"
+							/* ★0.11.56（cost-v2 手机端）：v2 卡头**不再整行 nowrap** —— 窄屏 390/430 下标题/触发短语溢出卡外 41–113px、
+							   箭头被推出卡外；改为标题与触发短语均可换行（trigger 去掉 maxWidth:42%+nowrap，信息不被截断）。 */
 						}
 					},
 					icon
-						? React.createElement("span", { style: { fontSize: 16, flex: "none", lineHeight: 1 } }, icon)
+						? React.createElement("span", {
+							"data-notice-fold-icon": collapsed ? "1" : undefined,
+							style: collapsed
+								? { flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: 5, background: "var(--dsh-btn-bg)", border: "1px solid var(--dsh-glass-bd)", fontSize: 12, lineHeight: 1 }
+								: { fontSize: 16, flex: "none", lineHeight: 1 }
+						}, icon)
 						: null,
-					React.createElement(
+					collapsed
+						? null
+						: React.createElement(
 						"span",
 						{
 							style: {
@@ -5512,32 +7735,36 @@ React.useEffect(function () {
 					),
 					React.createElement(
 						"span",
-						{ style: v2 ? { flex: "none", whiteSpace: "nowrap", color: v2TitleColor, fontWeight: 700 } : { minWidth: 0, flex: "1 1 auto" } },
+						{ style: collapsed
+							? { minWidth: 0, flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: v2 ? v2TitleColor : "var(--dsw-alias-label-secondary, #9aa3b2)", fontWeight: 600, fontSize: 12.5 }
+							: v2 ? { minWidth: 0, flex: "1 1 auto", color: v2TitleColor, fontWeight: 700 } : { minWidth: 0, flex: "1 1 auto" } },
 						title,
-						v2
-							? banner.trigger
-								? React.createElement(
-										"span",
-										{ style: { fontWeight: 500, color: p.meta, fontSize: 12, marginLeft: 6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "42%" } },
-										banner.trigger
-									)
-								: null
-							: subtitle && !(collapsed && kind === "ledger") // v0.11.1 (⑭): ledger 折叠态去副题小字
-								? React.createElement(
-										"small",
-										{ style: { fontWeight: 500, color: "var(--dsw-alias-label-secondary, #9aa3b2)", fontSize: 12, marginLeft: 4 } },
-										subtitle
-									)
-								: null
+						collapsed
+							? null
+							: v2
+								? banner.trigger
+									? React.createElement(
+											"span",
+											{ className: "dsh-nb-trig", style: { fontWeight: 500, color: p.meta, fontSize: 12, marginLeft: 6 } },
+											banner.trigger
+										)
+									: null
+								: subtitle
+									? React.createElement(
+											"small",
+											{ style: { fontWeight: 500, color: "var(--dsw-alias-label-secondary, #9aa3b2)", fontSize: 12, marginLeft: 4 } },
+											subtitle
+										)
+									: null
 					),
 					collapsed && kind === "ledger" && ledMain && ledMain.text
 						? [
 								// v0.11.1 (⑭): 主数字 = 含树合计 (胶囊底, 无文字标识) / 叶子 = 本会话合计 (无胶囊)
 								React.createElement(
 									"span",
-									{ key: "lm", title: ledMain.title || undefined, style: ledMain.chip
-										? { color: "var(--dsh-lk-tx)", background: "var(--dsh-lk-bg)", border: "1px solid var(--dsh-lk-bd)", fontWeight: 700, fontSize: 13, flex: "none", padding: "0 8px", borderRadius: 8, lineHeight: "20px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", cursor: "help" }
-										: { color: p.accent, fontWeight: 700, flex: "none", marginLeft: 4, fontSize: 13, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } },
+									{ key: "lm", title: ledMain.title || undefined, "data-notice-ledger-fold": ledgerCompat ? "compat-newlabel" : "native", "data-notice-ledger-chip": ledMain.chip ? "1" : "0", style: ledMain.chip
+										? { color: "var(--dsh-lk-tx)", background: "var(--dsh-lk-bg)", border: "1px solid var(--dsh-lk-bd)", fontWeight: 700, fontSize: 13.5, flex: "none", padding: "0 7px", borderRadius: 8, lineHeight: "20px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", cursor: "help" }
+										: { color: p.accent, fontWeight: 700, flex: "none", marginLeft: 4, fontSize: 15, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } },
 									ledMain.text
 								),
 								// 差值 = 本回合较上次 (自身口径, 次级色弱化)
@@ -5548,41 +7775,11 @@ React.useEffect(function () {
 						: collapsed && keyValue
 							? React.createElement(
 									"span",
-									{ style: { color: p.accent, fontWeight: 700, flex: "none", marginLeft: 4, fontSize: 13, fontVariantNumeric: "tabular-nums" } },
+									{ style: { color: p.accent, fontWeight: 700, flex: "none", marginLeft: 4, fontSize: collapsed ? 15 : 13, fontVariantNumeric: "tabular-nums" } },
 									keyValue
 								)
 							: null,
-					kind === "queue"
-						? React.createElement(
-								"span",
-								{
-									className: "dsh-qbtn",
-									role: "button",
-									title: panelOpen ? "收起任务队列" : "查看/编辑任务队列",
-									onClick: function (e) {
-										e.stopPropagation();
-										setPanelOpen(!panelOpen);
-									},
-									style: {
-										flex: "none",
-										fontSize: 11,
-										padding: "0 10px",
-										lineHeight: "22px",
-										borderRadius: 8,
-										background: "var(--dsh-btn-bg)",
-										border: "1px solid var(--dsh-glass-bd)",
-										color: "var(--dsw-alias-label-primary, #eceff4)",
-										cursor: "pointer",
-										fontWeight: 600,
-										userSelect: "none",
-										backdropFilter: "blur(4px)",
-										WebkitBackdropFilter: "blur(4px)",
-										transition: "all .2s ease"
-									}
-								},
-								panelOpen ? "收起" : "队列"
-							)
-						: null,
+					collapsed ? factsInline : null,
 					React.createElement(
 						"span",
 						{
@@ -5590,12 +7787,12 @@ React.useEffect(function () {
 							style: {
 								marginLeft: "auto",
 								flex: "none",
-								fontSize: 14,
-								lineHeight: "22px",
-								width: 22,
-								height: 22,
+								fontSize: collapsed ? 12 : 14,
+								lineHeight: collapsed ? "20px" : "22px",
+								width: collapsed ? 20 : 22,
+								height: collapsed ? 20 : 22,
 								textAlign: "center",
-								borderRadius: 11,
+								borderRadius: collapsed ? 10 : 11,
 								background: "var(--dsh-btn-bg)",
 								border: "1px solid var(--dsh-glass-bd)",
 								color: "var(--dsw-alias-label-secondary, #9aa3b2)",
@@ -5605,81 +7802,19 @@ React.useEffect(function () {
 						collapsed ? "▸" : "▾"
 					)
 				),
+				collapsed ? factsRow : null,
 				collapsed
 					? null
 					: v2Body,
+				collapsed || v2 || kind === "ledger"
+					? null
+					: renderStatsGrid(),
+				collapsed || v2 || kind === "ledger"
+					? null
+					: renderKvRows(),
 				collapsed
 					? null
-					: !v2 && stats.length > 0
-						? React.createElement(
-								"div",
-								{ style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 6, marginBottom: 4 } },
-								stats.map(function (s, i) {
-									return React.createElement(
-										"div",
-										{
-											key: i,
-											className: "dsh-stat",
-											style: {
-												background: s.bg || "var(--dsh-stat-bg)",
-												border: s.border || "1px solid rgba(255,255,255,0.06)",
-												borderRadius: 8,
-												padding: "5px 10px",
-												backdropFilter: "blur(4px)",
-												WebkitBackdropFilter: "blur(4px)"
-											}
-										},
-										React.createElement("div", { style: { color: p.meta, fontSize: 11 } }, s.label),
-										React.createElement(
-											"div",
-											{
-												style: {
-													fontSize: s.size || 14,
-													fontWeight: 700,
-													marginTop: 1,
-													fontVariantNumeric: "tabular-nums",
-													...(s.color ? { color: s.color } : s.strong ? { color: THEME_ACCENT } : {})
-												}
-											},
-											s.value,
-											s.note
-												? React.createElement(
-														"small",
-														{ style: { fontWeight: 500, color: p.meta, fontSize: 11, marginLeft: 3 } },
-														s.note
-													)
-												: null
-										)
-									);
-								})
-							)
-						: null,
-				collapsed
-					? null
-					: !v2 && kv.length > 0
-						? React.createElement(
-								"div",
-								{ style: { color: p.body, marginTop: 4 } },
-								kv.map(function (row, i) {
-									return React.createElement(
-										"div",
-										{ key: i, style: { display: "flex", gap: 8, fontSize: 12.5, marginTop: 3 } },
-										React.createElement("span", { style: { color: p.meta, flex: "none", minWidth: 68 } }, row.k),
-										React.createElement("span", { style: { flex: 1, fontVariantNumeric: "tabular-nums" } }, row.v)
-									);
-								})
-							)
-						: null,
-				collapsed
-					? null
-					: kind === "ledger" && banner.sessionId
-						? React.createElement(LedgerTree, { p: p, sessionId: banner.sessionId })
-						: null,
-				collapsed
-					? null
-					: kind === "ledger" && (Array.isArray(banner.history) || banner.sessionId)
-						? React.createElement(LedgerHistory, { p: p, sessionId: banner.sessionId, history: banner.history })
-						: null,
+					: ledgerExpBody,
 				collapsed
 					? null
 					: kind === "costs" && Array.isArray(banner.sessions) && banner.sessions.length > 0
@@ -5772,10 +7907,27 @@ React.useEffect(function () {
 								: null
 						),
 				!collapsed && kind === "queue" && panelOpen
-					? React.createElement(QueuePanel, { p: p })
+					? React.createElement(QueuePanel, { p: p, openPanel: panelOpen === true })
 					: null,
 				!collapsed && kind === "restart"
 					? React.createElement(RestartPanel, { p: p, banner: banner })
+					: null,
+				/* ★0.11.26（P3k）：**交互卡（restart/queue，含其子面板）底部右侧极小版本标记** —— 只读、
+				   不抢视觉（9.5px / 低对比）；机械锚点 `data-nb-ver`（换码确认与 VM 侧判读用）。 */
+				(kind === "restart" || kind === "queue")
+					? React.createElement("div", {
+						"data-nb-ver": NB_CLIENT_VER,
+						"aria-hidden": "true",
+						style: {
+							/* ★0.11.37（P3u）：版本标记绝对定位，不占文档流高度（此前 marginTop 2+行高 12 把整卡顶到 445，比 419 多 26）；
+							   right/bottom 贴角 ⇒ 整卡首帧=就绪=419±4。 */
+							position: "absolute", right: 8, bottom: 2,
+							display: "block", margin: 0,
+							fontSize: "9.5px", lineHeight: "12px",
+							color: "var(--dsw-alias-label-tertiary, #9aa3b2)", opacity: 0.55,
+							userSelect: "none", pointerEvents: "none", fontVariantNumeric: "tabular-nums"
+						}
+					}, "nb " + NB_CLIENT_VER)
 					: null
 			);
 		});
@@ -5797,12 +7949,20 @@ React.useEffect(function () {
 			// v0.6.0: ledger 会话账本同样每事件独立 context (ledger-<seq>), 每回合一张不替换
 			// v0.9.1: 优雅重启 (kind=restart) — context id 用排程实例 scheduleId,
 			//   每次排程独立横幅 (start + 同 scheduleId 的 replace 原地更新), 不串历史排程 (v0.9.1 修复)
-			// 段 2 修复①：`match()` = **纯函数式**（无订阅、无取数、无 DOM、无定时器）。
+			// 段 2 修复①：`match()` = **纯判定式**（不订阅、不取数、不碰 DOM；0.11.26 起仅允许**有界**的突发
+			//   定时调度：每次用户提交/命令活动至多 3 个一次性定时器、去重合并、无订阅/页面隐藏不发 ⇒ 不放大请求）。
 			//   它只做两件 O(1) 的判定：① 旧条目走日志折叠（回退路径）② 低频锚点事件产出锚点节点 id
 			//   （有界登记，上限 `NOTICE_ANCHOR_MAX`；超限/自动关闭 ⇒ 一律返回 null = **静默缺席**）。
 			//   ⚠️ 取数**不在**这里：改由**订阅层**驱动（见 `storeSubscribersChanged`）。
 			match: function (event) {
-				// （B② 的触发**不在此处**：`match()` 保持段 2 修复① 的**纯函数**约束；会话切换改用宿主
+				/* ★0.11.19（b.5）：`command/done` 的 `commandId → event.seq` 映射登记（模块级；切会话清空）。
+				   位置＝match 最前：只写本地表（不订阅、不取数、不碰 DOM ⇒ 守住 match 纯判定约束）；
+				   不带 `commandId` 的 `command/done` 跳过并在 `window.__DSH_NOTICE_CMD__.noId` 如实计数。 */
+				cmdSeqRecord(event);
+				/* ★0.11.26（P3k）：**用户提交/命令活动 ⇒ 短突发刷新**（+500/+1500/+3000ms 各一次；去重合并，
+				   最多 3 个在排）。位置同 cmdSeqRecord：只做 O(1) 本地调度；订阅/可见性门控在 storeBurstArm 内。 */
+				storeBurstNote(event);
+				// （B② 的触发**不在此处**：`match()` 保持段 2 修复① 的**纯判定**约束；会话切换改用宿主
 				//   `sessions.list.subscribe()` 权威订阅，见 `bindSessionSwitch()`。）
 				var isBannerEvent = event.type === "notice/banner" || event.type === "notice/banner-replace";
 				if (isBannerEvent) {
@@ -5960,7 +8120,188 @@ React.useEffect(function () {
 		}
 
 		/** 运行时服务注入 (client 插件契约); connection = 浏览器端通用 RPC (队列面板用) */
-		var inject = ["slots", "uiConversation", "connection", "sessions"]; // 2026-09-09 移植: uiConversation 取代旧 conversationEvents (0.1.2-rc.1); P1-2: sessions = 当前会话 id（store 取数入参）
+		// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3 契约；自持 ui 状态） ──
+		var ppr = (typeof react !== "undefined" ? react : React);
+		var pph = ppr.createElement;
+		var PANEL_ID = "notice-banner";
+		var PANEL_ORDER = 80;
+		var PANEL_NS = "ui-notice-banner-panel";
+		var PANEL_DICT = {
+			zh: { "page.title": "横幅卡片渲染", "page.sub": "通知与费用横幅的折叠、历史读数与诊断锚；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段或本页重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "横幅卡片渲染" },
+			en: { "page.title": "Banner rendering", "page.sub": "Folding, history readings and diagnostic anchors for notice/cost banners; same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section or this page. Hidden entries move into the sidebar More menu", "entry.menu": "Banner rendering" }
+		};
+		var PP_CSS = [
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
+			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-headtext{min-width:0}",
+			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
+			".dsh-pp-sub{color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-body{margin-top:16px;min-width:0}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
+			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:background .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+		].join("");
+		function injectPageCss() {
+			try {
+				if (!document.getElementById("dsh-pp-css-notice-banner")) {
+					var st = document.createElement("style");
+					st.id = "dsh-pp-css-notice-banner";
+					st.textContent = PP_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式注入失败不影响功能 */ }
+		}
+		var NOTICE_BANNER_ICON_WHALE = "M95.94 18.65C96.89 17.94 97.77 17.15 98.78 16.53C100.26 15.63 102.06 15.03 103.78 14.85C105.1 14.71 106.45 14.86 107.77 14.7C109.17 14.53 110.56 13.73 111.62 12.85C112.44 12.17 114.71 8.6 116.39 10.53C117.44 11.74 116.8 14.26 116.61 15.35C115.47 22.03 111.62 27.76 105.22 30.36C104.32 30.73 103.39 31.02 102.45 31.26C101.35 31.53 98.63 31.14 98.57 32.96C98.53 34.19 98.73 35.43 98.6 36.66C98.4 38.56 98.02 40.44 97.61 42.3C96.09 49.22 93.71 55.68 89.71 61.56C87.44 64.9 85.27 66.81 82.6 70.15C82.53 70.23 82.62 70.39 82.7 70.46C82.94 70.68 83.21 70.86 83.51 70.98C84.85 71.54 86.25 71.93 87.58 72.49C89.17 73.16 94.4 74.12 93.14 77.27C93.02 77.57 92.87 77.87 92.64 78.1C92.02 78.73 91.16 79.08 90.31 79.25C86.16 80.07 82.27 80.06 78.08 79.26C76.67 78.99 75.35 77.7 73.95 78.03C72.1 78.47 70.92 80.34 69.31 81.35C66.59 83.06 63.77 84.35 60.68 85.22C52 87.67 42.07 87.51 33.54 84.54C22.88 80.82 13.64 72.76 8.26 62.88C5.64 58.07 4.04 52.72 3.37 47.3C2.88 43.31 2.84 40.01 3.46 36.03C4.92 26.66 10.36 17.8 18.44 12.74C20.82 11.25 23.64 9.93 26.41 9.36C30.85 8.45 33.73 8.05 38.3 8.24C40.52 8.33 42.74 9.27 44.94 8.93C64.65 5.93 48.74 6.18 57.78 5.2C59.84 4.98 61.01 5.03 62.99 5.59C63.34 5.69 63.87 6.06 63.89 6.5C63.92 7.21 62.77 7.39 62.19 7.81C60.53 9.02 59.28 10.99 59.81 13.08C60.71 16.63 66.75 19.54 68.21 20.85C72.07 24.33 75.19 28.65 79.38 31.72C80.63 32.64 81.92 33.51 83.25 34.31C83.68 34.57 85.48 35.69 86.45 35.44C86.64 35.39 86.77 35.2 86.86 35.03C87.09 34.57 87.21 34.06 87.37 33.57C87.61 32.84 89 30.34 87.87 29.34C84.92 26.73 83.8 26.51 81.85 23.32C79.06 18.75 78.34 13.34 79.46 8.15C79.78 6.68 80.47 4.52 81.57 3.4C82.11 2.85 83.21 2.94 83.55 3.7C84.94 6.81 84.28 7.28 86.36 9.38C87.5 10.53 90.93 11.92 91.68 12.38C93.16 13.3 94.25 14.47 95.01 16.03C95.42 16.86 95.63 17.78 95.94 18.65ZM72.3 77.02C67.93 73.54 66.83 73.01 63.28 68.99C58.07 63.11 54.3 56.18 49.4 50.07C42.53 41.5 32.84 35.65 22.1 33.51C21.07 33.3 20.02 33.13 18.97 33.04C16.45 32.82 14.46 33.01 11.94 33.58C11.61 33.65 11.3 33.85 11.06 34.09C10.52 34.64 10.48 35.5 10.52 36.2C10.74 40.02 11.23 43.37 12.33 47.12C12.99 49.36 13.82 51.56 14.78 53.69C16.51 57.54 18.93 61.76 21.95 64.84C23.43 66.35 24.94 67.82 26.56 69.18C27.8 70.23 29.14 71.16 30.51 72.04C31.47 72.66 32.48 73.21 33.53 73.68C34.49 74.11 36.39 74.56 37.48 74.67C38 74.72 38.52 74.73 39.04 74.69C39.5 74.65 39.97 74.6 40.4 74.43C40.94 74.22 41.45 73.91 41.92 73.56C43.58 72.32 40.44 68.27 40.32 67.99C40.1 67.49 40.01 66.94 39.93 66.4C39.88 66.03 39.87 65.64 39.92 65.27C40.22 62.9 43.7 64.58 44.66 65.05C46.98 66.18 50.46 68.6 52.35 69.97C56.54 73.01 59.71 76.34 64.91 77.07C67.48 77.43 68.42 77.43 70.8 77.31C72.15 77.24 71.82 77.5 72.3 77.02ZM62.25 39.14C62.62 39.39 62.93 39.76 63.36 39.89C66.31 40.8 65.76 39.65 67.63 41.32C69.09 42.63 68.21 45.21 68.22 46.66C68.23 47.79 68.89 49.02 69.71 49.77C70.95 50.9 72.65 52.19 74.48 52.01C75.39 51.92 76.28 51.66 77.16 51.39C77.49 51.29 78.43 50.83 78.6 50.39C79.12 49.06 78.38 47.96 77.69 46.79C75.45 42.99 74.51 41.83 71.46 38.89C70.8 38.25 69.57 37.38 68.68 37.01C68.14 36.78 67.57 36.61 67 36.48C65.43 36.13 62.82 36.23 62.16 38.08C62.04 38.41 62.22 38.79 62.25 39.14ZM62.84 43.55a1.36 1.36 0 1 0 2.72 0a1.36 1.36 0 1 0 -2.72 0Z";
+		var NOTICE_BANNER_ICON_GLYPH = [
+			React.createElement("path", { fillRule: "evenodd", d: "M4.85 2.3h3.9a3.7 3.7 0 0 1 0 7.4h-3.9a3.7 3.7 0 0 1 0-7.4zM3.2 3.95h7.3v.95H3.2zM3.2 5.45h7.3v.95H3.2zM3.2 6.95h4.9v.95H3.2z" }),
+		];
+		function NOTICE_BANNER_ICON(props) {
+			var size = props && props.size ? props.size : 18;
+			return React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "currentColor", color: "light-dark(#727601,#959a00)", "aria-hidden": "true" }, [
+				React.createElement("path", { key: "whale", transform: "translate(0.46 12.05) scale(0.13158)", fillRule: "evenodd", d: NOTICE_BANNER_ICON_WHALE }),
+				React.createElement("g", { key: "glyph", transform: "translate(11.35 1.15) scale(0.88)" }, NOTICE_BANNER_ICON_GLYPH)
+			]);
+		}
+		/** 入口状态 runtime：只走本插件自有 channel 的 ui.get/ui.set（不耦合各包 store）。 */
+		function createEntryRuntime(ctx, tPage) {
+			var state = { ui: { sidebarEntry: false } };
+			var subs = new Set();
+			function emit() { subs.forEach(function (fn) { try { fn(state); } catch (e) {} }); }
+			function setUi(ui) { state = { ui: ui }; emit(); }
+			function call(method, payload) {
+				var conn = null;
+				try { conn = ctx.get("connection"); } catch (e) { conn = null; }
+				var rpc = conn && conn.rpc;
+				if (!rpc || typeof rpc.call !== "function") return Promise.resolve({ ok: false, error: { code: "unavailable" } });
+				var callApi = function () { return rpc.call("/api", "host-compat" + "/" + method, payload || {}); };
+				var callLegacy = function () { return rpc.call("/host-compat", method, payload || {}); };
+				return Promise.resolve().then(callApi).catch(function () { return callLegacy(); }).then(function (res) {
+					return res && typeof res === "object" ? res : { ok: false, error: { code: "bad-response" } };
+				}).catch(function (err) { return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } }; });
+			}
+			var runtime = {
+				t: tPage,
+				get: function () { return state; },
+				subscribe: function (fn) { subs.add(fn); return function () { subs.delete(fn); }; },
+				save: function (patch) {
+					return call("notice-ui/set", { ui: patch || {} }).then(function (res) {
+						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						return res;
+					});
+				},
+				refresh: function () {
+					return call("notice-ui/get", {}).then(function (res) {
+						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						return res;
+					});
+				}
+			};
+			runtime.refresh();
+			return runtime;
+		}
+		function makeEntrySwitch(runtime) {
+			return function EntrySwitch() {
+				var uiS = ppr.useState(runtime.get().ui.sidebarEntry === true);
+				var on = uiS[0], setOn = uiS[1];
+				var busyS = ppr.useState(false);
+				var busy = busyS[0], setBusy = busyS[1];
+				ppr.useEffect(function () { return runtime.subscribe(function (state) { setOn(state.ui.sidebarEntry === true); }); }, []);
+				var t = runtime.t;
+				function toggle() {
+					if (busy) return;
+					setBusy(true);
+					Promise.resolve(runtime.save({ sidebarEntry: !on })).then(function () { setBusy(false); }, function () { setBusy(false); });
+				}
+				return pph("div", { className: "dsh-pp-entry", "data-pp-entry": "@ericality/dsh-notice-banner", "data-on": on ? "1" : "0" }, [
+					pph("div", { className: "dsh-pp-entry-main", key: "m" }, [
+						pph("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
+						pph("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
+					]),
+					pph("button", { key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": t("entry.label"), className: "dsh-pp-sw", "data-pp-switch": "sidebar-entry", disabled: busy, onClick: toggle })
+				]);
+			};
+		}
+		function makeSwitchWrap(Comp, SwitchComp) {
+			return function SwitchWrapped(props) { return [pph(SwitchComp, { key: "entry" }), pph(Comp, Object.assign({}, props, { key: "body" }))]; };
+		}
+		function makeEntryCard(runtime, Card, SwitchComp) {
+			return function EntryCard(props) { return [pph(SwitchComp, { key: "entry" }), pph(Card, Object.assign({}, props, { key: "card" }))]; };
+		}
+		function makePanelPage(runtime, EntryCard, Icon) {
+			return function PanelPage(props) {
+				var t = runtime.t;
+				return pph("div", { className: "dsh-pp-page", "data-pp-page": "@ericality/dsh-notice-banner" }, [
+					pph("div", { className: "dsh-pp-inner", key: "in" }, [
+						pph("div", { className: "dsh-pp-head", key: "hh" }, [
+							pph("span", { className: "dsh-pp-ico", key: "i" }, pph(Icon, { size: 22 })),
+							pph("div", { className: "dsh-pp-headtext", key: "tx" }, [
+								pph("div", { className: "dsh-pp-title", key: "tt" }, t("page.title")),
+								pph("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
+							])
+						]),
+						pph("div", { className: "dsh-pp-body", key: "b" }, pph(EntryCard, props))
+					])
+				]);
+			};
+		}
+		/** 入口显隐同步：开 ⇒ panellist 行；关 ⇒ 注销侧栏行并在「更多」菜单注入一行（main 常驻）。 */
+		function syncSidebarEntry(ctx, runtime, opts) {
+			var offPanel = null, offMenu = null;
+			function apply() {
+				var on = runtime.get().ui.sidebarEntry === true;
+				if (on && !offPanel) {
+					offPanel = ctx.slots.inject("sidebar.panellist", function () {
+						return ctx.slots.register({ name: "sidebar.panellist", id: opts.id, order: opts.order, locale: opts.ns, label: function () { return runtime.t("page.title"); } }, opts.icon);
+					});
+				} else if (!on && offPanel) { offPanel(); offPanel = null; }
+				if (!on && !offMenu) {
+					offMenu = ctx.slots.inject("sidebar.panellist.actions", function () {
+						return ctx.slots.register({ name: "sidebar.panellist.actions", id: opts.id, order: (opts.order || 0) - 100, locale: opts.ns, inject: function () { return { panelId: opts.id }; } }, opts.menuRow);
+					});
+				} else if (on && offMenu) { offMenu(); offMenu = null; }
+			}
+			apply();
+			ctx.effect(function () { return runtime.subscribe(apply); }, "ui-notice-banner: sidebar entry sync");
+		}
+		/** 「更多」菜单行：点开 ⇒ onOpen(panelId)。 */
+				/** 隐藏入口收起在「更多」菜单时，宿主的 sidebar.onOpen 只认已注册 panellist 的 id（未注册 ⇒ 静默无操作）⇒ 直接走 layout 服务切换 main 面板。 */
+		function openPanelViaLayout(ctx, id) {
+			if (!id) return false;
+			try {
+				var layout = ctx && ctx.layout;
+				if (!layout && ctx && typeof ctx.get === "function") { try { layout = ctx.get("layout", false); } catch (e) { layout = null; } }
+				if (layout && typeof layout.selectPanel === "function") { layout.selectPanel(id); return true; }
+			} catch (e) { /* 回落宿主 onOpen */ }
+			return false;
+		}
+		function makeEntryMenuRow(IconComp, ctx) {
+			return function EntryMenuRow(props) {
+				var t = function (key) { try { var v = typeof props.t === "function" ? props.t(key) : null; if (v && v !== key) return v; } catch (e) { /* 回落 */ } return (PANEL_DICT.zh && PANEL_DICT.zh[key]) || key; };
+				var primitives = null;
+				try { primitives = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { primitives = null; }
+				if (primitives && primitives.MenuItemButton) {
+					return pph(primitives.MenuItemButton, {
+						icon: pph(IconComp, { size: 16 }),
+						onSelect: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} }
+					}, t("entry.menu"));
+				}
+				return pph("button", { type: "button", className: "dsh-pp-menu-row", onClick: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} } }, [
+					pph("span", { key: "i", className: "dsh-pp-ico" }, pph(IconComp, { size: 16 })),
+					pph("span", { key: "l" }, t("entry.menu"))
+				]);
+			};
+		}
+		// ── 左栏常驻入口与统一页壳结束 ──
+		var inject = ["slots", "uiConversation", "connection", "sessions", "layout"]; // 2026-09-09 移植: uiConversation 取代旧 conversationEvents (0.1.2-rc.1); P1-2: sessions = 当前会话 id（store 取数入参）
 
 		/** client 插件主体: 注册节点定义 + 横幅渲染槽位 */
 		/** ★批4 `T29` 设置卡卡体（`#A299` 用户裁；文案逐字照小预览 `public/notice-banner-foldkeep-preview.html`）。
@@ -6129,6 +8470,7 @@ React.useEffect(function () {
 			pluginCtx = ctx; // 队列面板经 ctx.get("connection").rpc 调用服务端 /queue 通道
 			injectGlassCss(); // v0.8.0 液态玻璃 v2 样式 (幂等)
 			syncFoldKeepCss(); // ★批4 `T29`：按开关决定是否注入"折叠保留"两条 CSS（甲-0；默认关 ⇒ 不注入）
+			syncRowCss(); // ★0.11.40（P3x）：我们的 flow 行高度/可见性兜底（仅 notice-banner 行；默认开，dsh-notice-row-css="0" 可关）
 			ctx.uiConversation.events.register(noticeBannerDefinition); // 2026-09-09 移植: 0.1.2-rc.1 新引擎注册(原 conversationEvents.register)
 			// 段 2 修复①：**不再**在 apply 期启动轮询 —— 取数由**订阅层**驱动（无组件订阅 ⇒ 零请求、零定时器）。
 			// obs#3 段R C2（**订阅下限 ≥1**，仲裁 #A124 §1 首选路径）：本批**只加一条保守兜底** ——
@@ -6182,22 +8524,37 @@ React.useEffect(function () {
 					key: "notice-banner"
 				}, NoticeBannerView);
 			});
+			// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3；本包 inject 面含 uiConversation 不含 locale ⇒ 文案兜底） ──
+			injectPageCss();
+			var NB_PANEL_TEXT = { "page.title": "横幅卡片渲染", "page.sub": "通知与费用横幅的折叠、历史读数与诊断锚；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.menu": "横幅卡片渲染", "entry.desc": "关闭后左栏不显示本页入口；关闭的入口收进左侧栏「更多」菜单" };
+			try { if (ctx.locale && typeof ctx.locale.register === "function") ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-notice-banner: panel dictionaries"); } catch (e) { /* 无 locale 基本面 ⇒ 中文兜底 */ }
+			var NB_TPAGE = function (key) { try { if (ctx.locale && typeof ctx.locale.bind === "function") { var v = ctx.locale.bind(PANEL_NS)(key); if (v && v !== key) return v; } } catch (e) { /* 回落 */ } return NB_PANEL_TEXT[key] || key; };
+			var entryRuntime = createEntryRuntime(ctx, NB_TPAGE);
+			var EntrySwitchComp = makeEntrySwitch(entryRuntime);
+			syncSidebarEntry(ctx, entryRuntime, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, icon: NOTICE_BANNER_ICON, menuRow: makeEntryMenuRow(NOTICE_BANNER_ICON, ctx) });
 			// 配置卡迁到插件详情页（plugins.bundle.config，key = 包名）；
 			// 折叠开关读写宿主官方 Config，历史存量读数与诊断锚仍按原口径渲染。
 			try {
 				var cfgForm = null;
 				try { var cfSvc = ctx.get ? ctx.get("configForms", false) : null; cfgForm = cfSvc && typeof cfSvc.get === "function" ? cfSvc.get("notice-banner") : null; } catch (e0) { cfgForm = null; }
+				var NoticeBannerConfig = function NoticeBannerConfig(props) {
+					return React.createElement("div", { className: "dsh-nb-cfg" }, [
+						React.createElement(FoldKeepCard, { key: "fk", configForm: props.configForm }),
+						React.createElement(LegacyCard, { key: "lg" })
+					]);
+				};
+				var EntryCardComp = makeEntryCard(entryRuntime, NoticeBannerConfig, EntrySwitchComp);
+				var thisPage = makePanelPage(entryRuntime, EntryCardComp, NOTICE_BANNER_ICON);
+				var nbInject = function () { return { configForm: cfgForm, pageT: entryRuntime.t, entryT: entryRuntime.t }; };
+				ctx.slots.inject("main", function () {
+					return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: nbInject }, thisPage);
+				});
 				ctx.slots.inject("plugins.bundle.config", function () {
 					return ctx.slots.register({
 						name: "plugins.bundle.config",
 						key: "@ericality/dsh-notice-banner",
-						inject: function () { return { configForm: cfgForm }; }
-					}, function NoticeBannerConfig(props) {
-						return React.createElement("div", { className: "dsh-nb-cfg" }, [
-							React.createElement(FoldKeepCard, { key: "fk", configForm: props.configForm }),
-							React.createElement(LegacyCard, { key: "lg" })
-						]);
-					});
+						inject: nbInject
+					}, EntryCardComp);
 				});
 			} catch (e) { /* 配置槽不可用 ⇒ 静默（本地开关与读数路径照常） */ }
 		}
@@ -6256,6 +8613,10 @@ React.useEffect(function () {
 							// ★(乙) T18 键1（2026-09-20 用户已签）：**配对计数进观测**（`commandIdHit` 命中 / `commandIdMiss` 配对失败）
 							//   —— 配对失败**不静默**：继续走既有 ②③④（与装前逐字等价），此处如实计数（禁"报 OK 而功能坏"）。
 							commandIdHit: storeAlignAll().commandIdHit, commandIdMiss: storeAlignAll().commandIdMiss,
+							// ★0.11.19（b.5）：**commandId → command/done seq 映射面**（模块级；切会话清空）
+							//   `size` = 当前映射条数、`recorded` = 累计登记、`noId` = 不带 commandId 被跳过的事件数、
+							//   `cleared` = 切会话清空次数；与 `window.__DSH_NOTICE_CMD__` 同一对象引用（VM 场可直读）。
+							cmdSeqIdMap: { size: cmdSeqDiag.size, seen: cmdSeqDiag.seen, recorded: cmdSeqDiag.recorded, noId: cmdSeqDiag.noId, cleared: cmdSeqDiag.cleared },
 							coreBuilt: odBk.coreBuilt, coreOverflow: odBk.coreOverflow,   /* 段U4 U5a · U9 L1 · U10 L1′ · U12 M1/M2 */
 							mountedAnchors: Object.keys(storeState.anchorMounted).length,
 							// obs3S7 段W-2a T2-b 件D：**② 面 + 未定位区 + 渲染回报**的如实可查面

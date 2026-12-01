@@ -470,7 +470,7 @@ const ROW_RULES = new Map([
 	//   宿主源码 `dsh-client-ui-chat/lib/client.js:5802-5809` `requestPromptDefinition`：kind `"request-prompt"`、`match` 命中
 	//   `request/header`、`role:"start"`、**id = `String(event.seq)`**（**取自事件本体 ⇒ 需 `idOf(data, event)` 第二参**）、
 	//   **无 `publication` ⇒ 默认 `immediate`**（`ui-conversation:844/910`；`:897-905` 每次 match 建行槽）；
-	//   生产 DOM 实证：`14:request-prompt<seq>`（`session-2f3bd9b9`=`14:request-prompt73148`、`session-517b7894`=`14:request-prompt355884`）。
+	//   生产 DOM 实证：`14:request-prompt<seq>`（两个新近会话分别形如 `14:request-prompt73148`、`14:request-prompt355884`）。
 	//   ⚠️ `buildViewNode` **有条件**（`showsPrompt && prompt.system !== ""`；生产 **29/29** 满足）⇒ **行槽恒建、可见行可能少**（虚拟化）；
 	//   `kind` 与既有 7 条**无一同 slotId** ⇒ 不并槽、不动既有位置轴。
 	["request/header", { defKind: "request-prompt", idOf: (d, ev) => (ev && ev.seq !== undefined && ev.seq !== null ? String(ev.seq) : null) }],
@@ -729,7 +729,7 @@ function rowUnknownTotal(rowStats) {
  * ★ **`#A263` S2（依据 `#A254` 六 机械确认）**：**会话级**告警的 `unknownRowTypes` 改与**全局聚合同源** ——
  *   从**行事实面** `slots/<sid>.json` 的 `stats` 现算（同一 `rowUnknownTotal`）。
  *   理由：盘上 `index/<sid>.json` 的 `counters.unknownRowTypes` 对**自 `#A247`/`#A252` 后从未重写**的会话是
- *   **陈旧未过滤值**（第 23/24 次部署实测：11 会话之和 215376、`session-2f3bd9b9` = 371）；`#A253` 一(c) 的
+ *   **陈旧未过滤值**（第 23/24 次部署实测：11 会话之和 215376、单会话最大 371）；`#A253` 一(c) 的
  *   "读时过滤"此前**只落到全局聚合** ⇒ **会话级 `E-ROW` 卡仍上屏陈旧数**。
  *   **slots 不可读 ⇒ 如实回退**盘上值（**不静默归零**，`#A247` 同族纪律）。
  *   ⚠️ 只改**告警卡条目**；`counts.unknownRowTypes`（写盘面 == 上屏面的对撞口径）**保持盘上原值只观测**（沿 `#A253` 一(b) 先例）。
@@ -953,7 +953,12 @@ export async function flushSlots(sessionId) {
 	// ★ A85：**标脏**，不在这里重算（旧实现每写一次索引就全库重扫 438 个 `index/*.json` ⇒ 主线程单核 100%、RSS 1GB）。
 	//   重算改由 `globalCounters()` 在 TTL 到期或脏时做一次（≤60s 有界延迟）；需要实时由显式 `refreshGlobalCounters()`。
 	try { globalCountersDirty = true; } catch { /* 观测面失败不影响写路径 */ }
-	return { ok: true, added: add.length, total: rows.length, observedSeq: obsSeq, index: idx, migrated, ...(wi.ok ? {} : { indexDegraded: wi.reason }) };
+	// ★ 2026-11-29 锁跳过回执修：`writeIndex` 在真锁下会返回 `{ok:true, skipped:"writer-lock"}`
+	//   （② 实际未写）。此前本函数把算出的 `idx` 当已写回，上层 `rebuildIndex` 因此误报 `applied:true`。
+	//   ⇒ 跳过时**不返回 idx**，并透出 `indexSkipped/indexLock`；调用方（rebuildIndex）据此返回 applied:false。
+	return { ok: true, added: add.length, total: rows.length, observedSeq: obsSeq, index: wi.skipped ? null : idx, migrated,
+		...(wi.ok ? {} : { indexDegraded: wi.reason }),
+		...(wi.skipped ? { indexSkipped: wi.skipped, indexLock: wi.lock ?? null } : {}) };
 }
 
 /**
@@ -976,7 +981,8 @@ export async function flushSlots(sessionId) {
  * @param {Array<object>|null} [opts.events] 可选**会话日志回放**：逐条喂 `observeRow` 补行事实
  *   （缺省 `null` ⇒ 只用盘上既有 `slots/` 行事实重算 ②，**不猜行**）。仅当该会话有日志而 `slots/` 缺失时才需要。
  * @param {boolean} [opts.apply] `false`（默认）⇒ **只读预演**（零写盘，返回将要写入的形状摘要）。
- * @returns {Promise<object>} `{ok, applied, slots, cards, placed, unplaced, sessionCards, hadIndex, observed, backupFile?}`
+ * @returns {Promise<object>} `{ok, applied, slots, cards, placed, unplaced, sessionCards, hadIndex, observed, backupFile?, skipped?, lock?}`
+ *   写路径被真 `.banner-writer.lock` 跳过时返回 `applied:false` 并带 `skipped:"writer-lock"` 与锁信息（2026-11-29 修）。
  */
 export async function rebuildIndex(sessionId, { events = null, apply = false } = {}) {
 	const sid = sessionId;
@@ -1026,6 +1032,14 @@ export async function rebuildIndex(sessionId, { events = null, apply = false } =
 		// 唯一写路径：`flushSlots` 落行事实（有增量才写）＋ `writeIndex` 重建 ②
 		const fl = await flushSlots(sid);
 		if (!fl || fl.ok !== true) return { ok: false, reason: fl?.reason || "flush-failed", backupFile };
+		// ★ 2026-11-29 锁跳过回执修（VM .18 复演发现）：`writeIndex` 在真 `.banner-writer.lock` 下会
+		//   如实返回 `{ok:true, skipped:"writer-lock"}`（② 未写），但旧实现把预览当已写回、最终仍报
+		//   `applied:true` ⇒ 调用方只看 applied 会误判。现按两条路径各自透出 skipped：
+		//   ① `flushSlots` 走到 writeIndex 被跳过（indexSkipped）；② 空转短路后本函数自己补写被跳过。
+		if (fl.indexSkipped) {
+			return { ...face, applied: false, skipped: fl.indexSkipped, lock: fl.indexLock ?? null, backupFile, file,
+				flushed: { added: fl.added, total: fl.total, migrated: fl.migrated } };
+		}
 		// ★A90 修（A84 引入的回归）：`flushSlots` 在"行事实无变化"时**空转短路**（不再重建 ②）⇒ 本工具
 		//   的 apply 会"报 APPLIED 但 ② 没变"（实测：真源 78 卡已 placed，索引仍 77/1）。⇒ 短路时由工具
 		//   自己写回预览（工具是显式写者；写前备份已在上方完成）。
@@ -1033,6 +1047,9 @@ export async function rebuildIndex(sessionId, { events = null, apply = false } =
 		if (!idx) {
 			const w = writeIndex(sid, preview);
 			if (!w.ok) return { ok: false, reason: w.reason, backupFile };
+			if (w.skipped) {
+				return { ...face, applied: false, skipped: w.skipped, lock: w.lock ?? null, backupFile, file };
+			}
 			idx = preview;
 		}
 		resetOplogSeqCache();   // §12.6②：同进程写者写完后必须清 ① 的 seq 缓存（跨进程靠 mtime 兜）
@@ -1569,7 +1586,7 @@ export const RENDER_STALE_MS = 120000;
 /** 每会话"上一次 RENDER 上报时刻 + 判别位"（**内存**；B 侧不落额外状态文件） */
 const renderWatch = new Map();
 
-export function recordRender({ sessionId = null, expect = null, actual = null, unplaced = null, unplacedRenderable = null, window = null, cards = null, cardsPanel = null, counters = null, visible = null, kindPanel = null, kindFolded = null, kindUnshown = null } = {}) {
+export function recordRender({ sessionId = null, expect = null, actual = null, unplaced = null, unplacedRenderable = null, window = null, cards = null, cardsPanel = null, counters = null, visible = null, kindPanel = null, kindFolded = null, kindUnshown = null, bottom = null } = {}) {
 	try {
 		const num = (v) => (Number.isFinite(v) ? v : null);
 		const e = num(expect), a = num(actual);
@@ -1637,6 +1654,97 @@ export function recordRender({ sessionId = null, expect = null, actual = null, u
 		if (kpOut) rec.kindPanel = kpOut;
 		if (kfOut) rec.kindFolded = kfOut;
 		if (kuOut) rec.kindUnshown = kuOut;
+		// ★ 0.11.23（P3e 遥测；承 `#A63` ① / 批4 `#37` / 批16 `#78` 的"同批补链"教训）：**只增一个键** `bottom`
+		//   ＝ 客户端底部浮层/spacer/补滚诊断快照（`{mode, overlayTop, overlayH, nativePad, spacerH, nudges,
+		//   resizeNudges, mountNudges, revealRetry, lastNeed, lastCardId, ancestorClip[]}`）。
+		//   · **缺省（老客户端 / debug 位关 / 结构非法 / 超 1KB）⇒ 不写键** ⇒ ① 记录与装前逐字一致；
+		//   · **不参与 `result`**、不上屏、不降级（只观测）；`ancestorClip` 最多 3 项、逐项只留白名单字段。
+		const bIn = bottom && typeof bottom === "object" && !Array.isArray(bottom) ? bottom : null;
+		if (bIn) {
+			const bn = (v) => (Number.isFinite(v) ? Math.round(v) : null);
+			const bOut = {
+				mode: typeof bIn.mode === "string" ? bIn.mode.slice(0, 12) : "scan",
+				overlayTop: bn(bIn.overlayTop), overlayH: bn(bIn.overlayH), nativePad: bn(bIn.nativePad), spacerH: bn(bIn.spacerH),
+				nudges: bn(bIn.nudges), resizeNudges: bn(bIn.resizeNudges), mountNudges: bn(bIn.mountNudges), revealRetry: bn(bIn.revealRetry),
+				lastNeed: bn(bIn.lastNeed), lastCardId: typeof bIn.lastCardId === "string" ? bIn.lastCardId.slice(0, 48) : null,
+				ancestorClip: null
+			};
+			const acIn = Array.isArray(bIn.ancestorClip) ? bIn.ancestorClip.slice(0, 3) : [];
+			if (acIn.length) {
+				const ac = [];
+				for (const a of acIn) {
+					if (!a || typeof a !== "object" || Array.isArray(a)) continue;
+					const rr = a.rect && typeof a.rect === "object" ? a.rect : {};
+					ac.push({ tag: String(a.tag || "").slice(0, 12), cls: String(a.cls || "").slice(0, 40), rect: { top: bn(rr.top), bottom: bn(rr.bottom), h: bn(rr.h) }, ch: bn(a.ch), ov: String(a.ov || "").slice(0, 12) });
+				}
+				bOut.ancestorClip = ac.length ? ac : null;
+			}
+			// ★0.11.33（P3q）：**放行 `overlap` 子键**（P3p 现场：客户端已把重叠遥测嵌进 bottom，旧白名单按固定 12 键
+			//   重建 ⇒ bottom.overlap 被丢弃、遥测落库 FAIL）。只增子键、只观测：类型不对 ⇒ 忽略（缺省不写键）；
+			//   pairs ≤2、host ≤1、stack ≤6、字段截断（id/kind/flow ≤48、otherTag/otherCls ≤32）；
+			//   ★0.11.34（P3r）：组装完 bOut（含 overlap）后**总长硬限 1024B** —— 依次删 overlap.stack 尾部、host 尾部、
+			//   pairs 尾部，最后 delete bOut.overlap；仍不 throw、不参与 result、不上屏、不降级。
+			//   ★0.11.51（P4j）：放行 `fold` 子键（queue 卡折叠判定遥测，数组 ≤3 项、每项 ≤80B）；保留优先级最高：
+			//   裁剪顺序里 fold 最后才删（overlap 全裁完仍超限才删 fold）。
+			const ovIn = bIn.overlap && typeof bIn.overlap === "object" && !Array.isArray(bIn.overlap) ? bIn.overlap : null;
+			if (ovIn) {
+				const s48 = (v) => (typeof v === "string" ? v.slice(0, 48) : null);
+				const s32 = (v) => (typeof v === "string" ? v.slice(0, 32) : null);
+				const ov = { overlapAt: bn(ovIn.overlapAt), cards: bn(ovIn.cards), pairs: [], host: [], stack: [] };
+				const metaOf = (m) => {
+					if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+					const r = m.rect && typeof m.rect === "object" && !Array.isArray(m.rect) ? m.rect : {};
+					return { id: s48(m.id), kind: s32(m.kind), routed: s32(m.routed), turn: s32(m.turn), anchor: s48(m.anchor), rect: { top: bn(r.top), left: bn(r.left), w: bn(r.w), h: bn(r.h) } };
+				};
+				const pairsIn = Array.isArray(ovIn.pairs) ? ovIn.pairs.slice(0, 2) : [];
+				for (const p of pairsIn) {
+					if (!p || typeof p !== "object" || Array.isArray(p)) continue;
+					const a = metaOf(p.a), b = metaOf(p.b);
+					if (!a || !b) continue;
+					ov.pairs.push({ a, b, area: bn(p.area) });
+				}
+				const hostIn = Array.isArray(ovIn.host) ? ovIn.host.slice(0, 1) : [];
+				for (const h of hostIn) {
+					if (!h || typeof h !== "object" || Array.isArray(h)) continue;
+					ov.host.push({ cardId: s48(h.cardId), otherTag: s32(h.otherTag), otherCls: s32(h.otherCls), area: bn(h.area) });
+				}
+				const stackIn = Array.isArray(ovIn.stack) ? ovIn.stack.slice(0, 6) : [];
+				for (const st of stackIn) {
+					if (!st || typeof st !== "object" || Array.isArray(st)) continue;
+					ov.stack.push({ id: s48(st.id), kind: s32(st.kind), pos: s32(st.pos), z: s32(st.z), tf: s32(st.tf), flow: s48(st.flow), node: s48(st.node) });
+				}
+				bOut.overlap = ov;
+			}
+			let okSize = false;
+			try {
+				/* ★0.11.51（P4j）：fold 白名单（数组 ≤3、每项白名单字段、每项 ≤80B、总 3×80B 内）。 */
+				const fIn = Array.isArray(bIn.fold) ? bIn.fold.slice(0, 3) : [];
+				const fOut = [];
+				for (const f of fIn) {
+					if (!f || typeof f !== "object" || Array.isArray(f)) continue;
+					const s8 = (v) => (typeof v === "string" ? v.slice(0, 8) : null);
+					const s24 = (v) => (typeof v === "string" ? v.slice(0, 24) : null);
+					const num = (v) => (Number.isFinite(v) ? Math.round(v) : null);
+					const item = { cardId: s8(f.cardId), routed: s8(f.routed), turn: num(f.turn), seq: s8(f.seq), state: s8(f.state), reason: (typeof f.reason === "string" ? f.reason.slice(0, 16) : null), rowKey: s24(f.rowKey) };
+					try { if (JSON.stringify(item).length <= 80) fOut.push(item); } catch { /* 单项超限 ⇒ 丢弃该项 */ }
+				}
+				if (fOut.length) bOut.fold = fOut;
+				/* ★0.11.34（P3r）**总长硬限**：>1024 时依次删 overlap.stack 尾、host 尾、pairs 尾，再删 overlap，
+				   **fold 最后才删**（保留优先级最高）；绝不 throw、不参与 result、不上屏、不降级。 */
+				let js = JSON.stringify(bOut);
+				while (js.length > 1024) {
+					if (bOut.overlap && Array.isArray(bOut.overlap.stack) && bOut.overlap.stack.length > 0) bOut.overlap.stack.pop();
+					else if (bOut.overlap && Array.isArray(bOut.overlap.host) && bOut.overlap.host.length > 0) bOut.overlap.host.pop();
+					else if (bOut.overlap && Array.isArray(bOut.overlap.pairs) && bOut.overlap.pairs.length > 0) bOut.overlap.pairs.pop();
+					else if (bOut.overlap) delete bOut.overlap;
+					else if (bOut.fold && bOut.fold.length > 0) bOut.fold.pop();
+					else break;
+					js = JSON.stringify(bOut);
+				}
+				okSize = js.length <= 1024;
+			} catch { okSize = false; }
+			if (okSize) rec.bottom = bOut;
+		}
 		const o = appendOplog(sessionId, rec);
 		if (!o.ok) return { ok: false, reason: o.reason };
 		// ★ T11 心跳看门狗（**只观测、不上屏、不降级**）：**仅当本次 `visible === true`** 且"距上一次上报"超阈值 ⇒
@@ -1912,7 +2020,10 @@ function computeGlobalCounters() {
 		//   内的卡数 ⇒ **计入本读数、不计入 `anomalyTotal`**（`ENV §一.6②`："不告警"≠"抹掉"）。
 		legacyHistoric: 0,
 		// ★**批4 段A**：清单**总容量**（只读；供面板/探针与"逐张可查"对账；≠ 存量时即为"清单被改过"的信号）。
-		legacyListTotal: legacyList().total };
+		legacyListTotal: legacyList().total,
+		// ★ W10j 0.11.8：**未定位分栏**（历史遗留 vs 真异常）。只影响 problemSessions 点名与面板分栏读数，
+		//   anomalyTotal / legacyHistoric / unplaced 口径均不变；历史遗留仍计 legacyHistoric 与读数，但不点名。
+		legacyUnplaced: 0, realUnplaced: 0 };
 	const problemList = [];
 	let files = [];
 	const dir = join(storeRoot(), "index");
@@ -1946,6 +2057,7 @@ function computeGlobalCounters() {
 			//   末条不可得 ⇒ **如实回退**盘上 `counters.unplaced`（累计值，**不静默归零**）。
 			//   会话级 `counts.unplaced`（写盘面 == 上屏面的对撞口径）**保持原值只观测**（沿 `#A253` 一(b) 先例）。
 			// ★ `T-E′` 后半（`#A60`）：逐会话累加**异常四类** ＋ 有界**点名样本**（owner ＋ 族 `source|kind` ＋ 原因码）
+			let sessLegacyUnplaced = 0; // ★ W10j：本会话被封闭清单消耗的未定位卡数（用于分栏/点名；跨内层 try/catch 作用域）
 			try {
 				const rid0 = f.slice(0, -5);
 				// ★**批4 段A（`#A313`）**：取本会话的历史存量视图（封闭清单；见 `legacyFor()`）。
@@ -1969,7 +2081,7 @@ function computeGlobalCounters() {
 					const usc = u?.anchorLevel ?? (typeof u?.cardId === "string" ? scopeByCardId.get(u.cardId) : null);
 					if (usc === "session" || usc === "global") continue; // 非行级范围 ⇒ 不计异常
 					// ★批4 段A：**封闭清单**内的历史存量 ⇒ 不计入异常（改计 `legacyHistoric`）
-					if (lg.consumeUnplaced(String((u && u.owner) || "?"))) { out.legacyHistoric += 1; continue; }
+					if (lg.consumeUnplaced(String((u && u.owner) || "?"))) { out.legacyHistoric += 1; sessLegacyUnplaced += 1; continue; }
 					out.anomalies[cls] += 1;
 					pushAnomalySample(out, cls, u && u.owner, `${(u && u.owner) || "?"}|${rs}`);
 				}
@@ -2006,11 +2118,19 @@ function computeGlobalCounters() {
 			//   ⚠️ 盘上 `counters.unplaced`（服务端对齐累计）**保持原样、只观测**（`state().unplacedCount` 同口径，不判改）。
 			const unVal = (() => { const v = unifiedUnplaced(f.slice(0, -5), c); return Number.isFinite(v) ? v : 0; })();
 			out.unplaced += unVal;
+			// ★ W10j 0.11.8：未定位分栏 —— 历史遗留（封闭清单消耗）与真异常分开计；**anomalyTotal 口径不变**。
+			//   口径：分栏基数 = 窗口口径 unplaced；历史遗留取 min(本会话封闭清单消耗数, 基数)，余数为真异常。
+			//   problemSessions / problemTop 只按**真异常**点名（历史遗留不参与）；history 读数照旧可查。
+			const unBase = Math.max(0, Math.round(unVal));
+			const legacyU = Math.min(sessLegacyUnplaced, unBase);
+			const realU = Math.max(0, unBase - legacyU);
+			out.legacyUnplaced += legacyU;
+			out.realUnplaced += realU;
 			// ★ `#A264`：逐会话累积"点名"候选（判定与上面的两项**同一来源** ⇒ 不可能出现"计数非零却没被点名"的分叉）
 			const unkVal = Number.isFinite(filtered) ? filtered : (Number.isFinite(c.unknownRowTypes) ? c.unknownRowTypes : 0);
 			const rj = rejectedTailOf(f.slice(0, -5));
 			out.rejectedAcked = (out.rejectedAcked || 0) + (rj.acked || 0);
-			if (unVal > 0 || unkVal > 0 || rj.n > 0) problemList.push({ sid: shortSid(f.slice(0, -5)), unplaced: unVal, unknownRowTypes: unkVal, rejectedN: rj.n, rejected: rj.top });
+			if (realU > 0 || unkVal > 0 || rj.n > 0) problemList.push({ sid: shortSid(f.slice(0, -5)), unplaced: realU, legacyUnplaced: legacyU, unplacedTotal: unBase, unknownRowTypes: unkVal, rejectedN: rj.n, rejected: rj.top });
 		} catch { out.unreadable += 1; }
 	}
 	out.rowlessDeclared = out.levelSession + out.levelGlobal;

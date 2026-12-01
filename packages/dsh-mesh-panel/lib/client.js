@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
 		var h = React.createElement;
 
 		// 构建时写入的客户端版本（服务端版本在 view.version 里；两者一起显示，升级没落地时一眼可见）。
-		var CLIENT_VERSION = "0.5.6";
+		var CLIENT_VERSION = "0.5.14";
 		var PANEL_ID = "mesh-panel";
 		var EMPTY_FORM = { host: "", port: "", protocol: "auto", label: "", peerId: "", controlBase: "", viewUrl: "", advanced: false };
 		var ERR_TEXT = { "fingerprint-mismatch": "证书指纹不符，已拒绝连接（不降级明文）", "no-pin": "未钉住对端证书指纹，请先点“生成配对码”并核对指纹", "pin-corrupt": "本机保存的指纹与证书不一致，请重新配对", "insecure-transport": "对端已钉住 https 指纹，拒绝明文连接", "rate-limited": "配对尝试过于频繁，请 1 分钟后再试", "code-locked": "该配对码错误次数过多，已作废，请重新生成", "unknown-code": "配对码不存在", "code-used": "配对码已使用", "code-expired": "配对码已过期", "busy": "请求过多，请稍后再试", "token-rejected": "对端不认旧 token（401），已拒绝强制信任；请重新配对", "no-old-pin": "本机没有旧指纹，强制信任不适用；请重新配对", "not-https": "明文 http 节点没有证书可信任", "authorization-invalid": "授权无效（401），需重新配对", "address-unavailable": "对端地址不可用，请补地址" };
@@ -17,13 +17,187 @@ window.__ModuleLoader__.load({
 			var size = props && props.size ? props.size : 18;
 			return h(
 				"svg",
-				{ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, "aria-hidden": "true" },
-				h("circle", { cx: 6, cy: 7, r: 2.2 }),
-				h("circle", { cx: 18, cy: 17, r: 2.2 }),
-				h("path", { d: "M8.1 8.2l7.8 7.5M8.2 17.5h7.4M17.9 4.5v5" }),
+				{ width: size, height: size, viewBox: "0 0 24 24", fill: "currentColor", color: "light-dark(#0a7d86,#0ca3af)", "aria-hidden": "true" },
+				h("path", { transform: "translate(0.46 12.05) scale(0.13158)", fillRule: "evenodd", d: "M95.94 18.65C96.89 17.94 97.77 17.15 98.78 16.53C100.26 15.63 102.06 15.03 103.78 14.85C105.1 14.71 106.45 14.86 107.77 14.7C109.17 14.53 110.56 13.73 111.62 12.85C112.44 12.17 114.71 8.6 116.39 10.53C117.44 11.74 116.8 14.26 116.61 15.35C115.47 22.03 111.62 27.76 105.22 30.36C104.32 30.73 103.39 31.02 102.45 31.26C101.35 31.53 98.63 31.14 98.57 32.96C98.53 34.19 98.73 35.43 98.6 36.66C98.4 38.56 98.02 40.44 97.61 42.3C96.09 49.22 93.71 55.68 89.71 61.56C87.44 64.9 85.27 66.81 82.6 70.15C82.53 70.23 82.62 70.39 82.7 70.46C82.94 70.68 83.21 70.86 83.51 70.98C84.85 71.54 86.25 71.93 87.58 72.49C89.17 73.16 94.4 74.12 93.14 77.27C93.02 77.57 92.87 77.87 92.64 78.1C92.02 78.73 91.16 79.08 90.31 79.25C86.16 80.07 82.27 80.06 78.08 79.26C76.67 78.99 75.35 77.7 73.95 78.03C72.1 78.47 70.92 80.34 69.31 81.35C66.59 83.06 63.77 84.35 60.68 85.22C52 87.67 42.07 87.51 33.54 84.54C22.88 80.82 13.64 72.76 8.26 62.88C5.64 58.07 4.04 52.72 3.37 47.3C2.88 43.31 2.84 40.01 3.46 36.03C4.92 26.66 10.36 17.8 18.44 12.74C20.82 11.25 23.64 9.93 26.41 9.36C30.85 8.45 33.73 8.05 38.3 8.24C40.52 8.33 42.74 9.27 44.94 8.93C64.65 5.93 48.74 6.18 57.78 5.2C59.84 4.98 61.01 5.03 62.99 5.59C63.34 5.69 63.87 6.06 63.89 6.5C63.92 7.21 62.77 7.39 62.19 7.81C60.53 9.02 59.28 10.99 59.81 13.08C60.71 16.63 66.75 19.54 68.21 20.85C72.07 24.33 75.19 28.65 79.38 31.72C80.63 32.64 81.92 33.51 83.25 34.31C83.68 34.57 85.48 35.69 86.45 35.44C86.64 35.39 86.77 35.2 86.86 35.03C87.09 34.57 87.21 34.06 87.37 33.57C87.61 32.84 89 30.34 87.87 29.34C84.92 26.73 83.8 26.51 81.85 23.32C79.06 18.75 78.34 13.34 79.46 8.15C79.78 6.68 80.47 4.52 81.57 3.4C82.11 2.85 83.21 2.94 83.55 3.7C84.94 6.81 84.28 7.28 86.36 9.38C87.5 10.53 90.93 11.92 91.68 12.38C93.16 13.3 94.25 14.47 95.01 16.03C95.42 16.86 95.63 17.78 95.94 18.65ZM72.3 77.02C67.93 73.54 66.83 73.01 63.28 68.99C58.07 63.11 54.3 56.18 49.4 50.07C42.53 41.5 32.84 35.65 22.1 33.51C21.07 33.3 20.02 33.13 18.97 33.04C16.45 32.82 14.46 33.01 11.94 33.58C11.61 33.65 11.3 33.85 11.06 34.09C10.52 34.64 10.48 35.5 10.52 36.2C10.74 40.02 11.23 43.37 12.33 47.12C12.99 49.36 13.82 51.56 14.78 53.69C16.51 57.54 18.93 61.76 21.95 64.84C23.43 66.35 24.94 67.82 26.56 69.18C27.8 70.23 29.14 71.16 30.51 72.04C31.47 72.66 32.48 73.21 33.53 73.68C34.49 74.11 36.39 74.56 37.48 74.67C38 74.72 38.52 74.73 39.04 74.69C39.5 74.65 39.97 74.6 40.4 74.43C40.94 74.22 41.45 73.91 41.92 73.56C43.58 72.32 40.44 68.27 40.32 67.99C40.1 67.49 40.01 66.94 39.93 66.4C39.88 66.03 39.87 65.64 39.92 65.27C40.22 62.9 43.7 64.58 44.66 65.05C46.98 66.18 50.46 68.6 52.35 69.97C56.54 73.01 59.71 76.34 64.91 77.07C67.48 77.43 68.42 77.43 70.8 77.31C72.15 77.24 71.82 77.5 72.3 77.02ZM62.25 39.14C62.62 39.39 62.93 39.76 63.36 39.89C66.31 40.8 65.76 39.65 67.63 41.32C69.09 42.63 68.21 45.21 68.22 46.66C68.23 47.79 68.89 49.02 69.71 49.77C70.95 50.9 72.65 52.19 74.48 52.01C75.39 51.92 76.28 51.66 77.16 51.39C77.49 51.29 78.43 50.83 78.6 50.39C79.12 49.06 78.38 47.96 77.69 46.79C75.45 42.99 74.51 41.83 71.46 38.89C70.8 38.25 69.57 37.38 68.68 37.01C68.14 36.78 67.57 36.61 67 36.48C65.43 36.13 62.82 36.23 62.16 38.08C62.04 38.41 62.22 38.79 62.25 39.14ZM62.84 43.55a1.36 1.36 0 1 0 2.72 0a1.36 1.36 0 1 0 -2.72 0Z" }),
+				h("g", { transform: "translate(11.35 1.15) scale(0.88)" }, [
+					h("circle", { key: "c", cx: "6.3", cy: "6.2", r: "1.72" }),
+					h("path", { key: "a1", d: "M 3.7 7.7 A 3 3 0 1 1 8.9 7.7", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" }),
+					h("path", { key: "a2", d: "M 1.8 8.59 A 5.1 5.1 0 1 1 10.8 8.59", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round" })
+				])
 			);
 		}
 
+		// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3 契约；自持 ui 状态） ──
+		var ppr = (typeof react !== "undefined" ? react : React);
+		var pph = ppr.createElement;
+		var PP_PANEL_ID = "mesh-panel";
+		var PP_PANEL_ORDER = 25;
+		var PANEL_NS = "ui-mesh-panel";
+		var PANEL_DICT = {
+			zh: { "page.title": "多端互联", "page.sub": "多台设备配对成只读互联面板", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段或本页重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "多端互联" },
+			en: { "page.title": "Mesh panel", "page.sub": "Pair devices into a read-only mesh panel", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section or this page. Hidden entries move into the sidebar More menu", "entry.menu": "Mesh panel" }
+		};
+		var PP_CSS = [
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
+			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-headtext{min-width:0}",
+			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
+			".dsh-pp-sub{color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-body{margin-top:16px;min-width:0}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
+			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:background .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+		].join("");
+		function injectPageCss() {
+			try {
+				if (!document.getElementById("dsh-pp-css-mesh-panel")) {
+					var st = document.createElement("style");
+					st.id = "dsh-pp-css-mesh-panel";
+					st.textContent = PP_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式注入失败不影响功能 */ }
+		}
+
+		/** 入口状态 runtime：只走本插件自有 channel 的 ui.get/ui.set（不耦合各包 store）。 */
+		function createEntryRuntime(ctx, tPage) {
+			var state = { ui: { sidebarEntry: true } };
+			var subs = new Set();
+			function emit() { subs.forEach(function (fn) { try { fn(state); } catch (e) {} }); }
+			function setUi(ui) { state = { ui: ui }; emit(); }
+			function call(method, payload) {
+				var conn = null;
+				try { conn = ctx.get("connection"); } catch (e) { conn = null; }
+				var rpc = conn && conn.rpc;
+				if (!rpc || typeof rpc.call !== "function") return Promise.resolve({ ok: false, error: { code: "unavailable" } });
+				var callApi = function () { return rpc.call("/api", "mesh-panel" + "/" + method, payload || {}); };
+				var callLegacy = function () { return rpc.call("/mesh-panel", method, payload || {}); };
+				return Promise.resolve().then(callApi).catch(function () { return callLegacy(); }).then(function (res) {
+					return res && typeof res === "object" ? res : { ok: false, error: { code: "bad-response" } };
+				}).catch(function (err) { return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } }; });
+			}
+			var runtime = {
+				t: tPage,
+				get: function () { return state; },
+				subscribe: function (fn) { subs.add(fn); return function () { subs.delete(fn); }; },
+				save: function (patch) {
+					return call("ui.set", { ui: patch || {} }).then(function (res) {
+						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						return res;
+					});
+				},
+				refresh: function () {
+					return call("ui.get", {}).then(function (res) {
+						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						return res;
+					});
+				}
+			};
+			runtime.refresh();
+			return runtime;
+		}
+		function makeEntrySwitch(runtime) {
+			return function EntrySwitch() {
+				var uiS = ppr.useState(runtime.get().ui.sidebarEntry === true);
+				var on = uiS[0], setOn = uiS[1];
+				var busyS = ppr.useState(false);
+				var busy = busyS[0], setBusy = busyS[1];
+				ppr.useEffect(function () { return runtime.subscribe(function (state) { setOn(state.ui.sidebarEntry === true); }); }, []);
+				var t = runtime.t;
+				function toggle() {
+					if (busy) return;
+					setBusy(true);
+					Promise.resolve(runtime.save({ sidebarEntry: !on })).then(function () { setBusy(false); }, function () { setBusy(false); });
+				}
+				return pph("div", { className: "dsh-pp-entry", "data-pp-entry": "@ericality/dsh-mesh-panel", "data-on": on ? "1" : "0" }, [
+					pph("div", { className: "dsh-pp-entry-main", key: "m" }, [
+						pph("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
+						pph("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
+					]),
+					pph("button", { key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": t("entry.label"), className: "dsh-pp-sw", "data-pp-switch": "sidebar-entry", disabled: busy, onClick: toggle })
+				]);
+			};
+		}
+		function makeSwitchWrap(Comp, SwitchComp) {
+			return function SwitchWrapped(props) { return [pph(SwitchComp, { key: "entry" }), pph(Comp, Object.assign({}, props, { key: "body" }))]; };
+		}
+		function makeEntryCard(runtime, Card, SwitchComp) {
+			return function EntryCard(props) { return [pph(SwitchComp, { key: "entry" }), pph(Card, Object.assign({}, props, { key: "card" }))]; };
+		}
+		function makePanelPage(runtime, EntryCard, Icon) {
+			return function PanelPage(props) {
+				var t = runtime.t;
+				return pph("div", { className: "dsh-pp-page", "data-pp-page": "@ericality/dsh-mesh-panel" }, [
+					pph("div", { className: "dsh-pp-inner", key: "in" }, [
+						pph("div", { className: "dsh-pp-head", key: "hh" }, [
+							pph("span", { className: "dsh-pp-ico", key: "i" }, pph(Icon, { size: 22 })),
+							pph("div", { className: "dsh-pp-headtext", key: "tx" }, [
+								pph("div", { className: "dsh-pp-title", key: "tt" }, t("page.title")),
+								pph("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
+							])
+						]),
+						pph("div", { className: "dsh-pp-body", key: "b" }, pph(EntryCard, props))
+					])
+				]);
+			};
+		}
+		/** 入口显隐同步：开 ⇒ panellist 行；关 ⇒ 注销侧栏行并在「更多」菜单注入一行（main 常驻）。 */
+		function syncSidebarEntry(ctx, runtime, opts) {
+			var offPanel = null, offMenu = null;
+			function apply() {
+				var on = runtime.get().ui.sidebarEntry === true;
+				if (on && !offPanel) {
+					offPanel = ctx.slots.inject("sidebar.panellist", function () {
+						return ctx.slots.register({ name: "sidebar.panellist", id: opts.id, order: opts.order, locale: opts.ns, label: function () { return runtime.t("page.title"); } }, opts.icon);
+					});
+				} else if (!on && offPanel) { offPanel(); offPanel = null; }
+				if (!on && !offMenu) {
+					offMenu = ctx.slots.inject("sidebar.panellist.actions", function () {
+						return ctx.slots.register({ name: "sidebar.panellist.actions", id: opts.id, order: (opts.order || 0) - 100, locale: opts.ns, inject: function () { return { panelId: opts.id }; } }, opts.menuRow);
+					});
+				} else if (on && offMenu) { offMenu(); offMenu = null; }
+			}
+			apply();
+			ctx.effect(function () { return runtime.subscribe(apply); }, "ui-mesh: sidebar entry sync");
+		}
+		/** 「更多」菜单行：点开 ⇒ onOpen(panelId)。 */
+				/** 隐藏入口收起在「更多」菜单时，宿主的 sidebar.onOpen 只认已注册 panellist 的 id（未注册 ⇒ 静默无操作）⇒ 直接走 layout 服务切换 main 面板。 */
+		function openPanelViaLayout(ctx, id) {
+			if (!id) return false;
+			try {
+				var layout = ctx && ctx.layout;
+				if (!layout && ctx && typeof ctx.get === "function") { try { layout = ctx.get("layout", false); } catch (e) { layout = null; } }
+				if (layout && typeof layout.selectPanel === "function") { layout.selectPanel(id); return true; }
+			} catch (e) { /* 回落宿主 onOpen */ }
+			return false;
+		}
+		function makeEntryMenuRow(IconComp, ctx) {
+			return function EntryMenuRow(props) {
+				var t = function (key) { try { var v = typeof props.t === "function" ? props.t(key) : null; if (v && v !== key) return v; } catch (e) { /* 回落 */ } return (PANEL_DICT.zh && PANEL_DICT.zh[key]) || key; };
+				var primitives = null;
+				try { primitives = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { primitives = null; }
+				if (primitives && primitives.MenuItemButton) {
+					return pph(primitives.MenuItemButton, {
+						icon: pph(IconComp, { size: 16 }),
+						onSelect: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} }
+					}, t("entry.menu"));
+				}
+				return pph("button", { type: "button", className: "dsh-pp-menu-row", onClick: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} } }, [
+					pph("span", { key: "i", className: "dsh-pp-ico" }, pph(IconComp, { size: 16 })),
+					pph("span", { key: "l" }, t("entry.menu"))
+				]);
+			};
+		}
+		// ── 左栏常驻入口与统一页壳结束 ──
 		function apply(ctx) {
 			var connection = ctx.get("connection");
 
@@ -62,69 +236,69 @@ window.__ModuleLoader__.load({
 			}
 
 			function MeshPanel() {
-				var viewS = React.useState(null);
+				var viewS = ppr.useState(null);
 				var view = viewS[0];
 				var setView = viewS[1];
-				var errS = React.useState("");
+				var errS = ppr.useState("");
 				var err = errS[0];
 				var setErr = errS[1];
-				var msgS = React.useState("");
+				var msgS = ppr.useState("");
 				var msg = msgS[0];
 				var setMsg = msgS[1];
-				var busyS = React.useState(false);
+				var busyS = ppr.useState(false);
 				var busy = busyS[0];
 				var setBusy = busyS[1];
-				var addS = React.useState(false);
+				var addS = ppr.useState(false);
 				var showAdd = addS[0];
 				var setShowAdd = addS[1];
-				var formS = React.useState(EMPTY_FORM);
+				var formS = ppr.useState(EMPTY_FORM);
 				var form = formS[0];
 				var setForm = formS[1];
-				var codesS = React.useState({});
+				var codesS = ppr.useState({});
 				var codes = codesS[0];
 				var setCodes = codesS[1];
-				var inputsS = React.useState({});
+				var inputsS = ppr.useState({});
 				var inputs = inputsS[0];
 				var setInputs = inputsS[1];
-				var searchS = React.useState("");
+				var searchS = ppr.useState("");
 				var search = searchS[0];
 				var setSearch = searchS[1];
-				var sortS = React.useState("name");
+				var sortS = ppr.useState("name");
 				var sort = sortS[0];
 				var setSort = sortS[1];
-				var selS = React.useState({});
+				var selS = ppr.useState({});
 				var sel = selS[0];
 				var setSel = selS[1];
-				var renameS = React.useState("");
+				var renameS = ppr.useState("");
 				var renameId = renameS[0];
 				var setRenameId = renameS[1];
-				var renameDraftS = React.useState("");
+				var renameDraftS = ppr.useState("");
 				var renameDraft = renameDraftS[0];
 				var setRenameDraft = renameDraftS[1];
-				var cfgS = React.useState({ port: "", bind: "127.0.0.1", protocol: "https", maxConcurrency: "32", autoApprove: false, guiPort: "0", publicBase: "" });
+				var cfgS = ppr.useState({ port: "", bind: "127.0.0.1", protocol: "https", maxConcurrency: "32", autoApprove: false, guiPort: "0", publicBase: "" });
 				var cfg = cfgS[0];
 				var setCfg = cfgS[1];
 				var dirtyRef = React.useRef(false);
-				var trustS = React.useState({});
+				var trustS = ppr.useState({});
 				var trust = trustS[0];
 				var setTrust = trustS[1];
 				var trustTried = React.useRef({});
-				var addrS = React.useState({ id: "", host: "", port: "", protocol: "https", source: "manual" });
+				var addrS = ppr.useState({ id: "", host: "", port: "", protocol: "https", source: "manual" });
 				var addrEdit = addrS[0];
 				var setAddrEdit = addrS[1];
-				var logsS = React.useState({});
+				var logsS = ppr.useState({});
 				var logs = logsS[0];
 				var setLogs = logsS[1];
-				var logsBusyS = React.useState({});
+				var logsBusyS = ppr.useState({});
 				var logsBusy = logsBusyS[0];
 				var setLogsBusy = logsBusyS[1];
-				var fallbackS = React.useState(null);
+				var fallbackS = ppr.useState(null);
 				var fallbackState = fallbackS[0];
 				var setFallbackState = fallbackS[1];
-				var openStateS = React.useState("");
+				var openStateS = ppr.useState("");
 				var openState = openStateS[0];
 				var setOpenState = openStateS[1];
-				var embedS = React.useState(null);
+				var embedS = ppr.useState(null);
 				var embedState = embedS[0];
 				var setEmbedState = embedS[1];
 
@@ -135,18 +309,18 @@ window.__ModuleLoader__.load({
 					});
 				}, []);
 
-				React.useEffect(function () { refresh(); }, [refresh]);
-				React.useEffect(function () {
+				ppr.useEffect(function () { refresh(); }, [refresh]);
+				ppr.useEffect(function () {
 					var timer = setInterval(function () { refresh(); }, 5000);
 					return function () { clearInterval(timer); };
 				}, [refresh]);
 				var savedSig = view && view.settings && view.settings.saved ? JSON.stringify(view.settings.saved) : "";
-				React.useEffect(function () {
+				ppr.useEffect(function () {
 					if (view && view.settings && view.settings.saved && !dirtyRef.current) {
 						setCfg({ port: String(view.settings.saved.port), bind: view.settings.saved.bind, protocol: view.settings.saved.protocol, maxConcurrency: String(view.settings.saved.maxConcurrency || 32), autoApprove: Boolean(view.settings.saved.autoApprove), guiPort: String(view.settings.saved.guiPort || 0), publicBase: String(view.settings.saved.publicBase || "") });
 					}
 				}, [savedSig]);
-				React.useEffect(function () {
+				ppr.useEffect(function () {
 					var id = "mesh-panel-responsive";
 					if (document.getElementById(id)) return;
 					var tag = document.createElement("style");
@@ -174,12 +348,12 @@ window.__ModuleLoader__.load({
 						});
 					});
 				}, [nodes, refresh]);
-				React.useEffect(function () {
+				ppr.useEffect(function () {
 					var t = setInterval(pollPending, 3000);
 					return function () { clearInterval(t); };
 				}, [pollPending]);
 				// 件23：指纹不符时自动取一次新旧前缀（只读）；按钮是否可用取决于旧 token 是否仍被接受。
-				React.useEffect(function () {
+				ppr.useEffect(function () {
 					nodes.forEach(function (n) {
 						if (n.status !== "fingerprint-mismatch") return;
 						var key = n.id + "|" + String(n.certFingerprint || "");
@@ -843,11 +1017,19 @@ window.__ModuleLoader__.load({
 				);
 			}
 
-			ctx.slots.inject("main", function () { return ctx.slots.register({ name: "main", key: PANEL_ID }, MeshPanel); });
-			ctx.slots.inject("sidebar.panellist", function () { return ctx.slots.register({ name: "sidebar.panellist", id: PANEL_ID, order: 25, label: function () { return "多端互联"; } }, MeshIcon); });
+			injectPageCss();
+			// mesh 的 inject 面不含 locale ⇒ 字典注册与文案绑定都做存在性守卫，缺基本面用内置中文兜底
+			var MESH_PANEL_TEXT = { "page.title": "多端互联", "page.sub": "多台设备配对成只读互联面板", "entry.label": "在左侧栏显示入口", "entry.menu": "多端互联", "entry.desc": "关闭后左栏不显示本页入口；关闭的入口收进左侧栏「更多」菜单" };
+			try { if (ctx.locale && typeof ctx.locale.register === "function") ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-mesh: panel dictionaries"); } catch (e) { /* 无 locale 基本面 ⇒ 中文兜底 */ }
+			var entryRuntime = createEntryRuntime(ctx, function (key) { try { if (ctx.locale && typeof ctx.locale.bind === "function") return ctx.locale.bind(PANEL_NS)(key); } catch (e) { /* 回落 */ } return MESH_PANEL_TEXT[key] || key; });
+			var MeshEntrySwitch = makeEntrySwitch(entryRuntime);
+			var MeshPageWrapped = makeSwitchWrap(MeshPanel, MeshEntrySwitch);
+			syncSidebarEntry(ctx, entryRuntime, { id: PP_PANEL_ID, order: PP_PANEL_ORDER, ns: PANEL_NS, icon: MeshIcon, menuRow: makeEntryMenuRow(MeshIcon, ctx) });
+			ctx.slots.inject("main", function () { return ctx.slots.register({ name: "main", key: PP_PANEL_ID, inject: function () { return { pageT: entryRuntime.t, entryT: entryRuntime.t }; } }, MeshPageWrapped); });
+			// panellist 注册改由 syncSidebarEntry 按 ui.sidebarEntry 运行期注册/注销（2026-11-27 插件统一优化）
 		}
 
-		exports.inject = ["slots", "connection"];
+		exports.inject = ["slots", "connection", "layout"];
 		exports.apply = apply;
 		return module.exports;
 	},

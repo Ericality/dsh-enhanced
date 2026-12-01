@@ -9,7 +9,7 @@ name: publish-npm
 #        所有可安装插件的共享底座；声明依赖它的包必须在它之后发
 #   l3 = dsh-cost-pricing dsh-banner-kit
 #        依赖 l1 的库（cost-pricing 依赖 cost-tier；banner-kit 依赖 host-compat）
-#   l4 = dsh-notice-banner dsh-bg-image dsh-quick-insert dsh-pwa dsh-mesh-panel
+#   l4 = dsh-notice-banner dsh-bg-image dsh-quick-insert dsh-pwa dsh-mesh-panel dsh-fileserve
 #        依赖 l2/l3 的独立插件，互不依赖
 #   l5 = dsh-sessions-cost dsh-cost-ledger dsh-cost-guard dsh-balance dsh-notify dsh-graceful-restart dsh-taskqueue
 #        费用、通知与任务队列家族，依赖前面各层
@@ -58,7 +58,7 @@ jobs:
           L1="dsh-cost-tier dsh-cost-tree dsh-reconcile"
           L2="dsh-host-compat"
           L3="dsh-cost-pricing dsh-banner-kit"
-          L4="dsh-notice-banner dsh-bg-image dsh-quick-insert dsh-pwa dsh-mesh-panel"
+          L4="dsh-notice-banner dsh-bg-image dsh-quick-insert dsh-pwa dsh-mesh-panel dsh-fileserve"
           L5="dsh-sessions-cost dsh-cost-ledger dsh-cost-guard dsh-balance dsh-notify dsh-graceful-restart dsh-taskqueue"
           case "$LAYER" in
             l1) PACKAGES="$L1" ;;

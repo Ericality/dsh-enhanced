@@ -1,7 +1,7 @@
 {
   "name": "@ericality/dsh-host-compat",
-  "version": "0.1.2",
-  "description": "插件共享底座：宿主能力探测 + 三态 (OK/DEGRADED/BLOCKED) + seam 纯函数库 + 适配状态聚合 + /host-compat RPC + 降级横幅；v0.1.2 增补 r6 agentTeams 能力键与 teamMemberOf seam（Agent Teams 团队成员判定，R7 中间件单点）。",
+  "version": "0.1.10",
+  "description": "插件共享底座：宿主能力探测、三态降级声明与 seam 纯函数库，供各插件统一适配宿主。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -57,11 +57,21 @@
     "cordis.patch.yml",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "icon.svg"
   ],
   "icon": "./icon.svg",
-  "license": "BSD-3-Clause",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-host-compat"
+  },
+  "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
   }

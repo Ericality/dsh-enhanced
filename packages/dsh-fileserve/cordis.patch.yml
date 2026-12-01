@@ -1,0 +1,4 @@
+# fileserve：单包 bundle。安装后由本 patch 插入插件行；不写任何部署默认值。
+- insert:
+    - id: fileserve
+      name: '@ericality/dsh-fileserve'

@@ -114,7 +114,7 @@ export const inject = ["commands", "connection"];
 // 一律 `await import()` + try/catch; §10.2: 缺能力即**停用该路径** + report(), 不写 legacy 兜底双路径。
 const PLUGIN_ID = name;
 /** 本插件声明需要的能力 (§3 key; 必须与 package.json `dshCompat.seams` 集合相等 — RD-1) */
-const REQUIRES = ["sessionEvents", "sessionAppend", "eventTypeRegistry", "projcache", "commands"]; // `#A57`: 通道面改走 channelFace（fetch），不再依赖 rpcHandle
+const REQUIRES = ["sessionEvents", "sessionAppend", "eventTypeRegistry", "projcache", "rpcHandle", "commands"]; // ★RD-1：注册仍有 seamFn("rpcHandle") 的 fail-safe 回退路径 ⇒ REQUIRES 必须 == dshCompat.seams；#A57 的通道面走 channelFace 不变
 /** §3/D1: 缺失会"写错数据"的 key ⇒ **路径级** BLOCKED (与 package.json `dshCompat.blocked` 同源;
  *  此处仅为"读自身 package.json 失败"时的回退清单)。取值理由见回报 §② D-C1-1。 */
 const BLOCKED_FALLBACK = ["eventTypeRegistry"];

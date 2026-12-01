@@ -9,7 +9,7 @@ const _cardId = (ns, ...parts) => (parts.some((x) => x === null || x === undefin
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chmod, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join as joinPath } from "node:path";
+import { dirname, join as joinPath } from "node:path";
 
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/notify/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
@@ -110,6 +110,7 @@ const HEALTH_WRITE_THROTTLE_MS = 2000;
  *     未知占位符原样保留 + 返回 note (不静默); 渲染后仍按群晖 2000 / Bark 3800 切分。
  *   - **Bark 渠道参数**: barkGroup/barkLevel/barkSound/barkIcon/barkIsArchive/barkTitlePrefix;
  *     默认图标 = DSH 大肥鱼 `https://example.com/dsh-icon-512.png` (可自定义; none/- 关闭)。
+ *     ⚠️ v0.11.0 现读：DEFAULT_BARK_ICON 已为空串 ⇒ 默认**不带** icon 字段；上行为历史沿革。
  *   - **RPC**: setTemplates / preview (零网络零写盘); get 增 templates/tplMeta/defaults;
  *     saveDevice 接受模板 2 键 + Bark 参数 6 键 (tplReset 只删本设备模板)。
  *   - **左栏页**: 客户端成对注册 sidebar.panellist + main (key=notify); 设置卡保留。
@@ -190,6 +191,23 @@ const SEND_TIMEOUT_MS = 10000;
 export const SYNOLOGY_PAGE_LIMIT = 2000;
 /** 配置文件路径 (§2.1)。可用 env 覆盖 (仅供测试隔离, 生产走默认值)。 */
 const HUB_FILE = process.env.DSH_NOTIFY_HUB_FILE || joinPath(PLUGIN_DATA, "notify-hub.json");
+
+/** 左栏入口等界面偏好（计划书 d.3）：独立 ui.json，只写本插件自有数据。 */
+const UI_FILE = process.env.DSH_NOTIFY_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
+const UI_DEFAULTS = Object.freeze({ sidebarEntry: true });
+function normalizeUi(raw) { return { sidebarEntry: typeof raw?.sidebarEntry === "boolean" ? raw.sidebarEntry : UI_DEFAULTS.sidebarEntry }; }
+async function readUiPrefs() { try { return normalizeUi(JSON.parse(await readFile(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; } }
+async function writeUiPrefs(patch) {
+	const next = normalizeUi({ ...(await readUiPrefs()), ...(patch || {}) });
+	try {
+		mkdirSync(dirname(UI_FILE), { recursive: true });
+		const tmp = `${UI_FILE}.tmp`;
+		await writeFile(tmp, JSON.stringify(next, null, 2));
+		{ const ren = await import("node:fs/promises"); await ren.rename(tmp, UI_FILE); }
+		return { ok: true, ui: next };
+	} catch (err) { return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } }; }
+}
+
 const HUB_VERSION = 2; // v0.7.0: 读侧兼容 version 1 (旧文件无 options ⇒ 用默认值, 不写盘)
 /** RPC 通道名 (§3.3)。 */
 export const CHANNEL = "/notify-hub";
@@ -456,6 +474,8 @@ export function normalizeHub(raw) {
 		// 件C: 「内容段」3 键同样**只搬运文件里确实存在的值**，且**只认 `false`（＝关）**
 		//   （`true`／脏值 ⇒ 语义上＝默认「开」⇒ 归一化丢弃、不建键 ⇒ 未配置设备输出逐字不变）
 		for (const k of SEG_KEYS) if (d[k] === false) dev[k] = false;
+		// v0.11.0：载荷第 4 态「关闭」键（只认 true；false/缺省 ⇒ 不建键 ⇒ 未关闭＝现状）
+		if (d.payloadOff === true) dev.payloadOff = true;
 		// v0.9.1: 设备选择的模板 id（空 ⇒ 按 kind 内置默认；模板本身在 hub.templates 列表里）
 		if (typeof d.templateId === "string" && TEMPLATE_ID_RE.test(d.templateId.trim())) dev.templateId = d.templateId.trim();
 		// v0.9.0: 模板 override（只搬运非空串；空 ⇒ 继承所选模板/内置默认 ⇒ 空 ⇒ legacy）
@@ -741,6 +761,9 @@ async function sendToDevices(devices, type, title, pages, compose, varsIn = {}) 
 		//   **非对话组四项 ⇒ 连 composer 都不调用**（其余类型波形逐字不变，含 `test`）。
 		const scoped = PAYLOAD_TYPES.has(type);
 		const pagesFor = (d, seps, segs) => {
+			// v0.11.0：载荷「关闭」⇒ **不生成旧版正文**（{{body}} 为空、不套任何分隔符/内容段/标签），
+			//   模板里写什么就发什么（预览=发送）；这不是静默丢内容：preview 会显式 warning、lastSend 记 payloadOff。
+			if (payloadOffOf(d)) { takeComposeAdjust(); return { pages: [], adjusted: [], off: true }; }
 			// ★件D／T50（`#A476`）接缝硬化：消费者是**两参**调用（`compose(seps, segs)`）——
 			//   生产者若给一参闭包 ⇒ `segs` 被静默丢弃 ⇒ 段配置**看似保存成功、实发全量**。
 			//   ⇒ 只**打一行 debug**（不静默；不改行为、不抛错）。
@@ -762,8 +785,10 @@ async function sendToDevices(devices, type, title, pages, compose, varsIn = {}) 
 		//   `legacy.pages` 同时作为 `{{body}}` 的值与「模板渲染为空」的回退，**绝不因自定义模板而丢通知**。
 		const tplList = currentTemplateList();
 		const buildFor = (d, seps, segs) => {
+			const off = payloadOffOf(d);
 			const legacy = pagesFor(d, seps, segs);
-			const built = applyTemplateForDevice({ device: d, type, title, legacyPages: legacy.pages, seps, varsExtra: varsIn, tplList });
+			// v0.11.0：关闭态传空 seps + payloadOff ⇒ {{sep*}} 全空、不插入任何符号；模板渲染＝最终发送
+			const built = applyTemplateForDevice({ device: d, type, title, legacyPages: legacy.pages, seps: off ? emptySeps() : seps, payloadOff: off, varsExtra: varsIn, tplList });
 			return { pages: built.pages, adjusted: legacy.adjusted, title: built.title, tpl: built.tpl, notes: built.notes };
 		};
 		// ★件G：Bark 桶**有界并发**（`barkConcurrency`，默认 1 ＝ 串行 ＝ 逐字现状）；Synology 桶**仍逐设备逐页串行**（页间隔恒 1.5s，限流语义不变）
@@ -783,12 +808,12 @@ async function sendToDevices(devices, type, title, pages, compose, varsIn = {}) 
 				segRes.notes.forEach((n) => debug(`payload: ${n}`));
 				const built = buildFor(d, seps, segRes.segs);
 				const devPages = built.pages;
-				const body = devPages.join(seps.sepPageJoin);
+				const body = devPages.join(seps.sepPageJoin ?? "\n\n");
 				const bp = resolveBarkParams(d, type);
 				for (const n of built.notes) debug(`payload: 设备 ${d.id} ${n}`);
-				lastSendStats.set(d.id, { at: Date.now(), type, pages: devPages.length, bodyLen: body.length, adjusted: built.adjusted, segs: segRes.segs, tpl: built.tpl, tplNotes: built.notes });
+				lastSendStats.set(d.id, { at: Date.now(), type, pages: devPages.length, bodyLen: body.length, adjusted: built.adjusted, segs: segRes.segs, tpl: built.tpl, tplNotes: built.notes, payloadOff: payloadOffOf(d) });
 				// 「将推 N 条」的实测来源（设置卡显示用）＋ 413 定因所需的请求体长度
-				debug(`send ${type} → ${d.id}(bark): pages=${devPages.length} body=${body.length}B${deviceHasCustomSeps(d) ? " [自定义分隔符]" : ""}${built.tpl.mode === "custom" ? " [自定义模板]" : ""}`);
+				debug(`send ${type} → ${d.id}(bark): pages=${devPages.length} body=${body.length}B${payloadOffOf(d) ? " [载荷已关闭]" : ""}${deviceHasCustomSeps(d) ? " [自定义分隔符]" : ""}${built.tpl.mode === "custom" ? " [自定义模板]" : ""}`);
 				const _t0 = Date.now();
 				const r = await withRetry(d, `${type} → ${d.id}(bark)`, () => sendBarkDevice(d, built.title, body, typeSpec(type), _opts.barkTimeoutMs, bp), _opts.barkRetries);
 				try { recordDeviceSend(d.id, type, { ok: r.ok, error: r.error, durationMs: Date.now() - _t0, pages: devPages.length }); } catch { /* 记录失败不影响发送 */ }
@@ -817,7 +842,13 @@ async function sendToDevices(devices, type, title, pages, compose, varsIn = {}) 
 				const built = buildFor(d, seps, segRes.segs);
 				const devPages = built.pages;
 				for (const n of built.notes) debug(`payload: 设备 ${d.id} ${n}`);
-				debug(`send ${type} → ${d.id}(synology): pages=${devPages.length}${deviceHasCustomSeps(d) ? " [自定义分隔符]" : ""}${built.tpl.mode === "custom" ? " [自定义模板]" : ""}`);
+				// v0.11.0：载荷关闭且模板渲染为空 ⇒ 零页零请求，但统计要留痕（面板 lastSend.pages=0，不静默）
+				if (payloadOffOf(d) && !devPages.length) {
+					lastSendStats.set(d.id, { at: Date.now(), type, pages: 0, bodyLen: 0, adjusted: built.adjusted, segs: segRes.segs, tpl: built.tpl, tplNotes: built.notes, payloadOff: true });
+				}
+				debug(`send ${type} → ${d.id}(synology): pages=${devPages.length}${payloadOffOf(d) ? " [载荷已关闭]" : ""}${deviceHasCustomSeps(d) ? " [自定义分隔符]" : ""}${built.tpl.mode === "custom" ? " [自定义模板]" : ""}`);
+				// v0.11.0：载荷关闭时模板渲染为空 ⇒ 本设备零页、零请求（如实记统计；不静默：面板 lastSend.pages=0 + notes）
+				if (payloadOffOf(d) && !devPages.length) debug(`payload: 设备 ${d.id} 载荷关闭且模板渲染为空 ⇒ 该渠道不发送正文（预览=发送）`);
 				const devOut = [];
 				const _t0 = Date.now();
 				let _firstErr = null;
@@ -826,7 +857,7 @@ async function sendToDevices(devices, type, title, pages, compose, varsIn = {}) 
 					// ★件G：群晖重试**在逐页循环内**（重试不改变页间隔 ⇒ 限流语义不变）
 					const r = await withRetry(d, `${type} → ${d.id}(synology) 第 ${pi + 1} 页`, () => sendSynologyDevice(d, p, _opts.synologyTimeoutMs), _opts.synologyRetries);
 					// ★件J-乙：「将推 N 条」统计**按页更新**（逐页串行时最后一页即末态；并发时不再由"设备开始时的快照"抢占）
-					lastSendStats.set(d.id, { at: Date.now(), type, pages: devPages.length, bodyLen: String(p).length, adjusted: built.adjusted, segs: segRes.segs, tpl: built.tpl, tplNotes: built.notes });
+					lastSendStats.set(d.id, { at: Date.now(), type, pages: devPages.length, bodyLen: String(p).length, adjusted: built.adjusted, segs: segRes.segs, tpl: built.tpl, tplNotes: built.notes, payloadOff: payloadOffOf(d) });
 					if (!r.ok && _firstErr === null) _firstErr = r.error;
 					devOut.push(r.ok ? { deviceId: d.id, status: "fulfilled" } : { deviceId: d.id, status: "rejected", error: sanitize(r.error?.message ?? r.error) });
 					// ★不破坏项（硬）：**页间隔恒 1500ms**（与 `synologyConcurrency` 取值无关；并发只作用在"多台之间"）
@@ -961,7 +992,7 @@ function publicDevice(d, hub) {
 		const r = parseSegFlag(d[s.key], s.label);
 		segs[s.key] = { value: r.value, configured: d[s.key] !== undefined, note: r.note };
 	}
-	return { id: d.id, name: d.name, kind: d.kind, urlTail: urlTail(d.url), enabled: d.enabled !== false, order: Number.isInteger(d.order) ? d.order : null, seps, segs, tpl: publicTpl(d, hub), bark: publicBark(d), lastSend: lastSendStats.get(d.id) ?? null };
+	return { id: d.id, name: d.name, kind: d.kind, urlTail: urlTail(d.url), enabled: d.enabled !== false, order: Number.isInteger(d.order) ? d.order : null, seps, segs, payloadOff: payloadOffOf(d), payloadMode: payloadModeOf(d), tpl: publicTpl(d, hub), bark: publicBark(d), lastSend: lastSendStats.get(d.id) ?? null };
 }
 
 /** v0.9.1: 设备模板的对外形状（**不含明文 URL**；回配置值 + 生效来源 + 所选模板）。 */
@@ -1210,6 +1241,7 @@ export async function buildConfigMeta(hub) {
 			templatesEdited,
 			devicesWithCustomSeps: devs.filter((d) => deviceHasCustomSeps(d)).length,
 			devicesWithCustomSegs: devs.filter((d) => deviceHasCustomSegs(d)).length,
+			devicesWithPayloadOff: devs.filter((d) => payloadOffOf(d)).length,
 			devicesWithOverrides: devs.filter((d) => typeof d.tplTitle === "string" || typeof d.tplBody === "string").length
 		},
 		templates: {
@@ -1302,12 +1334,12 @@ export function internalDefaults(hub) {
 			isArchive: 1,
 			sound: "",
 			icon: DEFAULT_BARK_ICON,
-			iconHint: "默认 DSH 大肥鱼图标；设备级 barkIcon 可自定义 URL，写 none/- 可不带图标",
+			iconHint: "默认不带 icon 字段（DEFAULT_BARK_ICON 为空）；设备级 barkIcon 可填 http(s) URL 自定义，写 none/- 同不带图标",
 			groupByType: Object.fromEntries(NOTIFY_TYPES.map((t) => [t.type, t.group])),
 			levelByType: Object.fromEntries(NOTIFY_TYPES.map((t) => [t.type, t.level]))
 		},
 		synology: { pageLimit: SYNOLOGY_PAGE_LIMIT, pageIntervalMs: SEND_PAGE_INTERVAL_MS },
-		devices: sortedDevices(hub?.devices).map((d) => ({ id: d.id, name: d.name, kind: d.kind, order: d.order ?? null, enabled: d.enabled !== false, urlTail: urlTail(d.url) })),
+		devices: sortedDevices(hub?.devices).map((d) => ({ id: d.id, name: d.name, kind: d.kind, order: d.order ?? null, enabled: d.enabled !== false, urlTail: urlTail(d.url), payloadOff: payloadOffOf(d), payloadMode: payloadModeOf(d) })),
 		routeDefault: asArray(hub?.routeDefault),
 		routes: hub?.routes ?? {},
 		templates: templateListOf(hub)
@@ -1436,26 +1468,40 @@ export async function previewTemplate(payload = {}) {
 		: (tplRec
 			? { id: tplRec.id, name: tplRec.name, title: tplRec.title, body: tplRec.body, titleSource: "template", bodySource: "template", templateId: tplRec.id, templateName: tplRec.name, selectedTemplateId: tplRec.id, missing: false }
 			: effectiveTemplateFor({ kind }, list));
-	const devFor = device ?? { id: "preview", name: "预览设备", kind };
-	const typeSeps = resolveDeviceSeps(devFor, type).seps;
+	// v0.11.0 修复（现读 0.10.0 既有缺陷：只传 templateId 时预览实际走渠道内置模板）：
+	//   ① 无设备 ⇒ devFor 带上所选 templateId，applyTemplateForDevice 才会渲染所选模板；
+	//   ② 有设备但指定了 templateId（模板库「预览实际发送」会同时给 deviceId+templateId）
+	//      ⇒ 覆盖设备自身的 templateId 且清掉设备级 tplTitle/tplBody 覆盖（预览的是这条模板本身）。
+	const devFor = device
+		? { ...device, ...(tplRec ? { templateId: tplRec.id, tplTitle: "", tplBody: "" } : {}) }
+		: { id: "preview", name: "预览设备", kind, ...(tplRec ? { templateId: tplRec.id } : {}) };
+	// v0.11.0：设备载荷「关闭」⇒ 预览同样不生成旧版正文、不插入任何分隔符（预览=发送的前提）
+	const off = payloadOffOf(device);
+	const typeSeps = off ? emptySeps() : resolveDeviceSeps(devFor, type).seps;
 	const typeSegs = resolveDeviceSegs(devFor, type).segs;
 	const [defEmoji, defStatus] = TYPE_STATUS[type] ?? ["", typeSpec(type).label];
+	// v0.11.0：预览默认用「示例内容」渲染（与占位符面板/测试推送**同一套例子**，用户要求「再在预览做出来」）；
+	//   payload.samples === false 可关；调用方显式给的字段优先。这样「预览实际发送」不再只有光秃秃的分隔线。
+	const useSamples = payload?.samples !== false;
 	const sample = {
 		...TPL_SAMPLE,
-		status: defStatus, emoji: defEmoji,
+		...(useSamples ? { ...TPL_SAMPLE_VARS, title: TPL_SAMPLE_VARS.titleFull } : {}),
+		status: defStatus, emoji: defEmoji, type, typeLabel: typeSpec(type).label,
+		...(useSamples && !PAYLOAD_TYPES.has(type) ? { body: TPL_SAMPLE_VARS.answer } : {}),
 		...(device ? { device: device.id, deviceName: device.name, kind: device.kind } : { kind })
 	};
 	for (const k of ["title", "status", "emoji", "session", "sid", "turn", "elapsed", "elapsedMs", "reason", "question", "answer", "summary", "footer", "body"]) {
 		if (payload?.[k] !== undefined) sample[k] = payload[k];
 	}
-	// legacy 正文：优先用调用方给的 pages（判据对撞＝与发送同输入）；否则按生产者同款组稿函数现组。
+	// legacy 正文：优先用调用方给的 pages（判据对撞＝与发送同输入）；载荷关闭 ⇒ 空；否则按生产者同款组稿函数现组。
 	let legacyPages;
 	if (Array.isArray(payload?.pages)) legacyPages = payload.pages.map((x) => String(x)).filter((x) => x !== "");
+	else if (off) legacyPages = [];
 	else if (PAYLOAD_TYPES.has(type)) legacyPages = composeSynologyPages(sample.title, sample.question, sample.answer, sample.footer, typeSeps, typeSegs);
 	else legacyPages = [String(sample.body ?? "")].filter((x) => x !== "");
-	const built = applyTemplateForDevice({ device: devFor, type, title: sample.title, legacyPages, seps: typeSeps, varsExtra: { ...sample }, tplList: list });
+	const built = applyTemplateForDevice({ device: devFor, type, title: sample.title, legacyPages, seps: typeSeps, payloadOff: off, varsExtra: { ...sample }, tplList: list });
 	const bp = resolveBarkParams(devFor, type);
-	const barkBody = built.pages.join(typeSeps.sepPageJoin);
+	const barkBody = built.pages.join(typeSeps.sepPageJoin ?? "\n\n");
 	const delivery = kind === "bark"
 		? { kind, titleSupported: true, title: built.title, body: barkBody, pages: built.pages }
 		: { kind, titleSupported: false, title: null, body: null, pages: built.pages };
@@ -1463,9 +1509,12 @@ export async function previewTemplate(payload = {}) {
 		...templateWarnings(eff.title).map((w) => ({ ...w, field: "title", message: `标题模板：${w.message}` })),
 		...templateWarnings(eff.body).map((w) => ({ ...w, field: "body", message: `正文模板：${w.message}` }))
 	];
+	if (off && !built.pages.length) warnings.push({ code: "empty-body", field: "body", message: "载荷已关闭且模板渲染为空 ⇒ 该渠道不会发送正文（预览=发送；如需正文请在模板里写 {{answer}}/{{question}} 等占位符）" });
 	const notes = [...built.notes];
 	if (kind === "synology") notes.push("群晖 Chat 没有独立标题字段：标题模板不参与发送（需要标题请在正文模板里用 {{title}} 嵌入）");
-	if (!Array.isArray(payload?.pages)) notes.push("预览未给 pages（发送时的 legacy 正文）⇒ 用空样本按同款组稿函数现组；真实发送会带真实标题/正文/问答");
+	if (off) notes.push(`载荷已关闭（设备 ${device?.id ?? "预览"}）：不生成旧版正文、不插入任何分隔符/内容段，{{body}} 为空；模板预览＝最终发送样式`);
+	if (useSamples && !Array.isArray(payload?.pages)) notes.push("预览使用「示例内容」（与占位符面板/测试推送同一套例子）；真实发送会替换成真实标题/正文/问答；传 samples:false 可关闭");
+	else if (!Array.isArray(payload?.pages)) notes.push("预览未给 pages（发送时的 legacy 正文）⇒ 按生产者同款组稿函数现组；真实发送会带真实标题/正文/问答");
 	return {
 		kind, type, deviceId: device?.id ?? null, templateId: eff.templateId ?? tplRec?.id ?? "", templateName: eff.templateName ?? tplRec?.name ?? "",
 		source: { title: eff.titleSource, body: eff.bodySource },
@@ -1580,6 +1629,19 @@ export async function saveDevice(payload) {
 			device[k] = v.slice(0, max);
 		}
 	}
+	// ---- v0.11.0: 载荷第 4 态「关闭」（additive；`payloadOff:true` ⇒ 落盘；其它/缺省 ⇒ 删键或保持原值）----
+	const payloadInfo = [];
+	if (payload?.payloadOff !== undefined) {
+		const off = payload.payloadOff === true || payload.payloadOff === "true";
+		if (off) {
+			device.payloadOff = true;
+			payloadInfo.push({ key: "payloadOff", label: "载荷「关闭」", note: `载荷已关闭：不再插入任何分隔符/内容段/👀💡 标签；{{body}} 为空，模板预览＝最终发送（范围严格限本设备；已存的分隔符/内容段配置保留，重开即恢复）` });
+		} else {
+			payloadInfo.push({ key: "payloadOff", label: "载荷「关闭」", note: "载荷已重新开启（删除本设备 payloadOff 键；分隔符/内容段配置原样保留）" });
+		}
+	} else if (prevDev?.payloadOff === true) {
+		device.payloadOff = true; // 老客户端不传 ⇒ 保持原值（additive）
+	}
 	// ---- v0.9.0: Bark 渠道参数 6 键（additive；空/非法 ⇒ 删键/忽略并报；默认＝type 冻结表）----
 	const barkInfo = [];
 	for (const k of BARK_PARAM_KEYS) {
@@ -1605,7 +1667,7 @@ export async function saveDevice(payload) {
 			continue;
 		}
 		if (k === "barkIcon" && v !== "none" && v !== "-" && !/^https?:\/\//i.test(v)) {
-			barkInfo.push({ key: k, note: `barkIcon=${v} 非 http(s) URL（allowed: 空=默认 DSH 图标 / none / - / http(s) URL）⇒ 已忽略，保持原值` });
+			barkInfo.push({ key: k, note: `barkIcon=${v} 非 http(s) URL（allowed: 空=不带 icon 字段 / none / - / http(s) URL）⇒ 已忽略，保持原值` });
 			continue;
 		}
 		const max = k === "barkIcon" ? 500 : 64;
@@ -1626,12 +1688,14 @@ export async function saveDevice(payload) {
 	debug(`notify-hub: saveDevice id=${id} kind=${kind} url=${urlTail(finalUrl)} enabled=${enabled} (url 明文不落日志)`);
 	if (deviceHasCustomSeps(device)) debug(`notify-hub: saveDevice id=${id} 分隔符=${SEP_KEYS.filter((k) => typeof device[k] === "string").map((k) => `${k}=${device[k]}`).join(" ")}`);
 	for (const n of sepInfo) if (n.note) debug(`notify-hub: saveDevice id=${id} 分隔符降级/变更: ${n.note}`);
+	if (payloadOffOf(device)) debug(`notify-hub: saveDevice id=${id} 载荷=关闭（不插入任何分隔符/内容段；{{body}} 为空）`);
+	for (const n of payloadInfo) if (n.note) debug(`notify-hub: saveDevice id=${id} 载荷变更: ${n.note}`);
 	if (deviceHasCustomSegs(device)) debug(`notify-hub: saveDevice id=${id} 内容段=${SEG_KEYS.filter((k) => device[k] === false).map((k) => `${k}=关`).join(" ")}`);
 	for (const n of segInfo) if (n.note) debug(`notify-hub: saveDevice id=${id} 内容段变更: ${n.note}`);
 	if (typeof device.tplTitle === "string" || typeof device.tplBody === "string") debug(`notify-hub: saveDevice id=${id} 模板 override title=${device.tplTitle ? device.tplTitle.length + "B" : "继承"} body=${device.tplBody ? device.tplBody.length + "B" : "继承"}`);
 	for (const n of tplInfo) if (n.note) debug(`notify-hub: saveDevice id=${id} 模板变更: ${n.note}`);
 	for (const n of barkInfo) if (n.note) debug(`notify-hub: saveDevice id=${id} 渠道参数变更: ${n.note}`);
-	return { id, devices: next.devices.map((d) => publicDevice(d, next)), sepInfo, segInfo, tplInfo, barkInfo };
+	return { id, devices: next.devices.map((d) => publicDevice(d, next)), sepInfo, segInfo, tplInfo, payloadInfo, barkInfo };
 }
 
 /**
@@ -1724,12 +1788,28 @@ export async function testDevice(payload) {
 	const id = String(payload?.id ?? "");
 	const device = asArray(hub.devices).find((d) => d.id === id);
 	if (!device) throw new HubError("not-found", `设备 "${id}" 不存在`);
-	const title = `测试推送 · ${device.name}`;
-	const body = `通道测试 ${new Date().toLocaleString("zh-CN", { hour12: false })}\n设备: ${device.id} (${device.kind})\n这是一条来自 DSH 通知中枢的测试消息。`;
+	// v0.11.0（用户 2026-11-27「示例和通知测试的文案好好写 我之前都不知道」）：测试推送不再是一句
+	//   「这是一条测试消息」，而是**按模板渲染的完整示例通知**（与占位符面板/预览同一套例子 TPL_SAMPLE_VARS），
+	//   同时保留「测试推送 / 设备 / 时间」可辨识标识，避免被误认成真实回合。
+	const title = `🔔 测试推送 · ${device.name}`;
+	const body = [
+		`测试推送 · ${new Date().toLocaleString("zh-CN", { hour12: false })}`,
+		`设备：${device.name}（${device.id} · ${device.kind}）`,
+		"",
+		"这条通知按你当前选择的模板与设备参数渲染；下面是示例内容（不是真实回合）：",
+		`问题：${TPL_EXAMPLE.question}`,
+		`回复：${TPL_EXAMPLE.answer}`
+	].join("\n");
+	const testVars = {
+		...TPL_SAMPLE_VARS,
+		title: `测试推送 · ${device.name}`,
+		titleFull: title,
+		status: "测试推送", emoji: "🔔",
+		session: device.name, deviceName: device.name, device: device.id, kind: device.kind,
+		body
+	};
 	// v0.9.0：测试推送同样走模板（用户可用真实通道验证自定义格式）；未配置模板 ⇒ legacy 逐字不变
-	const res = await sendToDevices([device], "test", title, [body], undefined, {
-		title, body, status: "测试推送", emoji: "🔔", session: device.name, sid: device.id, deviceName: device.name
-	});
+	const res = await sendToDevices([device], "test", title, [body], undefined, testVars);
 	const r = res.results[0];
 	return { id, status: r?.status === "fulfilled" ? "ok" : "fail", ...(r?.status === "fulfilled" ? {} : { error: r?.error ?? "未发送" }) };
 }
@@ -1771,6 +1851,20 @@ export async function reorderDevices(payload) {
 			case "setTemplates": return { ok: true, value: await setTemplates(payload) };       // v0.9.0 兼容别名：按 kind 编辑内置默认
 			case "preview": return { ok: true, value: await previewTemplate(payload) };         // v0.9.x：模板预览（零网络/零写盘）
 			case "test": return { ok: true, value: await testDevice(payload) };
+			case "ui.get": return { ok: true, value: { ui: await readUiPrefs() } };
+			case "ui.set": {
+				const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+				if (!raw || typeof raw !== "object") return { ok: false, error: { code: "bad-request", message: "缺少 ui 对象" } };
+				const patch = {};
+				for (const [k, v] of Object.entries(raw)) {
+					if (k !== "sidebarEntry") return { ok: false, error: { code: "bad-request", message: "未知字段 ui." + k } };
+					if (typeof v !== "boolean") return { ok: false, error: { code: "bad-request", message: "ui.sidebarEntry 必须是布尔值" } };
+					patch.sidebarEntry = v;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "ui 没有可保存的字段" } };
+				const w = await writeUiPrefs(patch);
+				return w.ok ? { ok: true, value: { ui: w.ui } } : w;
+			}
 			default: return { ok: false, error: { code: "not-found", message: `未知端点 ${String(endpoint)}` } };
 			}
 		} catch (err) {
@@ -1925,6 +2019,38 @@ export const SEG_DEFAULTS = Object.fromEntries(SEG_SPECS.map((s) => [s.key, s.de
 /** ★生效面（`#A449` ⑥）：**只有「对话（回合级）」组四项**读设备分隔符；其余类型（含 `test`）恒走默认。 */
 export const PAYLOAD_TYPES = new Set(["task.done", "task.asking", "task.interrupted", "subagent.done", "team.member.done"]);
 
+// ============================================================================
+// v0.11.0（2026-11-27 用户令）：「设备载荷」新增第 4 态「关闭」+ 示例内容重写 + 家族图标
+//   用户逐字：「设备载荷新增关闭选项 关闭后模版预览的文案即为最终样式 不再插入任何符号」；
+//             「占位符……写一个具体的例子 再说明每个映射了哪部份 再在预览做出来」；
+//             「body 不用改」；图标用 projects/deepseek-icon/family/notify.svg。
+//   ① 关闭（设备键 `payloadOff: true`）：**不插入任何分隔符 / 内容段 / 👀💡 标签 / 标题行**；
+//      `{{body}}` 为空（无旧版正文），模板里写什么就是最终发送样式（预览=发送，WYSIWYG；渲染为空就发空正文，
+//      预览与发送同源且会显式 warning，不静默）。
+//   ② `{{body}}` 语义**不变**（仍是旧版完整正文整段），映射修正如实登记为「不需要改」。
+//   ③ 占位符元数据补「具体例子 + 映射到通知哪一部分」，客户端面板直出；预览/测试推送用同一套例子渲染。
+// ============================================================================
+/** 设备「载荷」是否已关闭（缺省/非 true ⇒ 未关闭 ＝ 现状）。 */
+export function payloadOffOf(device) {
+	return device?.payloadOff === true;
+}
+/** 载荷模式（只读派生；客户端兜底不使用，用于诊断/状态页）：
+ *  off ⇒ 关闭；其余沿用历史判定：无任何 sep/seg 键 ⇒ default；三开关恰为「标题开/问题关/回答关」⇒ simple；否则 custom。 */
+export function payloadModeOf(device) {
+	if (payloadOffOf(device)) return "off";
+	const anySep = SEP_KEYS.some((k) => typeof device?.[k] === "string" && device[k].trim() !== "");
+	const anySeg = SEG_KEYS.some((k) => device?.[k] !== undefined);
+	if (!anySep && !anySeg) return "default";
+	if (device?.segTitle !== false && device?.segQuestion === false && device?.segAnswer === false) return "simple";
+	return "custom";
+}
+/** 载荷全空的分隔符集合（关闭态用：所有 `{{sep*}}` 占位符一律空串 ⇒ 不再插入任何符号）。 */
+function emptySeps() {
+	const out = {};
+	for (const s of SEP_SPECS) out[s.key] = "";
+	return out;
+}
+
 /** 2026-11-24（task-10）：**默认不推送**的可路由类型（用户口径：团队成员通知单独开关、默认关）。
  *  `resolveRouteIds` 对其实例化前**不落 routeDefault 兜底**；设置页显式写入 routes[type] 即按配置推送。 */
 export const DEFAULT_OFF_TYPES = new Set(["team.member.done"]);
@@ -2014,39 +2140,88 @@ const TYPE_STATUS = {
 };
 
 /** 可在模板里使用的占位符（**唯一来源**：服务端 `get.tplMeta.placeholders` ⇒ 面板 chips）。 */
+/** 预览/测试推送/占位符面板**共用同一套示例内容**（用户 2026-11-27：「示例和通知测试的文案好好写 我之前都不知道」）。
+ *  规则：面板上每个占位符显示的例子 ≡ 预览里渲染出的那段 ≡ 测试推送收到的示例正文，三处同源，不各写一份。 */
+const TPL_EXAMPLE = {
+	title: "修复通知插件的模板与图标",
+	titleFull: "✅ 任务完成 · 修复通知插件的模板与图标",
+	status: "任务完成",
+	emoji: "✅",
+	session: "修复通知插件的模板与图标",
+	sid: "a1b2c3d4",
+	turn: "7",
+	elapsed: "2分18秒",
+	elapsedMs: "138000",
+	reason: "done",
+	question: "通知模板现在长什么样？",
+	answer: "标题来自标题模板，正文来自正文模板里的占位符；这条就是按你当前配置渲染出来的。",
+	summary: "本次改动：载荷关闭态、占位符例子、家族图标。",
+	footer: "回合 #7 完成 (用时 2分18秒) · 原因: done · 会话 a1b2c3d4",
+	time: "14:25:36",
+	date: "2026-11-27",
+	iso: "2026-11-27T06:25:36.000Z",
+	type: "task.done",
+	typeLabel: "对话完成（回合结束汇总）",
+	group: "DSH-任务",
+	level: "active",
+	device: "bark1",
+	deviceName: "iPhone 15",
+	kind: "bark"
+};
+/** 旧版完整正文的例子（与 composeSynologyPages 默认外观一致；载荷关闭时真实值会为空）。 */
+TPL_EXAMPLE.body = [
+	"==================================",
+	"✅ 任务完成 · 修复通知插件的模板与图标",
+	"──────────────────────────────",
+	"👀 问题",
+	"通知模板现在长什么样？",
+	"",
+	"💡 回复",
+	"标题来自标题模板，正文来自正文模板里的占位符；这条就是按你当前配置渲染出来的。",
+	"",
+	"回合 #7 完成 (用时 2分18秒) · 原因: done · 会话 a1b2c3d4",
+	"=================================="
+].join("\n");
+
+/** 示例内容（与 TPL_EXAMPLE 同源；测试推送/预览直接用它，不再是「测试消息」一句空话）。 */
+export const TPL_SAMPLE_VARS = { ...TPL_EXAMPLE };
+
+/** 可在模板里使用的占位符（**唯一来源**：服务端 `get.tplMeta.placeholders` ⇒ 面板 chips）。
+ *  v0.11.0：每项补 `sample`（具体例子，面板直出）+ `maps`（这个占位符在通知里映射到哪一部分），
+ *  便于「不知道每个占位符会出现在哪」的用户直接对照；例子与预览/测试推送同源（TPL_SAMPLE_VARS）。 */
 export const TPL_PLACEHOLDERS = [
-	{ key: "title", label: "标题（纯标题）", desc: "纯标题文本，不含 emoji 前缀（如「任务完成 · 会话名」）；emoji 用 {{emoji}} 单独控制", sample: "任务完成 · 通知模板预览", group: "basic", common: true },
-	{ key: "titleFull", label: "完整标题（含 emoji）", desc: "生产者原样标题（含 ✅/⁉️ 前缀）；兼容旧模板", sample: "✅ 任务完成 · 通知模板预览", group: "basic", common: false },
-	{ key: "status", label: "状态文字", desc: "任务完成 / 需要你回应 / 回合被中断 / 子 agent 完成 等", sample: "任务完成", group: "basic", common: true },
-	{ key: "emoji", label: "emoji（独立维度）", desc: "状态 emoji；模板里填了 emoji 字段时优先用它，否则按通知类型自动", sample: "✅", group: "basic", common: true },
-	{ key: "session", label: "会话标题", desc: "会话名；取不到时由发送链路降级为会话短 id", sample: "通知模板预览", group: "basic", common: false },
-	{ key: "sid", label: "会话短 id", desc: "8 位短 id，便于多会话区分", sample: "ab12cd34", group: "basic", common: false },
-	{ key: "turn", label: "回合号", desc: "turn 编号（无则空串）", sample: "12", group: "basic", common: false },
-	{ key: "elapsed", label: "回合用时（可读）", desc: "如「1分23秒」；非回合类通知为空", sample: "1分23秒", group: "basic", common: false },
-	{ key: "elapsedMs", label: "回合用时（毫秒）", desc: "原始毫秒数", sample: "83000", group: "basic", common: false },
-	{ key: "reason", label: "结束原因", desc: "turn/end 的 reason（done / interrupted…）", sample: "done", group: "basic", common: false },
-	{ key: "question", label: "问题", desc: "本轮用户提问 / ask_user_question 的问题（已去 markdown）", sample: "帮我看看这个通知模板怎么配？", group: "content", common: false },
-	{ key: "answer", label: "回答", desc: "本轮 assistant 答复（已去 markdown）", sample: "在「自定义格式」里用 {{占位符}} 组合标题和正文。", group: "content", common: true },
-	{ key: "summary", label: "总结段落", desc: "回复里的总结段落（有则填）", sample: "总结：已支持自定义模板。", group: "content", common: false },
-	{ key: "footer", label: "页脚", desc: "旧版格式的页脚（回合/用时/原因/会话）", sample: "回合 #12 完成 (用时 1分23秒) · 原因: done · 会话 ab12cd34", group: "content", common: false },
-	{ key: "body", label: "旧版正文", desc: "按当前分隔符/内容段组好的旧版完整正文（可整段嵌入）", sample: "（旧版完整正文）", group: "content", common: true },
-	{ key: "time", label: "当前时间", desc: "发送时刻 HH:mm:ss", sample: "16:31:16", group: "context", common: true },
-	{ key: "date", label: "当前日期", desc: "发送日期 YYYY-MM-DD", sample: "2026-11-22", group: "context", common: false },
-	{ key: "iso", label: "ISO 时间", desc: "带时区的 ISO 时间戳", sample: "2026-11-22T08:31:16.000Z", group: "context", common: false },
-	{ key: "type", label: "通知类型", desc: "如 task.done / auth.otp", sample: "task.done", group: "context", common: false },
-	{ key: "typeLabel", label: "类型中文名", desc: "通知项目表里的 label", sample: "对话完成（回合结束汇总）", group: "context", common: false },
-	{ key: "group", label: "Bark group", desc: "该设备实际生效的 group（按 type 冻结表）", sample: "DSH-任务", group: "context", common: false },
-	{ key: "level", label: "Bark level", desc: "该设备实际生效的 level", sample: "active", group: "context", common: false },
-	{ key: "device", label: "设备 id", desc: "当前发送设备 id", sample: "bark1", group: "context", common: false },
-	{ key: "deviceName", label: "设备名称", desc: "当前发送设备名称", sample: "iPhone 15", group: "context", common: true },
-	{ key: "kind", label: "渠道类型", desc: "bark / synology", sample: "bark", group: "context", common: false },
-	{ key: "sepHead", label: "分隔符：消息开头", desc: "该设备生效的 sepHead 文本", sample: "==================================", group: "sep", common: false },
-	{ key: "sepTail", label: "分隔符：消息结尾", desc: "该设备生效的 sepTail 文本", sample: "==================================", group: "sep", common: false },
-	{ key: "sepTitleQ", label: "分隔符：标题与问题之间", desc: "该设备生效的 sepTitleQ 文本", sample: "──────────────────────────────", group: "sep", common: false },
-	{ key: "sepQa", label: "分隔符：问题与回答之间", desc: "该设备生效的 sepQa 文本", sample: "", group: "sep", common: false },
-	{ key: "sepReplyFooter", label: "分隔符：回答与页脚之间", desc: "该设备生效的 sepReplyFooter 文本", sample: "", group: "sep", common: false },
-	{ key: "sepBodyFooter", label: "分隔符：正文与页脚之间", desc: "该设备生效的 sepBodyFooter 文本", sample: "", group: "sep", common: false },
-	{ key: "sepPageJoin", label: "分隔符：分页连接", desc: "Bark 多页拼接用的连接符", sample: "", group: "sep", common: false }
+	{ key: "title", label: "标题（纯标题）", maps: "映射通知标题（Bark 标题栏）；群晖没有独立标题字段，需在正文模板里用 {{title}} 自行嵌入", desc: "纯标题文本，不含 emoji 前缀；emoji 用 {{emoji}} 单独控制", sample: TPL_EXAMPLE.title, group: "basic", common: true },
+	{ key: "titleFull", label: "完整标题（含 emoji）", maps: "映射通知标题整串（含 ✅/⁉️ 等状态前缀）；兼容旧模板", desc: "生产者原样标题", sample: TPL_EXAMPLE.titleFull, group: "basic", common: false },
+	{ key: "status", label: "状态文字", maps: "映射状态词：通常出现在标题里（如「✅ 任务完成 · 会话名」的「任务完成」）或正文首行", desc: "任务完成 / 需要你回应 / 回合被中断 / 子 agent 完成 等", sample: TPL_EXAMPLE.status, group: "basic", common: true },
+	{ key: "emoji", label: "emoji（独立维度）", maps: "映射标题开头的状态 emoji", desc: "模板里填了 emoji 字段时优先用它，否则按通知类型自动", sample: TPL_EXAMPLE.emoji, group: "basic", common: true },
+	{ key: "session", label: "会话标题", maps: "映射会话名：旧版标题「·」后面的部分或正文标题行；取不到时降级为会话短 id", desc: "会话名", sample: TPL_EXAMPLE.session, group: "basic", common: false },
+	{ key: "sid", label: "会话短 id", maps: "映射会话短 id：旧版页脚「会话 xxxx」处，便于多会话区分", desc: "8 位短 id", sample: TPL_EXAMPLE.sid, group: "basic", common: false },
+	{ key: "turn", label: "回合号", maps: "映射回合号：旧版页脚「回合 #N」/ 正文「回合 #N」", desc: "turn 编号（无则空串）", sample: TPL_EXAMPLE.turn, group: "basic", common: false },
+	{ key: "elapsed", label: "回合用时（可读）", maps: "映射用时：旧版页脚「用时 2分18秒」", desc: "如「2分18秒」；非回合类通知为空", sample: TPL_EXAMPLE.elapsed, group: "basic", common: false },
+	{ key: "elapsedMs", label: "回合用时（毫秒）", maps: "映射用时原始毫秒数：想自己算格式时用", desc: "原始毫秒数", sample: TPL_EXAMPLE.elapsedMs, group: "basic", common: false },
+	{ key: "reason", label: "结束原因", maps: "映射结束原因：旧版页脚「原因: done」", desc: "turn/end 的 reason（done / interrupted…）", sample: TPL_EXAMPLE.reason, group: "basic", common: false },
+	{ key: "question", label: "问题", maps: "映射本轮提问原文：旧版正文「👀 问题」块的内容", desc: "本轮用户提问 / ask_user_question 的问题（已去 markdown）", sample: TPL_EXAMPLE.question, group: "content", common: false },
+	{ key: "answer", label: "回答", maps: "映射本轮回复原文：旧版正文「💡 回复」块的主体", desc: "本轮 assistant 答复（已去 markdown）", sample: TPL_EXAMPLE.answer, group: "content", common: true },
+	{ key: "summary", label: "总结段落", maps: "映射回复里的总结段落（有则填，没有就是空）", desc: "回复中的总结段落", sample: TPL_EXAMPLE.summary, group: "content", common: false },
+	{ key: "footer", label: "页脚", maps: "映射旧版页脚整行：「回合 / 用时 / 原因 / 会话」那一行", desc: "旧版格式的页脚（回合/用时/原因/会话）", sample: TPL_EXAMPLE.footer, group: "content", common: false },
+	{ key: "body", label: "旧版正文（整段）", maps: "映射旧版完整正文整段：标题行＋分隔线＋👀 问题/💡 回复＋页脚（载荷关闭时为空）", desc: "按当前分隔符/内容段组好的旧版完整正文（可整段嵌入）", sample: TPL_EXAMPLE.body, group: "content", common: true },
+	{ key: "time", label: "当前时间", maps: "发送时刻 HH:mm:ss：可放在标题或页脚", desc: "发送时刻", sample: TPL_EXAMPLE.time, group: "context", common: true },
+	{ key: "date", label: "当前日期", maps: "发送日期 YYYY-MM-DD：可放在标题或页脚", desc: "发送日期", sample: TPL_EXAMPLE.date, group: "context", common: false },
+	{ key: "iso", label: "ISO 时间", maps: "带时区的 ISO 时间戳：经常用于外部系统对齐", desc: "ISO 时间戳", sample: TPL_EXAMPLE.iso, group: "context", common: false },
+	{ key: "type", label: "通知类型", maps: "本通知的类型 id（task.done / auth.otp…）：调试或分流用", desc: "通知类型 id", sample: TPL_EXAMPLE.type, group: "context", common: false },
+	{ key: "typeLabel", label: "类型中文名", maps: "本通知类型的中文名：可放在正文或页脚说明", desc: "通知项目表里的 label", sample: TPL_EXAMPLE.typeLabel, group: "context", common: false },
+	{ key: "group", label: "Bark group", maps: "Bark 推送分组（发送参数）：Bark App 里按它归档", desc: "该设备实际生效的 group（按 type 冻结表）", sample: TPL_EXAMPLE.group, group: "context", common: false },
+	{ key: "level", label: "Bark level", maps: "Bark 推送级别（发送参数）：决定是否突破静音/时效", desc: "该设备实际生效的 level", sample: TPL_EXAMPLE.level, group: "context", common: false },
+	{ key: "device", label: "设备 id", maps: "发送目标设备 id：多设备区分用", desc: "当前发送设备 id", sample: TPL_EXAMPLE.device, group: "context", common: false },
+	{ key: "deviceName", label: "设备名称", maps: "发送目标设备名称：多设备区分用", desc: "当前发送设备名称", sample: TPL_EXAMPLE.deviceName, group: "context", common: true },
+	{ key: "kind", label: "渠道类型", maps: "发送渠道（bark / synology）：多渠道路由时区分用", desc: "bark / synology", sample: TPL_EXAMPLE.kind, group: "context", common: false },
+	{ key: "sepHead", label: "分隔符：消息开头", maps: "映射每条消息第 1 行的开头分隔线（{{body}} 里已自带；单独使用可自组版式）", desc: "该设备生效的 sepHead 文本", sample: "==================================", group: "sep", common: false },
+	{ key: "sepTail", label: "分隔符：消息结尾", maps: "映射每条消息最后 1 行的结尾分隔线（{{body}} 里已自带）", desc: "该设备生效的 sepTail 文本", sample: "==================================", group: "sep", common: false },
+	{ key: "sepTitleQ", label: "分隔符：标题与问题之间", maps: "映射标题行下面那条横向分隔线（切开标题与正文/问题）", desc: "该设备生效的 sepTitleQ 文本", sample: "──────────────────────────────", group: "sep", common: false },
+	{ key: "sepQa", label: "分隔符：问题与回答之间", maps: "映射「👀 问题」与「💡 回复」之间的空行", desc: "该设备生效的 sepQa 文本", sample: "", group: "sep", common: false },
+	{ key: "sepReplyFooter", label: "分隔符：回答与页脚之间", maps: "映射单页消息里回复与页脚之间的空行", desc: "该设备生效的 sepReplyFooter 文本", sample: "", group: "sep", common: false },
+	{ key: "sepBodyFooter", label: "分隔符：正文与页脚之间", maps: "映射多页消息最后一条里正文与页脚之间的空行", desc: "该设备生效的 sepBodyFooter 文本", sample: "", group: "sep", common: false },
+	{ key: "sepPageJoin", label: "分隔符：分页连接", maps: "映射 Bark 多页拼成一条时页与页之间的连接符", desc: "Bark 多页拼接用的连接符", sample: "", group: "sep", common: false }
 ];
 /** 示例模板（**只作起点**，不自动启用；应用后输出与 legacy 的差异由用户自己确认）。 */
 export const TPL_EXAMPLES = {
@@ -2163,8 +2338,10 @@ export function stripLeadingEmoji(text) {
 	return String(text ?? "").replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\u20E3\s]+/u, "").trim();
 }
 
-/** 模板变量（**白名单构造**；未给值的一律空串，不把 undefined 写进输出）。 */
-export function buildTemplateVars({ type, title, pages, seps, device, extra } = {}) {
+/** 模板变量（**白名单构造**；未给值的一律空串，不把 undefined 写进输出）。
+ *  v0.11.0：`payloadOff === true` 时所有 `{{sep*}}` 一律空串（＝不再插入任何符号）。
+ *  `{{body}}` 语义**不变**（＝旧版完整正文整段，用户 2026-11-27 明示「body 不用改」）。 */
+export function buildTemplateVars({ type, title, pages, seps, device, extra, payloadOff = false } = {}) {
 	const spec = typeSpec(type);
 	const [defEmoji, defStatus] = TYPE_STATUS[type] ?? ["", spec.label];
 	const ex = (extra && typeof extra === "object") ? extra : {};
@@ -2202,13 +2379,14 @@ export function buildTemplateVars({ type, title, pages, seps, device, extra } = 
 		device: String(device?.id ?? ""),
 		deviceName: String(device?.name ?? ""),
 		kind: String(device?.kind ?? ""),
-		sepHead: seps?.sepHead ?? "",
-		sepTail: seps?.sepTail ?? "",
-		sepTitleQ: seps?.sepTitleQ ?? "",
-		sepQa: seps?.sepQa ?? "",
-		sepReplyFooter: seps?.sepReplyFooter ?? "",
-		sepBodyFooter: seps?.sepBodyFooter ?? "",
-		sepPageJoin: seps?.sepPageJoin ?? ""
+		// v0.11.0：载荷关闭 ⇒ 7 项分隔符占位符一律空串（不再插入任何符号；模板写什么就是最终样式）
+		sepHead: payloadOff ? "" : (seps?.sepHead ?? ""),
+		sepTail: payloadOff ? "" : (seps?.sepTail ?? ""),
+		sepTitleQ: payloadOff ? "" : (seps?.sepTitleQ ?? ""),
+		sepQa: payloadOff ? "" : (seps?.sepQa ?? ""),
+		sepReplyFooter: payloadOff ? "" : (seps?.sepReplyFooter ?? ""),
+		sepBodyFooter: payloadOff ? "" : (seps?.sepBodyFooter ?? ""),
+		sepPageJoin: payloadOff ? "" : (seps?.sepPageJoin ?? "")
 	};
 	return vars;
 }
@@ -2267,7 +2445,7 @@ export function renderForDevice({ kind, tpl, vars, seps }) {
  * 输入/输出与发送路径逐字一致：legacyPages（生产者按 seps/segs 组好的页；preview 用同款组稿函数自组）
  * → 设备/kind 生效模板 → renderForDevice 同逻辑 → splitTemplatedText；空渲染回退 legacy（如实 note）。
  */
-export function applyTemplateForDevice({ device, type, title, legacyPages, seps, varsExtra = {}, tplList = null } = {}) {
+export function applyTemplateForDevice({ device, type, title, legacyPages, seps, varsExtra = {}, tplList = null, payloadOff = false } = {}) {
 	const list = tplList ?? currentTemplateList();
 	const d = device ?? { id: "preview", name: "预览设备", kind: "synology" };
 	const pagesIn = asArray(legacyPages).map((p) => String(p));
@@ -2277,7 +2455,7 @@ export function applyTemplateForDevice({ device, type, title, legacyPages, seps,
 	const notes = [];
 	if (eff.missing) notes.push(`设备选择的模板 "${eff.selectedTemplateId}" 不存在 ⇒ 已回落 "${eff.templateName}"（不静默）`);
 	if (eff.title || eff.body) {
-		const vars = buildTemplateVars({ type, title, pages: pagesIn, seps, device: d, extra: { ...varsExtra, tplEmoji: eff.emoji } });
+		const vars = buildTemplateVars({ type, title, pages: pagesIn, seps, device: d, extra: { ...varsExtra, tplEmoji: eff.emoji }, payloadOff });
 		if (eff.title) {
 			const tr = renderTemplate(eff.title, vars);
 			if (tr.unknown.length) notes.push(`标题模板含未知占位符：${tr.unknown.map((k) => `{{${k}}}`).join("、")}（原样保留）`);
@@ -2288,6 +2466,9 @@ export function applyTemplateForDevice({ device, type, title, legacyPages, seps,
 			if (br.unknown.length) notes.push(`正文模板含未知占位符：${br.unknown.map((k) => `{{${k}}}`).join("、")}（原样保留）`);
 			const p = splitTemplatedText(d.kind, br.text, seps);
 			if (p.length) pagesOut = p;
+			// v0.11.0：载荷关闭 ⇒ 旧版正文本就为空，空渲染**不再**回退旧版（否则又会插入符号/标题）——
+			//   预览与发送同源：为空就是为空，由 notes/preview warnings 显式点名（不静默）。
+			else if (payloadOff) notes.push("载荷已关闭且模板渲染为空 ⇒ 本渠道不发送正文（预览=发送；如需正文请在模板里写 {{answer}}/{{question}} 等占位符）");
 			else notes.push("模板渲染结果为空 ⇒ 已回退旧版组稿（不静默）");
 		}
 	}
@@ -3080,7 +3261,7 @@ export async function apply(ctx, config) {
 		// ★`#A57`：先试官方 Fetch 面（`/api/notify-hub/<ep>`）
 		try {
 			if (typeof seams?.channelFace === "function") {
-				const eps = ["get", "saveDevice", "deleteDevice", "setRoutes", "setOptions", "reorderDevices", "saveTemplate", "deleteTemplate", "setTemplates", "preview", "test"];
+				const eps = ["get", "saveDevice", "deleteDevice", "setRoutes", "setOptions", "reorderDevices", "saveTemplate", "deleteTemplate", "setTemplates", "preview", "test", "ui.get", "ui.set"];
 				const face = seams.channelFace(ctx, channel, eps, handler);
 				if (face?.ok) { rpcRegistered.add(channel); return { ok: true, via: "fetch", routes: face.routes }; }
 			}
@@ -3464,8 +3645,18 @@ export async function apply(ctx, config) {
 					text: `没有可发送的设备 (共 ${h.devices.length} 台, 启用 ${allEnabledIds(h).length} 台) — 检查插件配置页的通知设置, 或插件数据目录下的 notify-hub.json`
 				};
 			}
-			const body = `通道测试 ${new Date().toLocaleString("zh-CN", { hour12: false })}\n目标设备: ${ids.join(", ")}`;
-			const res = await sendByType("test", "DSH 测试通知", [body], undefined, { status: "测试推送", emoji: "🔔", body });
+			// v0.11.0：同 testDevice —— 用完整示例内容渲染，不再是干巴巴一句测试消息
+			const body = [
+				`测试推送 · ${new Date().toLocaleString("zh-CN", { hour12: false })}`,
+				`目标设备：${ids.join(", ")}`,
+				"",
+				"这条通知按你当前选择的模板与设备参数渲染；下面是示例内容（不是真实回合）：",
+				`问题：${TPL_EXAMPLE.question}`,
+				`回复：${TPL_EXAMPLE.answer}`
+			].join("\n");
+			const res = await sendByType("test", "🔔 测试推送", [body], undefined, {
+				...TPL_SAMPLE_VARS, title: "测试推送", body, status: "测试推送", emoji: "🔔"
+			});
 			return {
 				kind: res.failed ? "error" : "success",
 				text: `已发送: ${res.sent} 成功, ${res.failed} 失败${res.failed > 0 ? " (详见服务日志)" : ""}`

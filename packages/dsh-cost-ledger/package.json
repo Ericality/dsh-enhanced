@@ -1,7 +1,7 @@
 {
   "name": "@ericality/dsh-cost-ledger",
-  "version": "0.3.6",
-  "description": "会话账本：回合结束自动记账，每回合一张可折叠明细卡，历史按会话独立保存。；v0.3.6（2026-11-25 W6a）合入团队口径修复：主数字标注「本会话口径」、团队附录（团队成员数/团队累计/团队本回合增量，账本口径）、成员超阈值聚合提醒（30min 节流）；动态 import 一律 @ericality scope（dsh-cost-tree / dsh-reconcile），修迁移后旧 scope 缺失导致的团队口径降级。",
+  "version": "0.6.4",
+  "description": "会话账本：回合结束自动记账并生成可折叠明细卡，历史按会话独立保存，支持峰谷分段计价。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -34,7 +34,10 @@
   "peerDependencies": {
     "@deepseek-ai/dsh": "^0.2.2-rc.1",
     "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1"
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0",
+    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
+    "@ericality/dsh-cost-pricing": ">=0.1.0 <0.2.0"
   },
   "dshCompat": {
     "host": "^0.2.2-rc.1",
@@ -51,22 +54,29 @@
     ]
   },
   "dependencies": {
-    "@ericality/dsh-banner-kit": "0.1.0",
-    "@ericality/dsh-host-compat": "0.1.1",
-    "@ericality/dsh-cost-pricing": "0.1.0",
-    "@ericality/dsh-cost-tree": "0.1.1",
-    "@ericality/dsh-reconcile": "0.1.1"
+    "@ericality/dsh-cost-tree": "0.1.2",
+    "@ericality/dsh-reconcile": "0.1.2"
   },
   "files": [
     "lib",
     "cordis.patch.yml",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "icon.svg"
   ],
   "icon": "./icon.svg",
-  "license": "BSD-3-Clause",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-cost-ledger"
+  },
+  "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
   }

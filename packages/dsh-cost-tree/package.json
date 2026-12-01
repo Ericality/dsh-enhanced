@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-tree",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "会话树用量聚合库：按父会话血缘汇总子 agent 的用量与费用，只读零依赖。",
   "type": "module",
   "main": "lib/index.js",
@@ -25,10 +25,26 @@
     "lib",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
-  "license": "BSD-3-Clause",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-cost-tree"
+  },
+  "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
+  },
+  "dshCompat": {
+    "host": "^0.2.2-rc.1",
+    "seams": [],
+    "blocked": [],
+    "note": "纯函数库：只读会话 JSONL 与 projcache 文件，不接触宿主 ctx/seam"
   }
 }

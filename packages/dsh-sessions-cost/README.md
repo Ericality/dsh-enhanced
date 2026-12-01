@@ -1,57 +1,51 @@
 # @ericality/dsh-sessions-cost
 
-安装：`dsh plugin --profile web add @ericality/dsh-sessions-cost@0.2.2`
+Multi-session cost report for DSH sessions.
+多会话费用统计：按时间窗口逐事件统计各会话 token 与费用，按高峰与低谷分别计价。
 
-
-安装：`dsh plugin --profile web add @ericality/dsh-sessions-cost@0.2.2`
-
-
-Multi-session cost report for DSH — 多会话费用统计: `/sessions-cost [小时数]` 在时间窗口内按会话日志逐事件统计 token 与费用 (分高峰/低谷计价), 结果以可折叠横幅展示, 支持子 agent 树分组。
+命令 `/sessions-cost [小时数]` 统计指定时间窗口内各会话的花费，逐事件读取会话日志并统计输入、缓存命中、输出与推理 token。结果按高峰与低谷分别计价，以可折叠横幅展示；存在子 agent 委托结构时按会话树分组。
 
 ## 安装
 
 ```sh
-npm i @ericality/dsh-sessions-cost
+dsh plugin --profile web add @ericality/dsh-sessions-cost@0.3.5
 ```
 
-> 需 dsh (DeepSeek Harness) 宿主环境；作为宿主插件加载 (server 插件, 无 client bundle)。
+前置：profile 顶层需已提供 `@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit` 与 `@ericality/dsh-cost-pricing`（单实例）；`@ericality/dsh-cost-tree` 为运行时依赖，随安装自动解决。横幅卡片由 `@ericality/dsh-notice-banner` 渲染。
 
 ## 功能
 
-- 命令 `/sessions-cost [小时数]` (默认 24, 支持小数, 上限 8760): 本地计算近 N 小时窗口内各会话费用。
-- 匹配"窗口内有 token 消耗"的会话; 解码会话日志 (多 zstd 帧) 逐事件统计输入/缓存命中/输出+推理, 按事件时刻分高峰/低谷计价。
-- 每会话明细每种类型一行 (`token × 单价 = 金额`), 高峰/低谷分档; 结果以 notice/banner 横幅 (kind=costs 天蓝家族, 默认折叠, 展开手风琴全量不省略可滚动) 展示, 零 token (非 surface 事件)。
-- 树分组: 窗口内存在 subagent 委托结构时, 行级标注 `treeGroup {parentSid?, childCount}` + 每行窗口内树合计 (每行只算自己不双计), 客户端树形分组渲染; 库缺失/无结构 → 平铺 (兼容)。
-- 定价链: 官方定价页解析 (12s 超时, 不调计费 API) → 30min 状态缓存 → 内置常量。
-
-## 数据路径
-
-数据源默认指向宿主数据目录 (DSH data dir), 可用环境变量覆盖:
-
-| 用途 | 默认 | 覆盖环境变量 |
-|---|---|---|
-| 会话清单/标题/最后活动 (projcache) | `$DSH_HOME/storages/session_projcache.json` | `DSH_SESSIONS_COST_PROJCACHE_FILE` |
-| 会话日志根目录 | `$DSH_HOME/sessions` | `DSH_SESSIONS_COST_SESSIONS_ROOT` |
-| 定价缓存 | `$DSH_HOME/sessions-cost-state.json` | `DSH_SESSIONS_COST_STATE_FILE` |
-
+- `/sessions-cost [小时数]`：统计最近 N 小时（默认取配置，出厂 24）内各会话费用，支持小数与最长一年窗口。
+- 逐事件统计输入、缓存命中、输出与推理 token，按事件发生时刻区分高峰与低谷计价。
+- 每个会话给出 token 与单价的逐项算式，结果以可折叠横幅展示。
+- 存在子 agent 委托结构时按会话树分组，每行给出窗口内树合计且不重复计算；缺少树数据时平铺显示。
+- 参数非法或窗口内无活动时给出可读提示，不输出空白结果。
+- 定价按官方定价页解析并缓存；取价失败时回退到上一次缓存或内置价目。
+- 可在 设置 > 本地插件 的配置卡调整默认窗口、默认折叠与明细开关，保存后下一次命令即生效。
+- 可选在左栏显示独立入口，默认关闭，可在配置卡开启。
 
 ## 配置
 
-插件详情页有配置卡（Plugins 页 → 本插件 → 配置），保存后下一次命令或回合即按新配置执行，无需重启。
-配置落 `$DSH_HOME/plugin-data/sessions-cost/settings.json`（`schemaVersion 1`），读写端点 `/api/sessions-cost/config/get`、`/set`、`/reset`；坏值（负数、超范围、非数字、类型错）由服务端拒绝且原值不变。
-
-| 键 | 默认 | 说明 |
+| 键 | 默认值 | 说明 |
 |---|---|---|
-| `defaultHours` | `24` | /sessions-cost 不带参数时的统计窗口（1 到 720 小时） |
-| `defaultCollapsed` | `true` | 多会话费用横幅的默认折叠（由 dsh-notice-banner 渲染） |
-| `showBreakdown` | `true` | 关闭后横幅只保留合计与窗口统计，逐会话明细不显示 |
+| `defaultHours` | `24` | 命令不带参数时的统计窗口（1 至 720 小时） |
+| `defaultCollapsed` | `true` | 多会话费用横幅默认折叠 |
+| `showBreakdown` | `true` | 是否展示逐会话明细；关闭后只保留合计与窗口统计 |
+| `ui.sidebarEntry` | `false` | 是否在左栏显示独立入口 |
 
-## 依赖
+## 与其他插件的关系
 
-- peer (宿主提供): `@deepseek-ai/dsh-session`。
-- optionalDependencies: `@ericality/dsh-cost-tree` (树分组标注; 缺失自动降级平铺)。
-- 横幅渲染依赖同仓插件 `@ericality/dsh-notice-banner`。
+- 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-pricing`（profile 顶层单实例）；`@ericality/dsh-cost-tree`（随包依赖）。
+- 被依赖：无。
+- 可选协同：`@ericality/dsh-notice-banner`（渲染横幅卡片；不可用时命令以文本返回结果）。
+
+## 兼容性
+
+- DSH 宿主：`^0.2.2-rc.1`。
+- `@ericality/dsh-host-compat`：`>=0.1.1 <0.2.0`。
+- Node.js：`>=24.9.0`。
+- 含 Web 客户端 bundle。
 
 ## 许可
 
-MIT
+MIT，见 LICENSE。更新日志见 [CHANGELOG.md](CHANGELOG.md)。

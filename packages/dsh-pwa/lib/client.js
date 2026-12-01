@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
 			title: "主屏安装",
 			intro: "图标、名称与主题色在保存后即时生效：刷新一次页面即可看到新的清单、图标与主题色。",
 			iconLabel: "图标",
-			iconHint: "三套图标各两档（180 / 512），选中项同时用于 apple-touch-icon 与清单。",
+			iconHint: "三套图标各两档（180 / 512），选中项同时用于 apple-touch-icon 与清单；插件页卡片与左侧栏入口同色。",
 			nameLabel: "应用名称",
 			nameHint: "清单 name 字段，添加到主屏幕后显示在图标下方与启动页。",
 			shortNameLabel: "短名称",
@@ -54,6 +54,7 @@ window.__ModuleLoader__.load({
 			loading: "读取中…",
 			error: "读取失败，请刷新重试",
 			saveError: "保存失败",
+			iconSyncWarn: "已保存；卡片图标写入失败，保留上一色：",
 			preview: "当前选中",
 			colorPlaceholder: "#4D6BFE"
 		};
@@ -61,7 +62,7 @@ window.__ModuleLoader__.load({
 			title: "Home screen",
 			intro: "Icon, name and colours apply as soon as they are saved: refresh the page to see the new manifest, icons and theme colour.",
 			iconLabel: "Icon",
-			iconHint: "Three sets, two sizes each (180 / 512); the selection feeds apple-touch-icon and the manifest.",
+			iconHint: "Three sets, two sizes each (180 / 512); the selection feeds apple-touch-icon and the manifest. The plugin card and left sidebar entry use the same colour.",
 			nameLabel: "App name",
 			nameHint: "Manifest name, shown under the icon and on the launch screen.",
 			shortNameLabel: "Short name",
@@ -79,7 +80,7 @@ window.__ModuleLoader__.load({
 			loading: "Loading…",
 			error: "Failed to load, refresh to retry",
 			saveError: "Save failed",
-			preview: "Selected",
+			iconSyncWarn: "Saved; the card icon could not be written, previous colour kept: ",
 			colorPlaceholder: "#4D6BFE"
 		};
 
@@ -127,7 +128,7 @@ window.__ModuleLoader__.load({
 
 		// ---------- 控制器：/api/pwa/config/get|set ----------
 		function createController(connection) {
-			var store = createSnapshotStore({ status: "loading", loaded: false, cfg: null, error: "" });
+			var store = createSnapshotStore({ status: "loading", loaded: false, cfg: null, ui: { sidebarEntry: false }, error: "" });
 			function call(endpoint, payload) {
 				var rpc = connection && connection.rpc;
 				if (!rpc || typeof rpc.call !== "function") {
@@ -141,13 +142,13 @@ window.__ModuleLoader__.load({
 						return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } };
 					});
 			}
-			function publish(cfg) {
-				store.set({ status: "ready", loaded: true, cfg: cfg || null, error: "" });
+			function publish(cfg, ui) {
+				store.set({ status: "ready", loaded: true, cfg: cfg || null, ui: (ui && typeof ui === "object") ? { sidebarEntry: ui.sidebarEntry === true } : { sidebarEntry: false }, error: "" });
 			}
 			function refresh() {
 				return call("get", {}).then(function (res) {
-					if (res.ok && res.value && res.value.config) publish(res.value.config);
-					else store.set({ status: "error", loaded: true, cfg: null, error: (res.error && res.error.message) || "get failed" });
+					if (res.ok && res.value && res.value.config) publish(res.value.config, res.value.ui);
+					else store.set({ status: "error", loaded: true, cfg: null, ui: { sidebarEntry: false }, error: (res.error && res.error.message) || "get failed" });
 					return res;
 				});
 			}
@@ -157,7 +158,13 @@ window.__ModuleLoader__.load({
 				refresh: refresh,
 				save: function (cfg) {
 					return call("set", cfg).then(function (res) {
-						if (res.ok && res.value && res.value.config) publish(res.value.config);
+						if (res.ok && res.value && res.value.config) publish(res.value.config, res.value.ui);
+						return res;
+					});
+				},
+				saveUi: function (ui) {
+					return call("ui.set", { ui: ui || {} }).then(function (res) {
+						if (res.ok && res.value && res.value.ui) publish((store.getSnapshot() || {}).cfg, res.value.ui);
 						return res;
 					});
 				}
@@ -219,8 +226,14 @@ window.__ModuleLoader__.load({
 					setBusy(false);
 					if (res && res.ok) {
 						setDraft(null);
-						setFlash(t("saved"));
-						setTimeout(function () { setFlash(""); }, 2400);
+						var sync = res.value && res.value.iconSync;
+						if (sync && sync.applied === false) {
+							setFlash(t("iconSyncWarn") + String(sync.reason || "unknown"));
+							setTimeout(function () { setFlash(""); }, 4800);
+						} else {
+							setFlash(t("saved"));
+							setTimeout(function () { setFlash(""); }, 2400);
+						}
 					} else {
 						setFlash(t("saveError") + (res && res.error && res.error.message ? "：" + res.error.message : ""));
 					}
@@ -353,26 +366,176 @@ window.__ModuleLoader__.load({
 			return React.createElement("div", { className: "dsh-pwa-card", "data-pwa-config": "" }, [head, icons, fields, actions]);
 		}
 
+		// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3 契约；PWA 图标用自有彩色资产） ──
+		var h = React.createElement;
+		var PKG = "@ericality/dsh-pwa";
+		var PANEL_ID = "pwa";
+		var PANEL_ORDER = 90;
+		var PANEL_NS = NS + "-panel";
+		var PANEL_DICT = {
+			zh: { "page.title": "添加到主屏幕", "page.sub": "主屏安装的图标、名称与主题色；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "添加到主屏幕" },
+			en: { "page.title": "Home screen", "page.sub": "Icon, name and colours for the Home Screen app; same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Home screen" }
+		};
+		var PP_CSS = [
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
+			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-ico img{width:22px;height:22px;border-radius:5px;display:block}",
+			".dsh-pp-headtext{min-width:0}",
+			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
+			".dsh-pp-sub{color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-body{margin-top:16px;min-width:0}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
+			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:background .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+		].join("");
+		function injectPageCss() {
+			try {
+				if (!document.getElementById("dsh-pp-css-pwa")) {
+					var st = document.createElement("style");
+					st.id = "dsh-pp-css-pwa";
+					st.textContent = PP_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式注入失败不影响功能 */ }
+		}
+		/** PWA 入口图标：自有彩色鲸鱼 512（随配置选色；服务端按选中色同步包内卡片资产）。 */
+		function PwaEntryIcon(props) {
+			var size = props && props.size ? props.size : 18;
+			return h("img", { width: size, height: size, src: "/dsh-icon-512.png", alt: "", "aria-hidden": "true", style: { borderRadius: 4, display: "block", objectFit: "contain" } });
+		}
+		function EntrySwitch(props) {
+			var t = props.t;
+			var on = props.on === true;
+			return h("div", { className: "dsh-pp-entry", "data-pp-entry": PKG, "data-on": on ? "1" : "0" }, [
+				h("div", { className: "dsh-pp-entry-main", key: "m" }, [
+					h("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
+					h("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
+				]),
+				h("button", {
+					key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false",
+					"aria-label": t("entry.label"), className: "dsh-pp-sw", "data-pp-switch": "sidebar-entry",
+					disabled: props.busy === true, onClick: function () { props.onToggle(!on); }
+				})
+			]);
+		}
+		function PwaConfigCardWithEntry(props) {
+			var t = props.entryT || props.t;
+			var state = props.usePwaCfg(function (s) { return s; });
+			var busyS = React.useState(false);
+			var busy = busyS[0], setBusy = busyS[1];
+			var on = !!(state && state.ui && state.ui.sidebarEntry === true);
+			function toggle(next) {
+				if (busy) return;
+				setBusy(true);
+				Promise.resolve(props.savePluginUi({ sidebarEntry: next === true })).then(function () { setBusy(false); }, function () { setBusy(false); });
+			}
+			return h(React.Fragment, null, [
+				h(EntrySwitch, { key: "entry", t: t, on: on, busy: busy, onToggle: toggle }),
+				h(PwaConfigCard, Object.assign({}, props, { key: "card" }))
+			]);
+		}
+		function PanelPage(props) {
+			var t = props.pageT || props.t;
+			return h("div", { className: "dsh-pp-page", "data-pp-page": PKG }, [
+				h("div", { className: "dsh-pp-inner", key: "in" }, [
+					h("div", { className: "dsh-pp-head", key: "hh" }, [
+						h("span", { className: "dsh-pp-ico", key: "i" }, h(PwaEntryIcon, { size: 22 })),
+						h("div", { className: "dsh-pp-headtext", key: "tx" }, [
+							h("div", { className: "dsh-pp-title", key: "tt" }, t("page.title")),
+							h("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
+						])
+					]),
+					h("div", { className: "dsh-pp-body", key: "b" }, h(PwaConfigCardWithEntry, props))
+				])
+			]);
+		}
+		/** 入口显隐同步：开 ⇒ panellist 行；关 ⇒ 注销侧栏行并在「更多」菜单注入一行（main 常驻）。 */
+		function syncSidebarEntry(ctx, opts) {
+			var offPanel = null, offMenu = null;
+			function apply(state) {
+				var on = !!(state && state.ui && state.ui.sidebarEntry === true);
+				if (on && !offPanel) {
+					offPanel = ctx.slots.inject("sidebar.panellist", function () {
+						return ctx.slots.register({ name: "sidebar.panellist", id: opts.id, order: opts.order, locale: opts.ns, label: function () { return opts.t("page.title"); } }, opts.icon);
+					});
+				} else if (!on && offPanel) { offPanel(); offPanel = null; }
+				if (!on && !offMenu) {
+					offMenu = ctx.slots.inject("sidebar.panellist.actions", function () {
+						return ctx.slots.register({ name: "sidebar.panellist.actions", id: opts.id, order: (opts.order || 0) - 100, locale: opts.ns, inject: function () { return { panelId: opts.id }; } }, opts.menuRow);
+					});
+				} else if (on && offMenu) { offMenu(); offMenu = null; }
+			}
+			apply(opts.store.getSnapshot());
+			ctx.effect(function () { return opts.store.subscribe(function () { apply(opts.store.getSnapshot()); }); }, "ui-pwa: sidebar entry sync");
+		}
+		/** 「更多」菜单行：点开 ⇒ onOpen(panelId)。 */
+				/** 隐藏入口收起在「更多」菜单时，宿主的 sidebar.onOpen 只认已注册 panellist 的 id（未注册 ⇒ 静默无操作）⇒ 直接走 layout 服务切换 main 面板。 */
+		function openPanelViaLayout(ctx, id) {
+			if (!id) return false;
+			try {
+				var layout = ctx && ctx.layout;
+				if (!layout && ctx && typeof ctx.get === "function") { try { layout = ctx.get("layout", false); } catch (e) { layout = null; } }
+				if (layout && typeof layout.selectPanel === "function") { layout.selectPanel(id); return true; }
+			} catch (e) { /* 回落宿主 onOpen */ }
+			return false;
+		}
+		function makeEntryMenuRow(IconComp, ctx) {
+			return function EntryMenuRow(props) {
+				var t = props.t;
+				var primitives = null;
+				try { primitives = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { primitives = null; }
+				if (primitives && primitives.MenuItemButton) {
+					return h(primitives.MenuItemButton, {
+						icon: h(IconComp, { size: 16 }),
+						onSelect: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} }
+					}, t("entry.menu"));
+				}
+				return h("button", { type: "button", className: "dsh-pp-menu-row", onClick: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} } }, [
+					h("span", { key: "i", className: "dsh-pp-ico" }, h(IconComp, { size: 16 })),
+					h("span", { key: "l" }, t("entry.menu"))
+				]);
+			};
+		}
+		// ── 左栏常驻入口与统一页壳结束 ──
 		// ---------- 注册 ----------
-		var inject = ["slots", "locale", "connection"];
+		var inject = ["slots", "locale", "connection", "layout"];
 
 		function apply(ctx) {
 			injectCss();
+			injectPageCss();
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: zh, en: en }); }, "ui-pwa: dictionaries");
+			ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-pwa: panel dictionaries");
 			var controller = createController(ctx.get("connection"));
-
+			var tPage = function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } };
+			var cardInjected = function () {
+				return {
+					hooks: { pwaCfg: controller.store },
+					savePwaCfg: controller.save,
+					savePluginUi: controller.saveUi,
+					pageT: tPage,
+					entryT: tPage
+				};
+			};
+			syncSidebarEntry(ctx, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, store: controller.store, icon: PwaEntryIcon, menuRow: makeEntryMenuRow(PwaEntryIcon, ctx), t: tPage });
+			ctx.slots.inject("main", function () {
+				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: cardInjected }, PanelPage);
+			});
 			ctx.slots.inject("plugins.bundle.config", function () {
 				return ctx.slots.register({
 					name: "plugins.bundle.config",
 					key: "@ericality/dsh-pwa",
 					locale: NS,
-					inject: function () {
-						return {
-							hooks: { pwaCfg: controller.store },
-							savePwaCfg: controller.save
-						};
-					}
-				}, PwaConfigCard);
+					inject: cardInjected
+				}, PwaConfigCardWithEntry);
 			});
 		}
 

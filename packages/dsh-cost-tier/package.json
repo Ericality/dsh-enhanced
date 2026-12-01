@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-tier",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "时段规则库：高峰与低谷判定、节假日表与官方定价页锚点解析，纯函数零依赖。",
   "type": "module",
   "main": "lib/index.js",
@@ -31,9 +31,19 @@
     "data",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
-  "license": "BSD-3-Clause",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-cost-tier"
+  },
+  "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
   }

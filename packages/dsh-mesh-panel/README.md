@@ -1,32 +1,60 @@
-# dsh-mesh-panel
+# @ericality/dsh-mesh-panel
 
-安装：`dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.7`
+A multi-device mesh panel that pairs DSH instances and exposes peers read-only.
 
+多端互联面板：把多台设备配对成只读互联面板，在一台设备的界面里查看对端会话、状态与日志。
 
-多端互联面板：把多台设备配对成只读互联面板，在一台设备的界面里查看对端会话与运行状态。
+配对采用双向确认与证书指纹钉住，配对关系保存在本机；面板只读取对端数据，不写入对端。对端地址变化后会在下一次心跳时自动校正，适合多台设备互相查看的场景。
 
-安装：`dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.7`
+## 安装
 
-## 能力
+```sh
+dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.18
+```
 
-- 双向配对与指纹钉住，配对关系写在插件自有数据目录。
-- 代理优先：桌面端使用自带回环中继，浏览器端走 `/mesh` 中继。
-- 对端只读：面板只展示对端会话摘要与日志，不写入对端数据。
-- 地址自动校正：配对后对端地址变化会在下一次心跳时更新。
-- 自监听端口可配置，默认值见配置页。
+需要先安装共享底座 @ericality/dsh-host-compat。
+
+## 功能
+
+- 双向配对：一端生成配对码，另一端输入完成配对，双方需相互认可。
+- 证书指纹钉住：配对后记住对端证书指纹，指纹变化需重新确认，防止连接到错误设备。
+- 对端只读查看：查看对端会话摘要、运行状态与日志，不写入对端数据。
+- 地址自动校正：对端上报地址与观测地址不一致时，按心跳结果自动更新。
+- 自监听服务：对端以独立端口提供健康检查、配对与控制接口，浏览器经同源路径中继访问。
+- 面板管理：添加、重命名、重连与删除对端，并可查看中继日志。
+- 单机可用：未配对时面板照常打开，显示本机指纹与配对入口。
+- 入口开关：左栏「多端互联」默认显示，关闭后入口收进「更多」菜单。
 
 ## 配置
 
-插件页的配置项包括对端主机、监听端口与心跳间隔。对端主机按 `peer.example.com` 或 IP 填写，不要把生产域名写进默认值。
+面板内可调整的设置，保存后立即生效：
 
-## 数据
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| port | 8470 | 对端监听端口，也可用启动参数调整 |
+| publicBase | 空 | 对外基址，经反向代理或域名访问时填写；留空按请求推断 |
+| protocol | https | 自监听服务协议，https 使用自带证书 |
+| maxConcurrency | 32 | 同时处理的请求数上限 |
+| autoApprove | false | 打开后配对请求免人工确认，默认关闭 |
+| 左栏入口 | 显示 | 打开后左栏显示「多端互联」；关闭时收进「更多」菜单 |
 
-运行状态写在 `$DSH_HOME/plugin-data/mesh-panel/`，删除该目录等价于清空配对与缓存。
+对端地址示例：https://peer.example.com:8470/ 。填写对端实际可访问的地址，端口与对端监听端口一致。
 
-## 依赖
+## 与其他插件的关系
 
-宿主提供 `@deepseek-ai/dsh` 与 cordis；`@ericality/dsh-host-compat` 作为依赖自动安装，缺失时面板降级为单机模式。
+- 依赖：@ericality/dsh-host-compat，以 peer 方式引用。
+- 被依赖：无。
+- 可选协同：无。
+
+## 兼容性
+
+- DSH 宿主：^0.2.2-rc.1。
+- @ericality/dsh-host-compat：>=0.1.1 <0.2.0。
+- Node.js：>= 24.9.0。
+- 客户端 bundle：包含，平台为 web。
 
 ## 许可
 
-MIT
+MIT，见 LICENSE。
+
+更新日志见 [CHANGELOG.md](CHANGELOG.md)。

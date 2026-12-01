@@ -49,7 +49,7 @@ export const name = "dsh-host-compat";
 /** 宿主服务依赖：RPC 注册 + 客户端连接（apply 在 connection 就绪后执行，保证 §4.6 注册成功） */
 export const inject = ["connection", "webServer"];
 
-const VERSION = "0.1.2"; // 0.1.2: 增补 r6 agentTeams（团队成员判定 seam；契约登记与用户签待办）
+const VERSION = "0.1.10"; // 0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
 const CHANNEL = "/host-compat"; // §6
 const BANNER_KIND = "compat"; // §8（RD-7）
 const OWN_ID = "dsh-host-compat";
@@ -82,6 +82,23 @@ function statusRoot() {
 function statusPath() {
 	return join(statusRoot(), "compat-status.json");
 }
+
+/** 左栏入口等界面偏好（计划书 d.3）：独立 ui.json，只写本插件自有数据。 */
+const UI_FILE = process.env.DSH_HOST_COMPAT_UI_FILE || join(statusRoot(), "ui.json");
+const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
+function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
+function readUiPrefs() { try { return normalizeUi(JSON.parse(readFileSync(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; } }
+function writeUiPrefsSync(patch) {
+	const next = normalizeUi({ ...readUiPrefs(), ...(patch || {}) });
+	try {
+		mkdirSync(dirname(UI_FILE), { recursive: true });
+		const tmp = `${UI_FILE}.tmp`;
+		writeFileSync(tmp, JSON.stringify(next, null, 2));
+		renameSync(tmp, UI_FILE);
+		return { ok: true, ui: next };
+	} catch (err) { return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } }; }
+}
+
 /** §5 分片目录：`<root>/compat-status.d/<pluginId>.json` */
 function shardDir() {
 	return join(statusRoot(), "compat-status.d");
@@ -267,7 +284,7 @@ function scanInstalledDshPackages(nm) {
 			try {
 				const pkg = JSON.parse(readFileSync(join(nm, id, "package.json"), "utf8"));
 				if (!pkg || typeof pkg !== "object" || pkg.dsh === undefined) continue;
-				installed.set(id, { version: pkg.version || "unknown" });
+				installed.set(id, { version: pkg.version || "unknown", bundle: !!(pkg.dsh && pkg.dsh.bundle && pkg.dsh.bundle.patch) });
 			} catch { /* 非包目录 / 读不到 ⇒ 跳过 */ }
 		}
 	} catch { /* 目录不可读 ⇒ 空集 */ }
@@ -290,29 +307,40 @@ function unprobedPluginRows(knownIds) {
 			if (knownIds.has(id) || knownIds.has(base)) continue;
 			installed.set(id, meta);
 		}
-		// ② loader 里的 disabled 状态（用于区分"被版本门停用"与"仅未参与探测"）
+		// ② loader 状态：disabled（被版本门停用）／loaded（有 active 条目）—— 用于区分"未参与探测""未加载""共享库"
 		let disabled = new Set();
+		let loaded = new Set();
 		try {
 			const loader = rootCtx?.get?.("loader", false);
 			if (loader && typeof loader.entries === "function") {
 				for (const e of loader.entries()) {
 					const n = e?.options?.name;
-					if (typeof n === "string" && n && e?.disabled === true) disabled.add(n);
+					if (typeof n !== "string" || !n) continue;
+					if (e?.disabled === true) disabled.add(n);
+					else loaded.add(n);
 				}
 			}
-		} catch { disabled = new Set(); }
+		} catch { disabled = new Set(); loaded = new Set(); }
 		for (const [id, meta] of installed) {
-			const off = disabled.has(id) || disabled.has(String(id).split("/").pop());
-			rows.push({
-				id,
-				version: meta.version,
-				state: off ? "DISABLED-BY-PREFLIGHT" : "NOT-INSTRUMENTED",
-				missing: [],
-				blocked: [],
-				note: off
-					? "被 0.2.2 profile 兼容 preflight 停用（版本门；原文见 dsh 启动 stderr `disabling profile plugin`）⇒ 未运行、未自评"
-					: "未参与 host-compat 能力探测（无自评分片）⇒ **状态未知，不等于 OK**"
-			});
+			const short = String(id).split("/").pop();
+			const off = disabled.has(id) || disabled.has(short);
+			const isLoaded = loaded.has(id) || loaded.has(short);
+			const isLib = meta.bundle !== true;   // 无 dsh.bundle.patch ⇒ 共享库/非插件：不参与适配判定
+			let state, note, kind;
+			if (off) {
+				state = "DISABLED-BY-PREFLIGHT"; kind = "plugin";
+				note = "被 0.2.2 profile 兼容 preflight 停用（版本门；原文见 dsh 启动 stderr `disabling profile plugin`）⇒ 未运行、未自评";
+			} else if (isLib) {
+				state = "NOT-INSTRUMENTED"; kind = "lib";
+				note = "共享库/非插件（package.json 无 dsh.bundle.patch）⇒ 不参与适配判定";
+			} else if (!isLoaded) {
+				state = "NOT-INSTRUMENTED"; kind = "not-loaded";
+				note = "已装但当前未加载（不在 profile bundles 或未生效，如故意停用）⇒ 不判定健康";
+			} else {
+				state = "NOT-INSTRUMENTED"; kind = "plugin";
+				note = "未参与 host-compat 能力探测（无自评分片）⇒ **状态未知，不等于 OK**";
+			}
+			rows.push({ id, version: meta.version, state, missing: [], blocked: [], note, kind });
 		}
 	} catch { /* 目录不可读 ⇒ 只回已知项 */ }
 	return rows;
@@ -365,6 +393,7 @@ function refreshFiberDiags(entries) {
 function buildStatus() {
 	const info = hostInfo();
 	const plugins = readShards();
+	for (const plugin of plugins) { if (!plugin.kind) plugin.kind = "plugin"; }
 	let probedAt = null;
 	for (const plugin of plugins) if (plugin.probedAt && (!probedAt || plugin.probedAt > probedAt)) probedAt = plugin.probedAt;
 	// ★`#A60`：**分片存在但条目被 loader 停用** ⇒ 不得沿用旧分片冒充 OK（否则是"陈分片假绿"）
@@ -413,6 +442,7 @@ function buildStatus() {
 		_ghosts.push({
 			id: nm2,
 			version: "unknown",
+			kind: "plugin",
 			state: ph.phase === "failed" ? "BLOCKED" : "DEGRADED",
 			missing: [],
 			blocked: [],
@@ -445,6 +475,7 @@ function buildStatus() {
 		plugins: _all3.map((plugin) => ({
 			id: plugin.id,
 			version: plugin.version,
+			kind: plugin.kind || "plugin",
 			state: plugin.state,
 			missing: plugin.missing,
 			blocked: plugin.blocked,
@@ -525,7 +556,7 @@ export function report(result) {
  *   · `inject` 保持 `["connection"]` 不变；**不新增 RPC 通道、不新增宿主能力 key**（additive 面）。
  *   · 保留名 `status` / `dismiss`（§6 内置端点）⇒ 注册被拒（`{ok:false, reason:"reserved"}`）。
  */
-const RESERVED_ENDPOINTS = Object.freeze(["status", "dismiss"]);
+const RESERVED_ENDPOINTS = Object.freeze(["status", "dismiss", "ui.get", "ui.set"]);
 const endpointRegistry = new Map();
 
 /**
@@ -639,6 +670,21 @@ function rpcHandler(endpoint, payload) {
 			}
 			return { ok: true, value: { ok: true, dismiss } };
 		}
+		case "ui.get":
+			return { ok: true, value: { ui: readUiPrefs() } };
+		case "ui.set": {
+			const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+			if (!raw || typeof raw !== "object") return badRequest("缺少 ui 对象");
+			const patch = {};
+				for (const [k, v] of Object.entries(raw)) {
+					if (k !== "sidebarEntry") return badRequest(`未知字段 ui.${k}`);
+					if (typeof v !== "boolean") return badRequest("ui.sidebarEntry 必须是布尔值");
+					patch.sidebarEntry = v;
+				}
+				if (!Object.keys(patch).length) return badRequest("ui 没有可保存的字段");
+			const w = writeUiPrefsSync(patch);
+			return w.ok ? { ok: true, value: { ui: w.ui } } : w;
+		}
 		default: {
 			// P1-1 additive：**先查总线注册表**（通用端点注册；host-compat 不认识任何具体消费者）。
 			// 未注册 ⇒ **保持现行** `{ok:false,error:{code:"not-found"}}`（**不新增错误码**）。
@@ -676,16 +722,22 @@ function compatCardIdOf(sessionId) {
 }
 
 function bannerPayload(status, sessionId = null) {
-	const affected = status.plugins.filter((plugin) => plugin.state !== "OK");
+	// 契约 r8：横幅/面板的"降级"只算 DEGRADED/BLOCKED；未适配、库、未加载单列（不清零、不静默，但不冒充降级）
+	const affected = status.plugins.filter((plugin) => plugin.state === "DEGRADED" || plugin.state === "BLOCKED");
+	const notInstrumented = status.plugins.filter((plugin) => plugin.state === "NOT-INSTRUMENTED" && (plugin.kind || "plugin") === "plugin").length;
+	const notLoaded = status.plugins.filter((plugin) => (plugin.kind || "") === "not-loaded").length;
+	const libCount = status.plugins.filter((plugin) => (plugin.kind || "") === "lib").length;
 	const severity = status.state === "BLOCKED" ? "blocked" : "degraded";
-	const title = `插件适配状态：${affected.length} 项${severity === "blocked" ? "阻断" : "降级"}`;
+	const title = affected.length
+		? `插件适配状态：${affected.length} 项${severity === "blocked" ? "阻断" : "降级"}`
+		: `插件适配状态：OK（未适配 ${notInstrumented}，未加载 ${notLoaded}，库 ${libCount}）`;
 	// ★`#A58`：结构化条目（供对话内降级卡片逐项渲染）；`body` 保留**一行摘要**（旧客户端仍可读）
 	const adviceOf = (keys) => {
 		if (keys.some((k) => /eventTypeRegistry/.test(k))) return "装/修 host-compat（事件类型注册面）";
 		if (keys.some((k) => /projcache/.test(k))) return "检查 projcache 文件可读";
 		if (keys.some((k) => /agents/.test(k))) return "该功能已 fail-safe 停用，无需处理";
 		if (keys.some((k) => /rpcHandle|channel/.test(k))) return "通道未注册 ⇒ 待迁 /api 新面";
-		return "见 设置 → 本地插件 → 适配状态";
+		return "见插件页「宿主适配层」适配状态段";
 	};
 	const items = affected.map((plugin) => {
 		const keys = [...plugin.missing, ...plugin.blocked];
@@ -697,7 +749,7 @@ function bannerPayload(status, sessionId = null) {
 			advice: adviceOf(keys)
 		};
 	});
-	const body = items.map((it) => `${it.id} ${it.why}`).join("；");
+	const body = items.length ? items.map((it) => `${it.id} ${it.why}`).join("；") : `无降级；未适配 ${notInstrumented}、未加载 ${notLoaded}、库 ${libCount}（仅登记面板，不计入降级）`;
 	return {
 		// ---- §2 schema 必填键（P1-2）----
 		schemaVersion: 1,
@@ -1155,6 +1207,8 @@ export async function apply(ctx) {
 		try {
 			ensureFetchRoute("status", rpcHandler);
 			ensureFetchRoute("dismiss", rpcHandler);
+			ensureFetchRoute("ui.get", rpcHandler);
+			ensureFetchRoute("ui.set", rpcHandler);
 		} catch (err) {
 			warn(`自身端点 Fetch 路由注册异常: ${String(err?.message ?? err)}`);
 		}

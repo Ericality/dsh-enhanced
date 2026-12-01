@@ -1,7 +1,7 @@
 {
   "name": "@ericality/dsh-bg-image",
-  "version": "8.0.1",
-  "description": "页面背景壁纸：每日（Bing 直连）、文件夹随机（every/daily/interval）与自定义图片，服务端保存且所有浏览器统一。",
+  "version": "8.0.14",
+  "description": "页面背景壁纸：每日图片、文件夹随机与自定义图片，服务端保存且各浏览器一致。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -40,15 +40,13 @@
     "@deepseek-ai/dsh": "^0.2.2-rc.1",
     "@deepseek-ai/cordis": "~4.1.0",
     "@deepseek-ai/schemastery": "~3.19.0",
-    "react": "^18.2.0"
+    "react": "^18.2.0",
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     }
-  },
-  "dependencies": {
-    "@ericality/dsh-host-compat": "0.1.1"
   },
   "dshCompat": {
     "host": "^0.2.2-rc.1",
@@ -62,6 +60,7 @@
     "cordis.patch.yml",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "icon.svg"
   ],
@@ -69,9 +68,13 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Ericality/dsh-enhanced.git"
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-bg-image"
   },
   "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
   }

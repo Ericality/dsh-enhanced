@@ -1,60 +1,51 @@
 # @ericality/dsh-balance
 
-安装：`dsh plugin --profile web add @ericality/dsh-balance@0.1.2`
+Balance and cost dashboards for DSH sessions.
+余额与费用看板：实时余额、用量差值与费用估算。
 
-
-安装：`dsh plugin --profile web add @ericality/dsh-balance@0.1.2`
-
-
-Balance and cost dashboards for DSH — 斜杠命令 /balance /balance-detail /cost: 实时 DeepSeek 余额、间隔差值预估、累计用量与当前会话费用, 以结构化横幅展示 (零 token)。
+提供 `/balance`、`/balance-detail` 与 `/cost` 三个命令，分别查看账户余额与差值预估、token 明细与计算过程、当前会话费用估算。余额查询会访问官方接口，费用估算完全在本地完成。所有结果以横幅卡片返回，不写入模型历史，也不消耗模型 token。
 
 ## 安装
 
 ```sh
-npm i @ericality/dsh-balance
+dsh plugin --profile web add @ericality/dsh-balance@0.2.5
 ```
 
-> 需 dsh (DeepSeek Harness) 宿主环境；作为宿主插件加载 (server 插件, 无 client bundle)。
+前置：profile 顶层需已提供 `@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit` 与 `@ericality/dsh-cost-pricing`（单实例）；`@ericality/dsh-cost-tree` 与 `@ericality/dsh-reconcile` 为运行时依赖，随安装自动解决。横幅卡片由 `@ericality/dsh-notice-banner` 渲染。
 
 ## 功能
 
-- `/balance` — 简洁版: 实时余额 / 间隔 (时间范围+时段) / 本次差值预估 / 官方扣费 (kind=balance 横幅, mode=overview)。
-- `/balance-detail` — 详细版: token 差值明细 + 运算过程 + 定价来源 + 累计 (mode=detail)。
-- `/cost` — 当前会话费用预估 (纯本地, 不打官方 API; mode=session); 树口径: 有 subagent 后代时聚合自身 + 全部后代 (`dsh-cost-tree` 缺失自动降级单会话)。
-- 横幅为非 surface 会话事件: 不进模型历史、不消耗模型 token。
-- 定价: 官方定价页解析 → 缓存 (<30min) → 内置常量; 时段按北京高峰/低谷分类。
-- 快照状态文件用于计算与上次运行之间的差值。
-
-## 密钥与数据路径
-
-API 密钥解析顺序: `DEEPSEEK_API_KEY` 环境变量 → 凭证 YAML 文件。凭证文件默认指向宿主数据目录下的 `.credentials.yaml`, 可用环境变量覆盖:
-
-| 用途 | 默认 | 覆盖环境变量 |
-|---|---|---|
-| 凭证 YAML (含 `DEEPSEEK_API_KEY:` 字段) | `$DSH_HOME/.credentials.yaml` | `DSH_BALANCE_CREDENTIALS_FILE` |
-| 会话 projcache | `$DSH_HOME/storages/session_projcache.json` | `DSH_BALANCE_PROJCACHE_FILE` |
-| 快照/定价缓存 | `$DSH_HOME/balance-state.json` | `DSH_BALANCE_STATE_FILE` |
-
-> 建议优先用 `DEEPSEEK_API_KEY` 环境变量注入密钥; 凭证文件路径亦可用 `DSH_BALANCE_CREDENTIALS_FILE` 指向自定义位置。
-
+- `/balance`：查看实时余额、距上次查询的间隔、本次用量差值预估与官方扣费。
+- `/balance-detail`：查看 token 明细、运算过程与定价来源。
+- `/cost`：在本地估算当前会话费用；开启子 agent 汇总时会包含全部委托子会话。
+- 余额低于设置阈值时，在结果中附加提醒行。
+- 价格按官方定价页解析并缓存，按北京时间区分高峰与低谷；取价失败时回退到上一次缓存或内置价目。
+- 结果以横幅卡片返回，不占用模型上下文。
+- 支持在 设置 > 本地插件 中的配置卡调整阈值、缓存时长与子 agent 开关，保存后下一次命令即生效。
+- 可选在左栏显示独立入口，默认关闭，可在配置卡开启。
 
 ## 配置
 
-插件详情页有配置卡（Plugins 页 → 本插件 → 配置），保存后下一次命令或回合即按新配置执行，无需重启。
-配置落 `$DSH_HOME/plugin-data/balance/settings.json`（`schemaVersion 1`），读写端点 `/api/balance/config/get`、`/set`、`/reset`；坏值（负数、超范围、非数字、类型错）由服务端拒绝且原值不变。
-
-| 键 | 默认 | 说明 |
+| 键 | 默认值 | 说明 |
 |---|---|---|
-| `alertThresholdYuan` | `0` | 余额低于该值时 /balance 与 /balance-detail 多输出一行提醒；0 表示不提醒 |
-| `pricingCacheMinutes` | `30` | 价格缓存有效期（分钟），配得更短时强制刷新官方价目 |
-| `includeSubagents` | `true` | 关闭后 /cost 只统计当前会话，不含委托子会话 |
+| `alertThresholdYuan` | `0` | 余额低于该值时附加提醒；0 表示不提醒 |
+| `pricingCacheMinutes` | `30` | 价格缓存有效时长（分钟），配得更短时强制刷新 |
+| `includeSubagents` | `true` | 是否把委托子会话计入 `/cost` 汇总 |
+| `ui.sidebarEntry` | `false` | 是否在左栏显示独立入口 |
 
-## 依赖
+## 与其他插件的关系
 
-- peer (宿主提供): `@deepseek-ai/dsh-session`。
-- optionalDependencies: `@ericality/dsh-cost-tree` (/cost 树口径; 缺失自动降级)。
-- 横幅渲染依赖同仓插件 `@ericality/dsh-notice-banner`。
+- 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-pricing`（profile 顶层单实例）；`@ericality/dsh-cost-tree`、`@ericality/dsh-reconcile`（随包依赖）。
+- 被依赖：无。
+- 可选协同：`@ericality/dsh-notice-banner`（渲染横幅卡片；不可用时命令以文本返回同样内容）。
+
+## 兼容性
+
+- DSH 宿主：`^0.2.2-rc.1`。
+- `@ericality/dsh-host-compat`：`>=0.1.1 <0.2.0`。
+- Node.js：`>=24.9.0`。
+- 含 Web 客户端 bundle。
 
 ## 许可
 
-MIT
+MIT，见 LICENSE。更新日志见 [CHANGELOG.md](CHANGELOG.md)。

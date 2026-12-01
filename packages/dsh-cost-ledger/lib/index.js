@@ -4,9 +4,10 @@ import { createHash } from "node:crypto";
  *  口径 = **该卡既有身份输入**（同 `ctxKey` 同源）；本卡语义 = **每回合一张**（`turn`）⇒ 稳定身份，缺身份输入 ⇒ 显式 `null`（走旧路径，不伪造）。 */
 const _cardId = (ns, ...parts) => (parts.some((x) => x === null || x === undefined || x === "") ? null
 	: createHash("sha256").update([ns, ...parts].join("|")).digest("hex").slice(0, 32));
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { zstdDecompressSync } from "node:zlib";
 import { homedir } from "node:os";
-import { join as joinPath } from "node:path";
+import { dirname, join as joinPath } from "node:path";
 
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/cost-ledger/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
@@ -14,9 +15,40 @@ const PLUGIN_DATA = joinPath(DSH_HOME, "plugin-data", "cost-ledger");
 
 // ---------- 插件配置（/api/cost-ledger/config，落 plugin-data/cost-ledger/settings.json，schemaVersion 1） ----------
 const SETTINGS_FILE = process.env.DSH_COST_LEDGER_SETTINGS_FILE || joinPath(PLUGIN_DATA, "settings.json");
+/** 左栏入口等界面偏好（2026-11-27 插件统一优化 d.3）：独立 ui.json，只写本插件自有数据。 */
+const UI_FILE = process.env.DSH_COST_LEDGER_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
+const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
+function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
+async function readUiPrefs() { try { return normalizeUi(JSON.parse(await readFile(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; } }
+async function writeUiPrefs(patch) {
+	const next = normalizeUi({ ...(await readUiPrefs()), ...(patch || {}) });
+	try {
+		mkdirSync(dirname(UI_FILE), { recursive: true });
+		const tmp = `${UI_FILE}.tmp`;
+		await writeFile(tmp, JSON.stringify(next, null, 2));
+		await rename(tmp, UI_FILE);
+		return { ok: true, ui: next };
+	} catch (err) { return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } }; }
+}
 const SETTINGS_SCHEMA = 1;
 // 默认值 = 改造前常量（LEDGER_MAX_ENTRIES = 50），默认折叠/注入与旧行为一致
-const SETTINGS_DEFAULTS = Object.freeze({ maxEntriesPerSession: 50, defaultCollapsed: true, injectTurnCard: true });
+const SETTINGS_DEFAULTS = Object.freeze({ maxEntriesPerSession: 50, defaultCollapsed: true, injectTurnCard: true, quotaSources: [] });
+const QUOTA_KINDS = Object.freeze(["auto", "opencode", "deepseek", "none"]);
+/** 手动额度来源条目归一化（settings / RPC 共用；最多 20 条，非法条目丢弃）。 */
+function cleanQuotaSources(input) {
+	if (!Array.isArray(input)) return [];
+	const out = [];
+	for (const raw of input.slice(0, 20)) {
+		if (!raw || typeof raw !== "object") continue;
+		const id = String(raw.id ?? "").trim().slice(0, 80);
+		if (!id) continue;
+		const kind = QUOTA_KINDS.includes(raw.kind) ? raw.kind : "auto";
+		const name = String(raw.name ?? "").trim().slice(0, 80);
+		const ref = String(raw.ref ?? "").trim().slice(0, 64);
+		out.push({ id, name, kind, ref });
+	}
+	return out;
+}
 const SETTINGS_NUMBERS = Object.freeze({ maxEntriesPerSession: [5, 500] });
 const SETTINGS_BOOLS = Object.freeze(["defaultCollapsed", "injectTurnCard"]);
 const settingsState = { mtimeMs: -1, value: { ...SETTINGS_DEFAULTS } };
@@ -30,6 +62,7 @@ function cleanSettings(input) {
 		if (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max) out[key] = v;
 	}
 	for (const key of SETTINGS_BOOLS) if (typeof src[key] === "boolean") out[key] = src[key];
+	out.quotaSources = cleanQuotaSources(src.quotaSources);
 	return out;
 }
 
@@ -75,6 +108,9 @@ function validateSettings(payload) {
 		} else if (SETTINGS_BOOLS.includes(key)) {
 			if (typeof value !== "boolean") return { ok: false, message: `${key} 必须是布尔值` };
 			patch[key] = value;
+		} else if (key === "quotaSources") {
+			if (!Array.isArray(value)) return { ok: false, message: "quotaSources 必须是数组" };
+			patch.quotaSources = cleanQuotaSources(value);
 		} else {
 			return { ok: false, message: `未知字段 ${key}` };
 		}
@@ -88,6 +124,43 @@ function registerConfigApi(ctx) {
 	const handler = async (endpoint, payload) => {
 		try {
 			if (endpoint === "get") return { ok: true, value: { settings: await readSettings(), defaults: { ...SETTINGS_DEFAULTS } } };
+			if (endpoint === "quota/state") {
+				const settings = await readSettings();
+				const st = await loadQuotaState();
+				const attempts = Object.values(st.attempts || {});
+				const entries = [];
+				for (const e of (settings.quotaSources || [])) {
+					const ref = e.kind === "opencode" ? (e.ref || quotaDefaultRef("sub", e.id)) : e.kind === "deepseek" ? (e.ref || "DEEPSEEK_API_KEY") : "";
+					const refAvailable = ref ? !!(await readCredentialRef(ref)) : null;
+					const last = attempts.find((a) => quotaNorm(a.provider) === quotaNorm(e.id) || (e.name && quotaNorm(a.provider) === quotaNorm(e.name))) || null;
+					entries.push({ ...e, refResolved: ref, refAvailable, last });
+				}
+				const auto = attempts.filter((a) => !entries.some((e) => quotaNorm(a.provider) === quotaNorm(e.id) || (e.name && quotaNorm(a.provider) === quotaNorm(e.name))));
+				// 公共 provider 列表（宿主 llm 服务；用于配置卡自动带出 id/显示名；取不到就空，不报错）
+				const providers = [];
+				try {
+					const llm = ctx.get("llm");
+					const arr = llm && typeof llm.listProviders === "function" ? llm.listProviders() : null;
+					if (Array.isArray(arr)) {
+						for (const pv of arr) {
+							if (!pv) continue;
+							const id = String(pv.id || pv.provider || "");
+							if (!id) continue;
+							providers.push({ id, name: String(pv.name || pv.displayName || id) });
+						}
+					}
+				} catch { /* llm 服务不可用 ⇒ 仅返回空列表 */ }
+				return { ok: true, value: { entries, auto, providers } };
+			}
+			if (endpoint === "quota/test") {
+				const raw = payload && typeof payload === "object" && payload.entry && typeof payload.entry === "object" ? payload.entry : payload;
+				const clean = cleanQuotaSources([raw || {}])[0];
+				const provider = String((raw && raw.provider) || (clean && clean.id) || "").trim();
+				if (!provider) return { ok: false, error: { code: "bad-request", message: "缺少 provider" } };
+				const q = await fetchQuota(provider, clean ? [clean] : []);
+				void recordQuotaAttempt(q);
+				return { ok: true, value: { ok: q.kind === "balance" || q.kind === "sub", result: q } };
+			}
 			if (endpoint === "reset") {
 				const r = await writeSettings({ ...SETTINGS_DEFAULTS });
 				return r.ok ? { ok: true, value: { settings: r.settings, defaults: { ...SETTINGS_DEFAULTS } } } : { ok: false, error: { code: "internal", message: r.message } };
@@ -98,6 +171,20 @@ function registerConfigApi(ctx) {
 				const r = await writeSettings(v.patch);
 				return r.ok ? { ok: true, value: { settings: r.settings, defaults: { ...SETTINGS_DEFAULTS } } } : { ok: false, error: { code: "internal", message: r.message } };
 			}
+			if (endpoint === "ui.get") return { ok: true, value: { ui: await readUiPrefs() } };
+			if (endpoint === "ui.set") {
+				const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+				if (!raw || typeof raw !== "object") return { ok: false, error: { code: "bad-request", message: "缺少 ui 对象" } };
+				const patch = {};
+				for (const [k, v] of Object.entries(raw)) {
+					if (k !== "sidebarEntry") return { ok: false, error: { code: "bad-request", message: "未知字段 ui." + k } };
+					if (typeof v !== "boolean") return { ok: false, error: { code: "bad-request", message: "ui.sidebarEntry 必须是布尔值" } };
+					patch.sidebarEntry = v;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "ui 没有可保存的字段" } };
+				const w = await writeUiPrefs(patch);
+				return w.ok ? { ok: true, value: { ui: w.ui } } : w;
+			}
 			return { ok: false, error: { code: "bad-request", message: `未知端点 ${endpoint}` } };
 		} catch (err) {
 			ctx.logger?.warn?.(`dsh-cost-ledger: /api/cost-ledger/config ${endpoint} 失败: ${String(err?.message ?? err)}`);
@@ -106,7 +193,7 @@ function registerConfigApi(ctx) {
 	};
 	import("@ericality/dsh-host-compat/seams").then((seams) => {
 		if (typeof seams?.channelFace !== "function") { ctx.logger?.warn?.("dsh-cost-ledger: host-compat 未提供 channelFace，/api/cost-ledger/config 不可用"); return; }
-		const face = seams.channelFace(ctx, "/cost-ledger/config", ["get", "set", "reset"], handler);
+		const face = seams.channelFace(ctx, "/cost-ledger/config", ["get", "set", "reset", "ui.get", "ui.set", "quota/state", "quota/test"], handler);
 		if (!face?.ok) ctx.logger?.warn?.(`dsh-cost-ledger: /api/cost-ledger/config 注册失败 ${JSON.stringify(face?.results ?? [])}`);
 	}).catch((err) => { ctx.logger?.warn?.(`dsh-cost-ledger: host-compat 加载失败 ${String(err?.message ?? err)}`); });
 }
@@ -152,7 +239,7 @@ const PROJCACHE_SHARD_DIR = joinPath(DSH_HOME, "storages", "session_projcache", 
 
 // ================= host-compat 能力声明 (阶段 1 契约 §3; RD-1) =================
 /** 本插件声明需要的能力 (§3 key; 必须与 package.json `dshCompat.seams` 集合相等 — RD-1) */
-const REQUIRES = ["sessionAppend", "eventTypeRegistry", "projcache", "commands", "tools"]; // `#A59`: 通道面走 channelFace
+const REQUIRES = ["sessionAppend", "eventTypeRegistry", "projcache", "rpcHandle", "commands", "tools"]; // ★RD-1：注册仍有 seamFn("rpcHandle") 的 fail-safe 回退路径 ⇒ REQUIRES 必须 == dshCompat.seams；#A59 的通道面走 channelFace 不变
 /** 缺这些能力 ⇒ BLOCKED (§3/D1: 缺失会写坏数据 — 未注册事件类型进会话日志 ⇒ 会话无法加载) */
 /** 缺这些能力 ⇒ **路径级** BLOCKED (RD-20; 与 package.json `dshCompat.blocked` 同源, 此处仅为"读 package.json 失败"时的回退) */
 const BLOCKED_FALLBACK = ["eventTypeRegistry"];
@@ -298,15 +385,170 @@ async function readProjcacheAll() {
 async function readProjcacheOne(sid) {
 	try { return await (await pricingLib()).readProjcacheOne(sid); } catch { return null; }
 }
-/** 时段判定 (逐字复刻口径): 共享库已加载 ⇒ tierOf(Date.now()); 缺库 ⇒ 降级垫片同规则 */
+/** 时段判定 (逐字复刻口径): 共享库已加载 ⇒ tierOf(ms); 缺库 ⇒ 降级垫片同规则（保守 peak） */
 function tierOf(ms) {
 	const f = pricingMod?.tierOf;
 	return typeof f === "function" ? f(ms) : DEGRADED_PRICING.tierOf(ms);
+}
+/** 时段判据健康态（v0.3.9：缺 cost-tier / 未预热 ⇒ 降级＝保守 peak，必须卡片可见）。
+ *  来源：`@ericality/dsh-cost-pricing` 的 `tierHealth()`（权威在 `@ericality/dsh-cost-tier`）；
+ *  共享库整体缺失 ⇒ 垫片恒集 `degraded`。本插件**不自算时段**（批2a 口径）。 */
+function tierHealthNow() {
+	try {
+		const h = pricingMod?.tierHealth;
+		if (typeof h === "function") { const r = h(); return { degraded: r?.degraded === true, reasons: Array.isArray(r?.reasons) ? r.reasons : [], authority: r?.authority ?? "@ericality/dsh-cost-tier" }; }
+		if (pricingMod) return { degraded: true, reasons: ["共享取价库无 tierHealth ⇒ 无法确认时段判据就绪"], authority: "unknown" };
+	} catch { /* 落到垫片 */ }
+	return { degraded: DEGRADED_PRICING.degraded === true, reasons: [...DEGRADED_PRICING.reasons], authority: "@ericality/dsh-cost-tier" };
 }
 /** 计费 (RD-30): 共享库 costOf(totals, price, {reasoning}); 缺库 ⇒ 降级垫片同算式 */
 function costOf(totals, price, opts) {
 	const f = pricingMod?.costOf;
 	return typeof f === "function" ? f(totals, price, opts) : DEGRADED_PRICING.costOf(totals, price, opts);
+}
+
+// ================= v0.3.9 峰谷分段计价（用户 2026-11-26 00:00 报告「跨峰谷/跨天金额不准」） =================
+// 定因（事实见 log/迁移/W10-修复/2026-11-26-W10l-cost-ledger-峰谷分段.md）：0.3.8 及以前
+//   ①`total = costOf(projcache 累计 tokens, 写账时刻那一档单价)` —— 会话一旦跨峰谷/跨天，
+//     历史用量被**当前时段单价整笔重算** ⇒ 峰段按谷价少算、谷段按峰价多算；
+//   ②`delta = total − 上条 total` 因此跟着失真；③`session_cost`/`/cost-now` 同病。
+// 可精确到「每次模型请求」的依据（2026-11-26 现读，26/26 真实跨时段会话逐字段相等）：
+//   宿主每次模型请求都有一条结算事件（`assistant/message` 直带 `data.usage`；`assistant/attempt`
+//   的 usage 在 `stream` 末帧），事件自带 `time`（`Session.append` 落 `time: Date.now()`，毫秒），
+//   宿主 `dsh-token-meter` 的 tokenUsage 投影对同一 `(turn,step)` **替换**、`llm/retry-started` **重置槽位**；
+//   本插件按下述同规则折叠逐请求求和，与 projcache `rows.tokenUsage.val.totals` 逐字段相等
+//   ⇒ 按**请求结算时刻**定档是精确的（不按回合时长比例拆分）。
+// 口径（卡片/工具文本如实标注）：
+//   · 每笔请求 = 其结算事件 `time` 所属时段（唯一权威 `@ericality/dsh-cost-tier`，经 cost-pricing 转发）；
+//   · 跨边界的那一笔**整笔**归其完成时刻，误差上界 = 单个请求时长（不臆造更细的拆分）；
+//   · 累计金额 = 上条已结算 total + 本次增量（**绝不用当前时段单价重算历史**）；
+//   · 观察不到的历史/停机窗口 token（插件未运行、观测缓存被淘汰、projcache 滞后）
+//     ⇒ 记 `未归属` 桶，**保守按高峰价**计并具名标注（不静默、不假装精确）。
+/** 分档键（`unknown` = 未归属，按高峰价保守计） */
+const TIER_KEYS = Object.freeze(["peak", "offpeak", "unknown"]);
+const zeroTok = () => ({ u: 0, r: 0, w: 0, o: 0 });
+const zeroByTier = () => ({ peak: zeroTok(), offpeak: zeroTok(), unknown: zeroTok() });
+const TOK_FIELDS = Object.freeze(["u", "r", "w", "o"]);
+/** 本进程实例标识：跨重启/重载后 `obs`（本实例累计观测）不可与上条比较 ⇒ 换实例即不取基线 */
+const INSTANCE_ID = createHash("sha256").update(`${process.pid}|${Date.now()}|${Math.random()}`).digest("hex").slice(0, 12);
+/** 逐会话「逐请求」观测累计（本实例内；技能同 ledgerEventCache 量级，FIFO 淘汰） */
+const REQ_METER_MAX = 300;
+const reqMeters = new Map(); // sid -> { tokens: {peak,offpeak,unknown}, reasoning: {peak,offpeak,unknown}, lastKey, lastTok, lastTier, lastReasoning }
+function reqMeter(sid) {
+	let m = reqMeters.get(sid);
+	if (!m) {
+		m = { tokens: zeroByTier(), reasoning: { peak: 0, offpeak: 0, unknown: 0 }, lastKey: null, lastTok: null, lastTier: null, lastReasoning: 0 };
+		reqMeters.set(sid, m);
+		if (reqMeters.size > REQ_METER_MAX) reqMeters.delete(reqMeters.keys().next().value);
+	}
+	return m;
+}
+/** 逐请求记账：与宿主 tokenUsage 投影同规则（同 (turn,step) 替换；llm/retry-started 重置槽位）。
+ *  **只用事件自带 time**（不用 Date.now()）；时段判定走 tierOf（cost-tier 权威）。 */
+function meterEvent(session, event) {
+	try {
+		const sid = String(session?.id ?? "");
+		if (!sid || !event?.type) return;
+		const m = reqMeter(sid);
+		if (event.type === "llm/retry-started") { m.lastKey = null; m.lastTok = null; m.lastTier = null; m.lastReasoning = 0; return; }
+		const usage = settlementUsage(event);
+		if (!usage) return;
+		const tok = { u: usage.inputTokens ?? 0, r: usage.cacheReadTokens ?? 0, w: usage.cacheWriteTokens ?? 0, o: usage.outputTokens ?? 0 };
+		const reasoning = usage.reasoningTokens ?? 0;
+		const key = `${event.data?.turn ?? "?"}:${event.data?.step ?? "?"}`;
+		const tier = tierOf(Number.isFinite(event.time) ? event.time : Date.now());
+		// 同一 (turn,step) 的后续样本替换前一样本（前一样本可能落在另一档 ⇒ 从原档扣回）
+		if (m.lastKey === key && m.lastTok && m.lastTier) {
+			const prevBucket = m.tokens[m.lastTier] ?? m.tokens.unknown;
+			for (const f of TOK_FIELDS) prevBucket[f] -= m.lastTok[f] ?? 0;
+			m.reasoning[m.lastTier] = Math.max(0, (m.reasoning[m.lastTier] ?? 0) - (m.lastReasoning ?? 0));
+		}
+		const bucket = m.tokens[tier] ?? (m.tokens[tier] = zeroTok());
+		for (const f of TOK_FIELDS) bucket[f] += tok[f];
+		m.reasoning[tier] = (m.reasoning[tier] ?? 0) + reasoning;
+		m.lastKey = key; m.lastTok = tok; m.lastTier = tier; m.lastReasoning = reasoning;
+	} catch { /* ignore */ }
+}
+/** 本实例观测快照（写进账本条目，供下一条取基线/审计） */
+function meterSnapshot(sid) {
+	const m = reqMeters.get(String(sid ?? ""));
+	if (!m) return { inst: INSTANCE_ID, tokens: zeroByTier(), reasoning: { peak: 0, offpeak: 0, unknown: 0 } };
+	const tokens = zeroByTier();
+	for (const t of TIER_KEYS) for (const f of TOK_FIELDS) tokens[t][f] = Math.max(0, m.tokens[t]?.[f] ?? 0);
+	const reasoning = { peak: Math.max(0, m.reasoning.peak ?? 0), offpeak: Math.max(0, m.reasoning.offpeak ?? 0), unknown: Math.max(0, m.reasoning.unknown ?? 0) };
+	return { inst: INSTANCE_ID, tokens, reasoning };
+}
+/** 把 total 个 token 按观测到的档位分布分摊；和**恒等于** total（余数给观测最多的一档）。
+ *  `availTier` 之和 ≥ total 时等比缩放（仅 projcache 滞后臂会走到），不虚构第三档。 */
+export function splitByTier(total, availTier) {
+	const out = { peak: 0, offpeak: 0, unknown: 0 };
+	const n = Number.isFinite(total) && total > 0 ? Math.round(total) : 0;
+	if (n <= 0) return out;
+	const src = TIER_KEYS.map((k) => ({ k, v: Math.max(0, Math.round(availTier?.[k] ?? 0)) }));
+	const sum = src.reduce((a, x) => a + x.v, 0);
+	if (sum <= 0) return out;
+	if (sum <= n) { for (const x of src) out[x.k] = x.v; return out; }
+	let assigned = 0;
+	for (const x of src) { out[x.k] = Math.floor((x.v * n) / sum); assigned += out[x.k]; }
+	const top = src.slice().sort((a, b) => b.v - a.v)[0];
+	out[top.k] += n - assigned;
+	return out;
+}
+/**
+ * 纯函数：峰谷分段计价（离线判据与线上同源；无 IO、无时间读取）。
+ * @param {object} o
+ * @param {object|null} o.usage projcache 累计 totals（权威 token 口径）
+ * @param {object|null} o.prev 上一条账本条目（取已结算 total 与 token/分档基线）
+ * @param {object|null} o.obs 本实例逐请求观测快照 { inst, tokens:{peak,offpeak,unknown}, reasoning:{...} }
+ * @param {object} o.prices { peak:{inputMiss,inputHit,output}, offpeak:{...} }
+ * @param {number} [o.reasoning] reasoning 累计值（carry 口径）
+ * @param {boolean} [o.tierDegraded] 时段判据降级（缺 cost-tier 等）
+ * @returns {{total:number, totalInc:number, incByTier:object, incCostByTier:object, residual:object,
+ *   residualCost:number, tiers:object, mode:string, lag:boolean, reasoningDelta:number, reasoningByTier:object, degraded:boolean}}
+ */
+export function tierAccounting({ usage = null, prev = null, obs = null, prices, reasoning = 0, tierDegraded = false }) {
+	const priceOf = (t) => prices?.[t] ?? prices?.peak ?? { inputMiss: 0, inputHit: 0, output: 0 };
+	const cum = { u: Number(usage?.uncachedInputTokens) || 0, r: Number(usage?.cacheReadTokens) || 0, w: Number(usage?.cacheWriteTokens) || 0, o: Number(usage?.outputTokens) || 0 };
+	const prevCum = { u: Number(prev?.u) || 0, r: Number(prev?.r) || 0, w: Number(prev?.w) || 0, o: Number(prev?.o) || 0 };
+	const inc = { u: Math.max(0, cum.u - prevCum.u), r: Math.max(0, cum.r - prevCum.r), w: Math.max(0, cum.w - prevCum.w), o: Math.max(0, cum.o - prevCum.o) };
+	// 观测基线：只有同一进程实例的 `obs` 才能与上条 `obs` 相减（重启/重载后本实例观测从 0 起算）
+	const sameInst = !!(prev && obs && prev.obsInst && obs.inst && prev.obsInst === obs.inst);
+	const prevObs = sameInst ? (prev.obs ?? null) : null;
+	const obsTok = { peak: obs?.tokens?.peak ?? zeroTok(), offpeak: obs?.tokens?.offpeak ?? zeroTok(), unknown: obs?.tokens?.unknown ?? zeroTok() };
+	const obsReason = { peak: obs?.reasoning?.peak ?? 0, offpeak: obs?.reasoning?.offpeak ?? 0, unknown: obs?.reasoning?.unknown ?? 0 };
+	const dObs = zeroByTier();
+	for (const t of TIER_KEYS) for (const f of TOK_FIELDS) dObs[t][f] = Math.max(0, (obsTok[t]?.[f] ?? 0) - (prevObs?.tokens?.[t]?.[f] ?? 0));
+	const incByTier = zeroByTier();
+	const residual = zeroTok();
+	let lag = false;
+	for (const f of TOK_FIELDS) {
+		const avail = TIER_KEYS.reduce((a, t) => a + dObs[t][f], 0);
+		if (avail > inc[f]) lag = true;                       // projcache 尚滞后于已观测事件
+		const attributed = Math.min(inc[f], avail);
+		const dist = splitByTier(attributed, { peak: dObs.peak[f], offpeak: dObs.offpeak[f], unknown: dObs.unknown[f] });
+		for (const t of TIER_KEYS) incByTier[t][f] = dist[t];
+		residual[f] = inc[f] - attributed;
+	}
+	// reasoning 增量：累计 carry 值的增量，按观测到的档位分布分摊（残差同样归未归属档）
+	const rInc = Math.max(0, (Number(reasoning) || 0) - (Number(prev?.reasoning) || 0));
+	const rDeltaObs = { peak: 0, offpeak: 0, unknown: 0 };
+	for (const t of TIER_KEYS) rDeltaObs[t] = Math.max(0, (obsReason[t] ?? 0) - (prevObs?.reasoning?.[t] ?? 0));
+	const reasoningByTier = splitByTier(rInc, rDeltaObs);
+	// 计费库入参是宿主长字段名（uncachedInputTokens/cacheReadTokens/…），分档桶用短名 ⇒ 这里换算
+	const toTotals = (b) => ({ uncachedInputTokens: b?.u ?? 0, cacheReadTokens: b?.r ?? 0, cacheWriteTokens: b?.w ?? 0, outputTokens: b?.o ?? 0 });
+	const incCostByTier = { peak: 0, offpeak: 0, unknown: 0 };
+	for (const t of TIER_KEYS) incCostByTier[t] = costOf(toTotals(incByTier[t]), priceOf(t), { reasoning: reasoningByTier[t] });
+	const residualCost = costOf(toTotals(residual), priceOf("peak"), {});   // 未归属 ⇒ 保守按高峰价
+	const totalInc = incCostByTier.peak + incCostByTier.offpeak + incCostByTier.unknown + residualCost;
+	const total = (Number(prev?.total) || 0) + totalInc;
+	// 累计分档 token（跨条目单调累计，审计/展示用；历史已结算额仍以 prev.total 为准，不重算）
+	const tiers = zeroByTier();
+	for (const t of TIER_KEYS) for (const f of TOK_FIELDS) tiers[t][f] = Math.max(0, (prev?.tiers?.[t]?.[f] ?? 0)) + incByTier[t][f];
+	for (const f of TOK_FIELDS) tiers.unknown[f] += residual[f];
+	const residualSum = residual.u + residual.r + residual.w + residual.o;
+	const attributedSum = TOK_FIELDS.reduce((a, f) => a + inc[f], 0) - residualSum;
+	const mode = residualSum <= 0 ? "request" : (attributedSum > 0 ? "partial" : "no-observation");
+	return { total, totalInc, incByTier, incCostByTier, residual, residualCost, tiers, mode, lag, reasoningDelta: rInc, reasoningByTier, degraded: tierDegraded === true };
 }
 
 const LEDGER_FILE = joinPath(PLUGIN_DATA, "cost-ledger.json");
@@ -329,6 +571,379 @@ function beijingMd(iso) {
 	try { return new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString().slice(5, 16).replace("T", " "); } catch { return ""; }
 }
 
+// ── 额度快照（2026-11-27 账本卡重设计 段1；预研 docs/协作任务/账本卡重设计/预研-额度快照.md） ──
+// 口径：写卡时刻取一次，随 payload 固定；客户端只渲染，不轮询、不重取（判据 8）。
+// 来源优先级（2026-11-27 追加，用户拍板）：
+//   ① 手动指定（settings.quotaSources：provider id 优先、显示名归一化兜底；kind=auto/opencode/deepseek/none）
+//   ② 自动：opencode-go[-N] 走订阅额度接口（OPENCODE_GO[_N]_API_KEY）；
+//      deepseek-official/deepseek 走官方余额接口（DEEPSEEK_API_KEY）；其余具名「额度未适配」。
+//   失败文案：手动指定失败 ⇒ 额度获取失败；自动匹配失败 ⇒ 额度未取到；provider 未知 ⇒ 额度获取失败。
+//   最近一次 provider 落 plugin-data/cost-ledger/quota-state.json（重载后可兜底）；最近取数结果同理（供设置详情页）。
+// 凭据边界：只读（env 优先，其次 $DSH_HOME/.credentials.yaml 的 refs；不回显、不写、不落地）。
+const QUOTA_TIMEOUT_MS = 6000;   // 2026-11-27 实测 opencode usage 接口 2.6–3.7s，2.5s 会误报超时
+const QUOTA_BALANCE_URL = "https://api.deepseek.com/user/balance";
+const QUOTA_USAGE_URL = "https://opencode.ai/zen/go/v1/usage";
+const QUOTA_CREDENTIALS_FILE = process.env.DSH_CREDENTIALS_FILE || joinPath(DSH_HOME, ".credentials.yaml");
+const QUOTA_STATE_FILE = process.env.DSH_COST_LEDGER_QUOTA_STATE_FILE || joinPath(PLUGIN_DATA, "quota-state.json");
+
+/** 归一化比较键（provider id / 显示名共用）：小写、去空白/下划线/连字符。 */
+function quotaNorm(v) { return String(v ?? "").toLowerCase().replace(/[\s_\-]+/g, ""); }
+
+/** 凭据 ref 只读解析：env 优先，其次 .credentials.yaml 行式 refs；失败返回空串（不抛、不回显）。 */
+async function readCredentialRef(name) {
+	try {
+		const fromEnv = process.env[name];
+		if (typeof fromEnv === "string" && fromEnv.trim()) return fromEnv.trim();
+	} catch { /* ignore */ }
+	try {
+		const txt = await readFile(QUOTA_CREDENTIALS_FILE, "utf8");
+		const m = txt.match(new RegExp("^\\s*" + name + ":\\s*(\\S+)\\s*$", "m"));
+		return m ? m[1] : "";
+	} catch { return ""; }
+}
+
+/** 默认凭据 ref：opencode-go[-N] 的序号推 OPENCODE_GO[_N]_API_KEY；余额固定 DEEPSEEK_API_KEY。 */
+function quotaDefaultRef(kind, provider) {
+	if (kind === "balance") return "DEEPSEEK_API_KEY";
+	const m = String(provider || "").match(/^opencode-go(?:-(\d+))?$/i);
+	const suffix = m && m[1] ? m[1] : "";
+	return suffix ? "OPENCODE_GO_" + suffix + "_API_KEY" : "OPENCODE_GO_API_KEY";
+}
+
+/** provider → 取数源（纯函数，离线判据同源）。quotaSources = settings.quotaSources（手动优先）。 */
+export function quotaSourceOf(provider, quotaSources) {
+	const p = String(provider || "").trim();
+	const sources = Array.isArray(quotaSources) ? quotaSources : [];
+	const pn = quotaNorm(p);
+	let manual = null;
+	if (pn) {
+		for (const entry of sources) {
+			if (!entry || typeof entry !== "object") continue;
+			const idn = quotaNorm(entry.id);
+			const namen = quotaNorm(entry.name);
+			const idHit = !!idn && idn === pn;
+			const nameHit = !!namen && namen.length >= 3 && (namen === pn || pn.includes(namen) || namen.includes(pn));
+			if (idHit || nameHit) { manual = entry; break; }
+		}
+	}
+	if (!p) return { kind: "unknown", reason: "本回合 provider 未知", manual: false };
+	const mk = manual && manual.kind;
+	if (mk === "none") return { kind: "na", reason: "手动指定不取额度", manual: true, entry: manual.id };
+	if (mk === "opencode") return { kind: "sub", ref: (manual.ref || quotaDefaultRef("sub", p)), manual: true, entry: manual.id };
+	if (mk === "deepseek") return { kind: "balance", ref: (manual.ref || "DEEPSEEK_API_KEY"), manual: true, entry: manual.id };
+	if (p === "deepseek-official" || p === "deepseek") return { kind: "balance", ref: "DEEPSEEK_API_KEY", manual: false };
+	const m = p.match(/^opencode-go(?:-(\d+))?$/i);
+	if (m) {
+		const suffix = m[1] || "";
+		return { kind: "sub", ref: suffix ? "OPENCODE_GO_" + suffix + "_API_KEY" : "OPENCODE_GO_API_KEY", account: suffix || "1", manual: false };
+	}
+	return { kind: "na", reason: "provider " + p + " 未适配额度接口", manual: false };
+}
+
+const quotaYuan = (n) => "¥" + (Math.round(n * 100) / 100).toFixed(2);
+/** 额度快照的短注（折叠行 stat.note 用；异步占位也用同一套文案）。 */
+function quotaNoteShort(q) {
+	if (!q) return "取数失败";
+	if (q.kind === "balance") return "官方余额";
+	if (q.kind === "sub") return "订阅读数";
+	if (q.kind === "na") return "接口未适配";
+	if (q.kind === "pending") return "查询中";
+	return q.manual === true ? "获取失败" : "取数失败";
+}
+
+// ── 最近 provider / 最近取数结果（落盘，供重载兜底与设置详情页；只写本插件自有数据） ──
+const quotaState = { loaded: false, loading: null, data: { sessions: {}, attempts: {} }, timer: null };
+async function loadQuotaState() {
+	if (quotaState.loaded) return quotaState.data;
+	if (quotaState.loading) return quotaState.loading;
+	quotaState.loading = (async () => {
+		try {
+			const raw = JSON.parse(await readFile(QUOTA_STATE_FILE, "utf8"));
+			if (raw && typeof raw === "object") {
+				if (raw.sessions && typeof raw.sessions === "object") quotaState.data.sessions = raw.sessions;
+				if (raw.attempts && typeof raw.attempts === "object") quotaState.data.attempts = raw.attempts;
+			}
+		} catch { /* 首次/坏文件 ⇒ 空态 */ }
+		quotaState.loaded = true;
+		quotaState.loading = null;
+		return quotaState.data;
+	})();
+	return quotaState.loading;
+}
+function scheduleQuotaFlush() {
+	if (quotaState.timer) return;
+	quotaState.timer = setTimeout(() => { quotaState.timer = null; void flushQuotaState(); }, 800);
+}
+async function flushQuotaState() {
+	try {
+		mkdirSync(PLUGIN_DATA, { recursive: true });
+		const tmp = QUOTA_STATE_FILE + ".tmp";
+		await writeFile(tmp, JSON.stringify({ schemaVersion: 1, ...quotaState.data }, null, 2));
+		await rename(tmp, QUOTA_STATE_FILE);
+	} catch { /* 落盘失败不影响记账/发卡 */ }
+}
+/** 记本会话最近 provider（缓存命中即写内存；异步落盘节流）。 */
+function rememberSessionProvider(sid, provider, model) {
+	if (!sid || !provider) return;
+	quotaState.data.sessions[String(sid)] = { provider, model: model || "", at: Date.now() };
+	scheduleQuotaFlush();
+}
+/** 记一次取数结果（设置详情页展示；最多保留 20 个 provider）。 */
+async function recordQuotaAttempt(q) {
+	try {
+		await loadQuotaState();
+		const key = String(q.provider || "(unknown)");
+		quotaState.data.attempts[key] = {
+			provider: String(q.provider || ""),
+			at: Number.isFinite(q.at) ? q.at : Date.now(),
+			kind: String(q.kind || ""),
+			manual: q.manual === true,
+			ok: q.kind === "balance" || q.kind === "sub",
+			text: String(q.text || ""),
+			detail: String(q.detail || "").slice(0, 400)
+		};
+		const keys = Object.keys(quotaState.data.attempts);
+		if (keys.length > 20) delete quotaState.data.attempts[keys[0]];
+		scheduleQuotaFlush();
+	} catch { /* ignore */ }
+}
+// ── 会话日志逐请求 usage（公共口径；2026-11-27 用户要求：按每条请求的时间算峰谷，不靠插件私有累计） ──
+/** 解全部 zstd 帧（会话日志按批追加；整文件通常 ≤ 数 MB，直接全解）。 */
+function decodeZstdAll(buf) {
+	try {
+		const MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+		const offsets = [];
+		let i = buf.indexOf(MAGIC, 0);
+		while (i !== -1) { offsets.push(i); i = buf.indexOf(MAGIC, i + 4); }
+		if (offsets.length <= 1) {
+			try { return zstdDecompressSync(buf).toString("utf8"); } catch { return ""; }
+		}
+		offsets.push(buf.length);
+		const parts = [];
+		for (let k = 0; k < offsets.length - 1; k++) {
+			try { parts.push(zstdDecompressSync(buf.subarray(offsets[k], offsets[k + 1])).toString("utf8")); } catch { /* 假边界 */ }
+		}
+		return parts.join("");
+	} catch { return ""; }
+}
+/** 读会话日志文本（zstd 多帧或明文；找不到返回空串）。 */
+async function readSessionLogText(sid) {
+	try {
+		const root = joinPath(DSH_HOME, "sessions");
+		for (const dir of readdirSync(root)) {
+			const z = joinPath(root, dir, String(sid), "session.v4.jsonl.zstd");
+			if (existsSync(z)) return decodeZstdAll(await readFile(z));
+			const plain = joinPath(root, dir, String(sid), "session.v4.jsonl");
+			if (existsSync(plain)) return await readFile(plain, "utf8");
+		}
+	} catch { /* ignore */ }
+	return "";
+}
+/** 按会话日志里本回合每条 assistant/message|attempt 的 event.time 归峰/谷，返回 meterSnapshot 同形绝对观测。
+ *  inst 唯一 ⇒ tierAccounting 视作"本回合绝对观测"（不受插件重载/实例基线影响）。 */
+async function readTurnUsageFromLog(sid, turn) {
+	try {
+		if (!Number.isInteger(turn)) return null;
+		const text = await readSessionLogText(sid);
+		if (!text) return null;
+		// 时段权威未就绪时 tierOf 会保守返回 peak ⇒ 先加载取价库并预热（正常运行路径已由 resolvePrices 完成）
+		try { await pricingLib(); } catch { /* 加载失败 ⇒ 垫片保守 peak */ }
+		const tokens = zeroByTier();
+		const reasoning = { peak: 0, offpeak: 0, unknown: 0 };
+		const lastByStep = new Map();   // turn:step -> { tier, tok, rs }（同一步多份 usage ⇒ 后到覆盖）
+		let hits = 0;
+		for (const line of text.split("\n")) {
+			if (!line) continue;
+			let j;
+			try { j = JSON.parse(line); } catch { continue; }
+			if (!j || (j.type !== "assistant/message" && j.type !== "assistant/attempt")) continue;
+			const d = j.data || {};
+			if (Number(d.turn) !== turn) continue;
+			let usage = d.usage;
+			if (!usage && Array.isArray(d.stream)) {
+				for (let si = d.stream.length - 1; si >= 0; si--) {
+					const rec = d.stream[si];
+					if (rec && rec.type === "chunk" && rec.chunk && rec.chunk.type === "usage" && rec.chunk.usage) { usage = rec.chunk.usage; break; }
+				}
+			}
+			if (!usage || typeof usage !== "object") continue;
+			hits++;
+			const tok = { u: usage.inputTokens ?? 0, r: usage.cacheReadTokens ?? 0, w: usage.cacheWriteTokens ?? 0, o: usage.outputTokens ?? 0 };
+			const rs = usage.reasoningTokens ?? 0;
+			const tierKey = tierOf(Number.isFinite(j.time) ? j.time : Date.now());
+			const tier = TIER_KEYS.includes(tierKey) ? tierKey : "unknown";
+			const stepKey = String(d.turn) + ":" + String(d.step);
+			const prev = lastByStep.get(stepKey);
+			if (prev) {
+				for (const f of TOK_FIELDS) tokens[prev.tier][f] -= prev.tok[f] ?? 0;
+				reasoning[prev.tier] = Math.max(0, (reasoning[prev.tier] ?? 0) - prev.rs);
+			}
+			for (const f of TOK_FIELDS) tokens[tier][f] += tok[f] ?? 0;
+			reasoning[tier] = (reasoning[tier] ?? 0) + rs;
+			lastByStep.set(stepKey, { tier, tok, rs });
+		}
+		if (!hits) return null;
+		return { inst: "log:" + String(sid) + ":" + turn + ":" + Date.now(), tokens, reasoning, source: "session-log" };
+	} catch { return null; }
+}
+/** 诊断导出（只读探针）：某回合按会话日志算出的分档 usage。 */
+export async function turnUsageFromLogDiag(sid, turn) { return readTurnUsageFromLog(sid, turn); }
+
+// ── 会话日志尾部兜底：request/header|request/context 只在头部变化时发；插件重载后缓存空 ⇒ 从日志补 ──
+const PROVIDER_LOG_CACHE = new Map();   // sid -> { provider, model }
+const PROVIDER_LOG_CACHE_MAX = 200;
+/** 多帧 zstd：按 magic 切帧，只解尾部若干帧（避免整文件解压）；失败返回空串。 */
+function decodeZstdTail(buf, keepFrames) {
+	try {
+		const MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+		const offsets = [];
+		let i = buf.indexOf(MAGIC, 0);
+		while (i !== -1) { offsets.push(i); i = buf.indexOf(MAGIC, i + 4); }
+		if (offsets.length <= 1) {
+			try { return zstdDecompressSync(buf).toString("utf8"); } catch { return ""; }
+		}
+		offsets.push(buf.length);
+		const start = Math.max(0, offsets.length - 1 - (Number(keepFrames) || 40));
+		const parts = [];
+		for (let k = start; k < offsets.length - 1; k++) {
+			try { parts.push(zstdDecompressSync(buf.subarray(offsets[k], offsets[k + 1])).toString("utf8")); } catch { /* 假边界跳过 */ }
+		}
+		return parts.join("");
+	} catch { return ""; }
+}
+/** 从会话日志尾部找最近一次 request/header|request/context 的 provider/model（只读本机 DSH_HOME 会话文件）。 */
+async function readProviderFromSessionLog(sid) {
+	const key = String(sid || "");
+	if (!key) return null;
+	const cached = PROVIDER_LOG_CACHE.get(key);
+	if (cached) return cached;
+	try {
+		const root = joinPath(DSH_HOME, "sessions");
+		let file = null;
+		for (const dir of readdirSync(root)) {
+			const z = joinPath(root, dir, key, "session.v4.jsonl.zstd");
+			if (existsSync(z)) { file = z; break; }
+			const plain = joinPath(root, dir, key, "session.v4.jsonl");
+			if (existsSync(plain)) { file = plain; break; }
+		}
+		if (!file) return null;
+		let text = "";
+		if (file.endsWith(".zstd")) {
+			const buf = await readFile(file);
+			text = decodeZstdTail(buf, 80);
+		} else {
+			text = await readFile(file, "utf8");
+		}
+		const lines = String(text).split("\n").filter(Boolean);
+		for (let li = lines.length - 1; li >= 0; li--) {
+			if (lines[li].indexOf('"request/header"') < 0 && lines[li].indexOf('"request/context"') < 0) continue;
+			try {
+				const j = JSON.parse(lines[li]);
+				const d = j && j.data && typeof j.data === "object" ? j.data : {};
+				let provider = typeof d.provider === "string" ? d.provider : "";
+				let model = typeof d.model === "string" ? d.model : "";
+				const cfg = d.header && typeof d.header === "object" ? d.header.config : null;
+				if (!provider && cfg && typeof cfg.provider === "string") provider = cfg.provider;
+				if (!model && cfg && typeof cfg.model === "string") model = cfg.model;
+				if (provider) {
+					const out = { provider, model };
+					PROVIDER_LOG_CACHE.set(key, out);
+					if (PROVIDER_LOG_CACHE.size > PROVIDER_LOG_CACHE_MAX) PROVIDER_LOG_CACHE.delete(PROVIDER_LOG_CACHE.keys().next().value);
+					return out;
+				}
+			} catch { /* 继续向前找 */ }
+		}
+	} catch { /* 文件不存在/解压失败 ⇒ 放弃兜底 */ }
+	return null;
+}
+
+/** 本会话最近 provider（内存 → quota-state 落盘 → 会话日志尾部；第三层解决重载后 header 事件不再重发）。 */
+async function providerSnapshotAsync(sid) {
+	const snap = providerSnapshot(sid);
+	if (snap.provider) return snap;
+	try {
+		const st = await loadQuotaState();
+		const saved = st.sessions[String(sid ?? "")];
+		if (saved && typeof saved.provider === "string" && saved.provider) {
+			return { provider: saved.provider, model: typeof saved.model === "string" ? saved.model : "", fromStore: true };
+		}
+	} catch { /* ignore */ }
+	try {
+		const fromLog = await readProviderFromSessionLog(sid);
+		if (fromLog && fromLog.provider) {
+			rememberSessionProvider(sid, fromLog.provider, fromLog.model);
+			return { provider: fromLog.provider, model: fromLog.model || "", fromLog: true };
+		}
+	} catch { /* ignore */ }
+	return snap;
+}
+
+/** 诊断导出（只读探针用，不改运行路径）：provider 解析三层结果。 */
+export async function providerSnapshotDiag(sid) { return providerSnapshotAsync(sid); }
+
+/** 取一次额度快照（永不 throw；超时/失败/未适配都返回具名状态）。 */
+async function fetchQuota(provider, quotaSources) {
+	const at = Date.now();
+	const hm = beijingHm(at);
+	const prov = String(provider || "");
+	const src = quotaSourceOf(prov, quotaSources);
+	const manual = src.manual === true;
+	if (src.kind === "unknown") return { kind: "fail", code: "unknown", manual: false, text: "额度获取失败", detail: "额度获取失败（本回合 provider 未知）· " + hm, at, provider: prov };
+	if (src.kind === "na") return { kind: "na", code: "na", manual, text: "额度未适配", detail: "额度未适配（" + src.reason + "）· " + hm, at, provider: prov };
+	const failText = manual ? "额度获取失败" : "额度未取到";
+	let key = "";
+	try { key = await readCredentialRef(src.ref); } catch { key = ""; }
+	if (!key) return { kind: "fail", code: "no-credential", manual, text: failText, detail: failText + "（凭据 " + src.ref + " 不可用）· " + hm, at, provider: prov };
+	try {
+		if (src.kind === "balance") {
+			const resp = await fetch(QUOTA_BALANCE_URL, { headers: { authorization: "Bearer " + key }, signal: AbortSignal.timeout(QUOTA_TIMEOUT_MS) });
+			if (!resp.ok) throw new Error("HTTP " + resp.status);
+			const j = await resp.json();
+			const infos = Array.isArray(j?.balance_infos) ? j.balance_infos : [];
+			const cny = infos.find((x) => String(x?.currency || "").toUpperCase() === "CNY") || infos[0];
+			const num = parseFloat(cny?.total_balance);
+			if (!Number.isFinite(num)) throw new Error("余额字段缺失");
+			const currency = String(cny?.currency || "CNY");
+			return { kind: "balance", code: "ok", manual, text: "余额" + quotaYuan(num), detail: "DeepSeek 官方余额 " + quotaYuan(num) + "（" + currency + "）· " + hm, at, provider: prov };
+		}
+		const resp = await fetch(QUOTA_USAGE_URL, { headers: { authorization: "Bearer " + key }, signal: AbortSignal.timeout(QUOTA_TIMEOUT_MS) });
+		if (!resp.ok) throw new Error("HTTP " + resp.status);
+		const j = await resp.json();
+		const u = j?.usage || {};
+		const wins = [["rolling", "滚动"], ["weekly", "周"], ["monthly", "月"]]
+			.map(([k, label]) => ({ k, label, percent: Number(u?.[k]?.percent) }))
+			.filter((x) => Number.isFinite(x.percent));
+		if (!wins.length) throw new Error("额度字段缺失");
+		const top = wins.reduce((a, b) => (b.percent >= a.percent ? b : a));
+		const parts = wins.map((w) => w.label + w.percent + "%").join(" / ");
+		return { kind: "sub", code: "ok", manual, percent: top.percent, text: "订阅" + top.percent + "%", detail: "OpenCode 订阅已用 " + top.percent + "%（" + parts + "，取最高）· " + hm, at, provider: prov };
+	} catch (err) {
+		const msg = String(err?.message ?? err).slice(0, 80);
+		return { kind: "fail", code: "fetch", manual, text: failText, detail: failText + "（" + msg + "）· " + hm, at, provider: prov };
+	}
+}
+
+/** 兑现额度快照：优先用 turn/end 时并行发起的 promise；对账路径现场取一次。 */
+async function resolveQuota(opts, sid) {
+	const pending = opts && opts.quotaP;
+	const settings = await readSettings().catch(() => ({ ...SETTINGS_DEFAULTS }));
+	const sources = Array.isArray(settings.quotaSources) ? settings.quotaSources : [];
+	let q;
+	if (pending) {
+		try { q = await Promise.resolve(pending); } catch { q = null; }
+	}
+	if (!q) {
+		const snap = (opts && opts.provSnap) || providerSnapshot(sid);
+		try { q = await fetchQuota(snap.provider, sources); }
+		catch (err) { q = { kind: "fail", code: "internal", manual: false, text: "额度未取到", detail: "额度未取到（" + String(err?.message ?? err).slice(0, 80) + "）· " + beijingHm(Date.now()), at: Date.now(), provider: String(snap.provider || "") }; }
+	}
+	void recordQuotaAttempt(q);
+	return q;
+}
+
+/** 离线判据用导出（只读探针，不改运行路径）：额度取数单函数。 */
+export { fetchQuota as fetchQuotaSnapshot };
+
 /** 当前会话 tokenUsage.totals (projcache 落盘后), 无则 null */
 async function readSessionUsage(sessionId) {
 	try {
@@ -349,7 +964,7 @@ async function readSessionUsage(sessionId) {
 async function sessionCostSnapshot(sessionId, session = null, opts = {}) {
 	const usage = await readSessionUsage(sessionId);
 	const { prices, source: priceSource } = await resolvePrices();
-	const tier = tierOf(Date.now());
+	const tier = tierOf(Date.now());          // 仅用于展示「当前所处时段」，**不用于重算历史**
 	const p = prices[tier];
 	// 账本读数 (回合结算快照; 也提供"已结算的累计 reasoning")
 	let entry = null, entryCount = 0, entries = [];
@@ -362,7 +977,10 @@ async function sessionCostSnapshot(sessionId, session = null, opts = {}) {
 	// reasoning 累计值 (RD-30: 按输出价计): 账本最后一条已含累计 reasoning ⇒ 以它为准;
 	// 无账本记录时保守取 0 (避免重复计入 observer 缓存的增量读数)。
 	const reasoning = entry?.reasoning ?? 0;
-	const liveTotal = usage ? costOf(usage, p, { reasoning }) : null;
+	// v0.3.9：实时金额同样**分段计价**（已结算基 + 逐请求增量），不再用当前时段单价重算历史累计
+	const th = tierHealthNow();
+	const acct = tierAccounting({ usage, prev: entry, obs: meterSnapshot(sessionId), prices, reasoning, tierDegraded: th.degraded });
+	const liveTotal = usage ? acct.total : null;
 	let children = null;
 	if (opts.includeChildren) {
 		try {
@@ -373,7 +991,7 @@ async function sessionCostSnapshot(sessionId, session = null, opts = {}) {
 			}
 		} catch { children = null; }
 	}
-	return { sessionId, usage, tier, price: p, priceSource, reasoning, liveTotal, entry, entryCount, entries, children };
+	return { sessionId, usage, tier, price: p, prices, priceSource, reasoning, liveTotal, acct, tierHealth: th, entry, entryCount, entries, children };
 }
 
 /** 快照 → 紧凑文本 (默认 4 行; detail=true 展开分项与单价; turns>0 附最近 N 回合账本 delta) */
@@ -385,23 +1003,32 @@ function formatSessionCost(sn, opts = {}) {
 	}
 	const live = sn.liveTotal === null ? "—" : "¥" + sn.liveTotal.toFixed(2);
 	const led = sn.entry ? "¥" + sn.entry.total.toFixed(2) : "—";
-	L.push(`实时费用 ${live} (${tierCn}价 · projcache 每次请求增量写, 含进行中回合)`);
+	const acct = sn.acct ?? null;
+	const splitOf = (a) => (a ? `峰 ¥${a.incCostByTier.peak.toFixed(2)} · 谷 ¥${a.incCostByTier.offpeak.toFixed(2)}${(a.residual.u + a.residual.r + a.residual.w + a.residual.o) > 0 ? ` · 未归属 ¥${a.residualCost.toFixed(2)}（高峰保守）` : ""}` : "");
+	L.push(`实时费用 ${live} (峰谷分段计价 · 已结算基 + 逐请求增量; 含进行中回合 · 当前时段${tierCn})`);
+	if (acct) L.push(`其中未结算增量 ${splitOf(acct)}${acct.mode === "request" ? "（逐请求定档：精确）" : acct.mode === "partial" ? "（部分 token 未观测到时段 ⇒ 高峰保守）" : "（本进程未观测到时段 ⇒ 全程高峰保守）"}${acct.lag ? " · projcache 滞后已按观测上限归属" : ""}`);
 	L.push(`账本已结算 ${led}${sn.entryCount ? ` (${sn.entryCount} 回合` + (sn.entry ? ` · 末回合 #${sn.entry.t} +¥${(sn.entry.delta ?? 0).toFixed(2)} @${beijingMd(sn.entry.at)}` : "") + ")" : ""} · 回合结束后才落账 ⇒ 进行中回合未计入`);
 	if (sn.liveTotal !== null && sn.entry) {
 		const diff = sn.liveTotal - sn.entry.total;
 		L.push(`差额 ¥${diff.toFixed(2)}${diff > 0.005 ? ` = 账本口径未含的增量(末回合结算后新产生的 token; 主要来自缓存读)` : diff < -0.005 ? " (实时低于账本: 疑似价格/口径差异, 请核价)" : " (一致)"}`);
 	}
+	if (sn.tierHealth?.degraded) L.push(`时段判据降级: cost-tier 不可用 ⇒ 保守按高峰价并已标注（${String((sn.tierHealth.reasons ?? [])[0] ?? "unknown").slice(0, 80)}）`);
 	if (sn.children && sn.children.count > 0) L.push(`含子 agent 树: ${sn.children.count} 个 · 树合计 +¥${sn.children.total.toFixed(2)} (账本口径)`);
 	if (opts.detail) {
 		const u = sn.usage ?? {};
 		L.push(`token: 未命中输入 ${fmtTokens(u.uncachedInputTokens ?? 0)} · 缓存读 ${fmtTokens(u.cacheReadTokens ?? 0)} · 缓存写 ${fmtTokens(u.cacheWriteTokens ?? 0)} · 输出 ${fmtTokens(u.outputTokens ?? 0)}${sn.reasoning > 0 ? ` · 推理 ${fmtTokens(sn.reasoning)}` : ""}`);
-		L.push(`单价(¥/百万): 输入 ${sn.price.inputMiss} / 缓存命中 ${sn.price.inputHit} / 输出 ${sn.price.output} · 定价来源: ${sn.priceSource}`);
+		if (acct) {
+			const t = acct.tiers;
+			L.push(`累计 token 分档（自 0.3.9 起分段累计）: 峰 输入 ${fmtTokens(t.peak.u + t.peak.w)} / 缓存 ${fmtTokens(t.peak.r)} / 输出 ${fmtTokens(t.peak.o)} · 谷 输入 ${fmtTokens(t.offpeak.u + t.offpeak.w)} / 缓存 ${fmtTokens(t.offpeak.r)} / 输出 ${fmtTokens(t.offpeak.o)}${(t.unknown.u + t.unknown.r + t.unknown.w + t.unknown.o) > 0 ? ` · 未归属 ${fmtTokens(t.unknown.u + t.unknown.r + t.unknown.w + t.unknown.o)}（高峰保守）` : ""}`);
+		}
+		const px = sn.prices ?? null;
+		L.push(`单价(¥/百万): 峰 输入 ${sn.price.inputMiss} / 缓存命中 ${sn.price.inputHit} / 输出 ${sn.price.output}${px ? ` · 谷 输入 ${px.offpeak.inputMiss} / 缓存命中 ${px.offpeak.inputHit} / 输出 ${px.offpeak.output}` : ""} · 定价来源: ${sn.priceSource}`);
 	}
 	if (opts.turns > 0 && sn.entryCount > 0) {
 		const tail = (sn.entries ?? []).slice(-opts.turns);
 		L.push(`最近 ${tail.length} 回合账本: ${tail.map((e) => `#${e.t} ¥${e.total.toFixed(2)}(+${(e.delta ?? 0).toFixed(2)} ${e.tier === "peak" ? "峰" : "谷"})`).join(" · ")}`);
 	}
-	L.push(`口径: 实时=projcache×现行价(含进行中回合) · 账本=回合结算快照; 报数请注明用的是哪个`);
+	L.push(`口径: 实时=已结算基+逐请求分段增量(含进行中回合) · 账本=回合结算快照(逐请求定档) · 累计金额不随当前时段重算; 报数请注明用的是哪个`);
 	return L.join("\n");
 }
 
@@ -446,7 +1073,33 @@ function cacheLedgerEvent(session, event) {
 			if (Number.isInteger(event.data.turn) && event.data.turn > e.maxTurn) e.maxTurn = event.data.turn;
 		}
 		if (event.type === "session/title" && typeof event.data?.title === "string") e.title = event.data.title;
+		// v0.3.10 段1：记本会话最近一次路由 provider/model（request/context 与 request/header 都带；
+		// 零新增宿主接触点，沿用本观察者缓存）。额度快照据此选源（与成本卡同回合口径）。
+		const d = event.data;
+		if (d && typeof d === "object") {
+			let provider = typeof d.provider === "string" ? d.provider : "";
+			let model = typeof d.model === "string" ? d.model : "";
+			const cfg = d.header && typeof d.header === "object" ? d.header.config : null;
+			if (!provider && cfg && typeof cfg.provider === "string") provider = cfg.provider;
+			if (!model && cfg && typeof cfg.model === "string") model = cfg.model;
+			if (provider) {
+				e.provider = provider;
+				e.providerAt = Number.isFinite(event.time) ? event.time : Date.now();
+				if (model) e.model = model;
+				// 2026-11-27：最近 provider 落盘（插件重载后仍可兜底，避免「本回合 provider 未知」）
+				void rememberSessionProvider(sid, provider, model);
+			}
+		}
 	} catch { /* ignore */ }
+}
+
+/** 本会话最近一次路由 provider/model 快照（取不到 ⇒ 空串，额度侧如实标未适配）。 */
+function providerSnapshot(sid) {
+	const e = ledgerEventCache.get(String(sid ?? ""));
+	return {
+		provider: e && typeof e.provider === "string" ? e.provider : "",
+		model: e && typeof e.model === "string" ? e.model : ""
+	};
 }
 
 /** 会话全部 usage 的推理 tokens 之和 (projcache totals 不含 reasoning, 需从事件补, 按输出价计费) */
@@ -480,7 +1133,7 @@ function reasoningReading(session) {
  *
  * 背景: `total = usage×价 + reasoning×价` 是**全量累计重算**, 而 reasoning 读数会因
  * 容器重启 / 观察者缓存 300 条 FIFO 淘汰重建 / 插件重载而整体回退 ⇒ 旧实现直接把读数写进
- * `reasoning` 会让 total 比上一条小 → 差值为负 + 合计被低估 (实测 session-3de24f50 t=8:
+ * `reasoning` 会让 total 比上一条小 → 差值为负 + 合计被低估 (实测 t=8:
  * 日志全量 74519, 账本仅 1721 → −¥0.24)。
  *
  * 规则:
@@ -562,6 +1215,11 @@ export function treeLedgerLatestTotal(ledger, childIds) {
 }
 
 // ================= v0.3.4 团队口径小改（批三 2026-11-24；规格 d.2） =================
+// v0.3.8（2026-11-25 W9b）：**恢复迁移前旧卡观感**（用户裁决「像之前一样显示增量和总费用；有子
+//   agent 时总量加背景」）—— stats 行序/标签恢复 0.3.4 旧卡：合计预估（本会话累计）、本回合（增量）、
+//   计算次数、含子 agent（N 个 · 树合计，不含本会话）。团队总量由客户端折叠行按「第1格 + 含子 agent 行」
+//   合成并以淡青绿胶囊底展示（带 title 分解），即用户所说总量加背景；cost-tree 不可用仍以团队口径行
+//   具名降级（不静默）。团队采样字段（teamChildCount/teamCum/teamDelta）不变。
 // ① 主数字标注「本会话口径」；② 团队附录＝成员数/团队累计/团队本回合增量（账本口径，参考既有子
 //   agent 树合计做法，不做面板与成员明细）；③ 成员超阈值聚合提醒（按成员账本条目+节流，不依赖
 //   guard 数据）。阈值仅数值对齐 guard 保守单回合默认 consTurnYuan=0.40。导出纯函数供离线判据/正控。
@@ -569,24 +1227,23 @@ export const TEAM_ALERT_TURN_YUAN = 0.4;
 export const TEAM_ALERT_THROTTLE_MS = 30 * 60 * 1000;
 export const TEAM_ALERT_MAX_SHOW = 3;
 
-/** 主数字 3 格（口径显式标注「本会话口径」；团队口径见附录行） */
+/** 主数字网格（v0.3.8 恢复旧卡：合计预估/本回合/计算次数；团队总量由客户端折叠行合成）。 */
 export function ledgerMainStats(entry, prev, t) {
 	const delta = entry.delta;
 	const pct = delta !== null && prev && prev.total > 0 ? Math.round((delta / prev.total) * 100) : null;
 	return [
-		{ label: "合计预估（本会话）", value: `¥${fmtMoney(entry.total)}`, strong: true, note: "本会话口径" },
-		{ label: "本回合（本会话）", value: delta !== null ? `+¥${fmtMoney(delta)}` : "—", note: delta !== null ? `本会话口径 · 较上次${pct !== null ? ` +${pct}%` : ""}` : "本会话口径 · 首次记账" },
+		{ label: "合计预估", value: `¥${fmtMoney(entry.total)}`, strong: true, note: "本会话累计" },
+		{ label: "本回合", value: delta !== null ? `+¥${fmtMoney(delta)}` : "—", note: delta !== null ? `较上次${pct !== null ? ` +${pct}%` : ""}` : "首次记账" },
 		{ label: "计算次数", value: String(t), note: "每回合自动" }
 	];
 }
 
-/** 团队附录行：团队成员 N 个 · 团队累计（自身+成员，账本口径）+ 团队本回合增量 */
-export function teamAppendixStat(teamChildCount, teamCum, teamDelta) {
+/** 子 agent 合计行（v0.3.8 恢复旧卡格式）：N 个 · 树合计 +¥treeSum（各成员账本最新已结算合计，
+ *  不含本会话）；notice-banner 折叠行按本行与第 1 格合成团队总量并套胶囊底（旧卡样式 A）。 */
+export function teamAppendixStat(teamChildCount, treeSum) {
 	const n = Number(teamChildCount) || 0;
-	if (n <= 0) return null;
-	const cum = Number.isFinite(teamCum) ? teamCum : 0;
-	const deltaNote = Number.isFinite(teamDelta) ? `团队本回合 +¥${fmtMoney(teamDelta)}` : "团队本回合 —（首次统计）";
-	return { label: "团队成员", value: `${n} 个 · 团队累计 +¥${fmtMoney(cum)}`, note: `${deltaNote} · 账本口径` };
+	if (n <= 0 || !Number.isFinite(treeSum)) return null;
+	return { label: "含子 agent", value: `${n} 个 · 树合计 +¥${fmtMoney(treeSum)}`, note: "账本口径 · 截至当前已结算" };
 }
 
 /** 成员超阈值（按成员账本最新一条：优先回合增量 delta，首条无 delta 用累计 total 判定） */
@@ -624,11 +1281,35 @@ export function teamAlertStat(alerts) {
 	return { label: "团队成员提醒", value: `${alerts.length} 名超阈值（${shown.join(" · ")}${more}）`, note: `阈值 ¥${fmtMoney(TEAM_ALERT_TURN_YUAN)}/回合 · 账本口径` };
 }
 
-/** 渲染层组装（离线判据与在线发射共用）：主数字 + 团队附录/降级如实行 + 聚合提醒 */
-export function buildLedgerStats({ entry, prev, t, teamChildCount = 0, teamCum = null, teamDelta = null, teamAlerts = null, teamDegraded = false }) {
+/** 峰谷拆分行（v0.3.9）：本回合增量按「请求时刻」所在时段拆开；缺 cost-tier ⇒ 降级具名。
+ *  未归属 token（本进程观测不到时段）生产上按高峰价保守计并在此标注，不当精确值展示。 */
+export function tierSplitStat(acct) {
+	if (!acct) return null;
+	const peak = acct.incCostByTier.peak;
+	const off = acct.incCostByTier.offpeak;
+	const unknownCost = acct.residualCost;
+	let note;
+	if (acct.degraded) note = "时段判据降级：缺 cost-tier ⇒ 高峰保守";
+	else if (acct.mode === "request") note = "按每次请求定档";
+	else if (acct.mode === "partial") note = "部分 token 未观测到时段 ⇒ 高峰保守";
+	else note = "本进程未观测到时段 ⇒ 高峰保守";
+	const value = `峰 ¥${fmtMoney(peak)} · 谷 ¥${fmtMoney(off)}${unknownCost > 0 ? ` · 未归属 ¥${fmtMoney(unknownCost)}` : ""}`;
+	return { label: "峰谷拆分", value, note };
+}
+
+/** 渲染层组装（v0.3.8 旧卡口径）：合计预估 + 本回合 + 计算次数 + 峰谷拆分 + 含子 agent（有则并入折叠总量）
+ *  + 成员超阈值提醒；cost-tree 不可用时以团队口径行具名降级（不静默）。 */
+export function buildLedgerStats({ entry, prev, t, teamChildCount = 0, teamCum = null, teamTreeTotal = null, teamAlerts = null, teamDegraded = false, tierAcct = null }) {
 	const stats = ledgerMainStats(entry, prev, t);
-	if (teamDegraded) stats.push({ label: "团队口径", value: "不可用（cost-tree 缺失）", note: "降级：仅本会话口径，非静默" });
-	else { const teamStat = teamAppendixStat(teamChildCount, teamCum, teamDelta); if (teamStat) stats.push(teamStat); }
+	const splitStat = tierSplitStat(tierAcct);   // 只按标签查（客户端折叠行不依赖行序），插在 含子 agent 之前
+	if (splitStat) stats.push(splitStat);
+	if (teamDegraded) {
+		stats.push({ label: "团队口径", value: "不可用（cost-tree 缺失）", note: "降级：仅本会话口径，非静默" });
+	} else {
+		const treeSum = Number.isFinite(teamTreeTotal) ? teamTreeTotal : (Number.isFinite(teamCum) ? Math.round((teamCum - entry.total) * 100) / 100 : null);
+		const teamStat = teamAppendixStat(teamChildCount, treeSum);
+		if (teamStat) stats.push(teamStat);
+	}
 	const alertStat = teamAlertStat(teamAlerts);
 	if (alertStat) stats.push(alertStat);
 	return stats;
@@ -893,13 +1574,21 @@ export async function apply(ctx) {
 			return;
 		}
 		const { prices, source } = await resolvePrices();
-		const tier = tierOf(Date.now()); // 共享库 tierOf (缺库 ⇒ 降级垫片同规则)
+		const tier = tierOf(Date.now()); // 当前所处时段（仅展示；不用于计价，v0.3.9）
 		const p = prices[tier];
+		const tierHealth = tierHealthNow();   // 缺 cost-tier ⇒ 降级（保守 peak），卡片具名标注
+		// 逐请求观测快照：turn/end 时刻抓的实时观测；随后用会话日志（公共事件时间）现算覆盖。
+		let obs = opts.meterSnap ?? meterSnapshot(sid);
 		// reasoning 读数 (数据源可能整体回退) → 在写锁内经 carryReasoning 折算成累计值 + 记基线 rc
 		const reading = reasoningReading(session);
 
 		const t = opts.turn ?? latestTurn(session);
 		if (!Number.isInteger(t)) return { skipped: true };
+		// 2026-11-27（用户）：峰谷定档按**公共会话事件**逐请求时间算，插件重载不影响；取不到才回落实时观测。
+		try {
+			const logObs = await readTurnUsageFromLog(sid, t);
+			if (logObs) obs = logObs;
+		} catch { /* 日志不可读 ⇒ 回落实时观测 */ }
 
 		// §d.2 团队口径：成员子树 id 预计算（只对将要出卡的会话；subagent 记账仍走原路径）。
 		//   cost-tree 缺失/异常 ⇒ treeDegraded=true，卡片如实标「团队口径不可用」（不静默降级）。
@@ -926,9 +1615,11 @@ export async function apply(ctx) {
 				// reasoning 累计 = 上条基线 + 真实增量 (2026-09-12: 数据源回退不再击穿 total)
 				const cr = carryReasoning(prev, reading.value, reading.source);
 				const reasoning = cr.reasoning;
-				// 累计费用补上推理 tokens (RD-30: 按输出价计费, 与 cost-guard 同口径)
-				const total = costOf(usage, p, { reasoning });
-				const delta = prev ? total - prev.total : null;
+				// v0.3.9：**分段计价** —— 累计 total = 上条已结算 total + 本次增量（按每次请求时刻所在时段）；
+				//   历史用量一律不重算，缺失观测的 token 落 未归属 桶并保守按高峰价（见 tierAccounting）。
+				const acct = tierAccounting({ usage, prev, obs, prices, reasoning, tierDegraded: tierHealth.degraded });
+				const total = acct.total;
+				const delta = prev ? acct.totalInc : null;
 				if (cr.reset) {
 					debug(`ledger ${sid.slice(0, 12)}: reasoning 数据源回退 (rc ${prev?.rc} → ${cr.rc}, 源=${reading.source}), 基线重置, 累计保持 ¥${cr.reasoning}`);
 				}
@@ -945,7 +1636,17 @@ export async function apply(ctx) {
 					reasoning,
 					rc: cr.rc,
 					rcs: cr.rcs,
-					priceSource: source
+					priceSource: source,
+					// v0.3.9 峰谷分段（新增字段，旧消费者忽略；下一条取基线用）
+					tierMode: acct.mode,
+					tierDegraded: acct.degraded,
+					tierLag: acct.lag,
+					tiers: acct.tiers,
+					tierInc: acct.incByTier,
+					tierCost: acct.incCostByTier,
+					tierResidual: acct.residual,
+					obs,
+					obsInst: obs?.inst ?? null
 				};
 				// §d.2 团队口径采样（账本口径＝自身已结算 + 各成员最新已结算；不依赖 cost-guard 数据）
 				let team = { childCount: 0, cum: total, delta: null, alerts: [] };
@@ -959,12 +1660,12 @@ export async function apply(ctx) {
 					entry.teamChildCount = childInfo.count;
 					entry.teamCum = Math.round(cum * 100) / 100;
 					entry.teamDelta = teamDelta === null ? null : Math.round(teamDelta * 100) / 100;
-					team = { childCount: childInfo.count, cum: entry.teamCum, delta: entry.teamDelta, alerts: announce ? alerts : [] };
+					team = { childCount: childInfo.count, cum: entry.teamCum, delta: entry.teamDelta, childTotal: Math.round(childInfo.total * 100) / 100, alerts: announce ? alerts : [] };
 				}
 				entries.push(entry);
 				entries.sort((a, b) => a.t - b.t);
 				if (entries.length > settings.maxEntriesPerSession) entries.splice(0, entries.length - settings.maxEntriesPerSession);
-				return { entry, prev, entries, team, treeDegraded: teamTreeDegraded };
+				return { entry, prev, entries, team, treeDegraded: teamTreeDegraded, acct };
 			});
 		} catch (err) {
 			ctx.logger.warn(`dsh-cost-ledger: 账本写入失败: ${String(err?.message ?? err)}`);
@@ -987,7 +1688,6 @@ export async function apply(ctx) {
 		const { entry, prev } = out;
 		const entries = out.entries;
 		const delta = entry.delta;
-		const tierName = tier === "peak" ? "高峰" : "低谷";
 		const u = entry.u, r = entry.r, w = entry.w, o = entry.o;
 		const hit = (() => {
 			const billed = u + r + w;
@@ -1004,15 +1704,39 @@ export async function apply(ctx) {
 		}
 		// v0.3.4 §d.2：主数字标注「本会话口径」＋团队附录（成员数/团队累计/团队本回合增量，账本口径）
 		// ＋成员超阈值聚合提醒（节流）。组装逻辑在模块级 buildLedgerStats（离线判据同源、可正控）。
+		// v0.3.9：追加「峰谷拆分」行（本回合增量按请求时刻分档；降级/未归属具名）。
 		const stats = buildLedgerStats({
 			entry, prev, t,
-			teamChildCount: out.team.childCount, teamCum: out.team.cum, teamDelta: out.team.delta,
-			teamAlerts: out.team.alerts, teamDegraded: out.treeDegraded
+			teamChildCount: out.team.childCount, teamCum: out.team.cum, teamTreeTotal: out.team.childTotal,
+			teamAlerts: out.team.alerts, teamDegraded: out.treeDegraded, tierAcct: out.acct
 		});
+		// v0.3.10 段1：额度快照（写卡时刻一次）。载具＝已登记键 stats ＋ kv（banner-kit A104 字段门禁
+		//   拒未登记顶层键 ⇒ 不新增 payload 字段；信息完整保留：格值上折叠行，详情进展开明细）。
+		// 2026-11-27（用户）：额度取数**不得阻塞弹卡** —— 先发占位「额度查询中…」，取回后原地更新同一张卡。
+		const quotaP = opts && opts.quotaP ? Promise.resolve(opts.quotaP) : null;
+		const quota = quotaP
+			? { kind: "pending", code: "pending", manual: false, text: "额度查询中…", detail: "额度查询中（异步取数，完成后本卡自动更新）· " + beijingHm(Date.now()), at: Date.now(), provider: String((opts && opts.provSnap && opts.provSnap.provider) || "") }
+			: await resolveQuota(opts, sid);
+		stats.push({ label: "额度快照", value: quota.text, note: quotaNoteShort(quota) + " · " + beijingHm(quota.at) });
+		// v0.3.9 计算细则：按「峰/谷」两档分别列算式（旧版是单档 × 全部累计 token ⇒ 跨时段必错）
+		const acct = out.acct;
+		const segText = (tierKey, label) => {
+			const b = acct.incByTier[tierKey] ?? { u: 0, r: 0, w: 0, o: 0 };
+			const px = prices[tierKey] ?? prices.peak;
+			const rs = acct.reasoningByTier?.[tierKey] ?? 0;
+			if (b.u + b.r + b.w + b.o + rs <= 0) return null;
+			return `${label} 输入 ${fmtTokens(b.u + b.w)}×¥${px.inputMiss} + 缓存 ${fmtTokens(b.r)}×¥${px.inputHit} + 输出+推理 ${fmtTokens(b.o + rs)}×¥${px.output} = ¥${fmtMoney(acct.incCostByTier[tierKey])}`;
+		};
+		const segs = [segText("peak", "峰"), segText("offpeak", "谷")].filter(Boolean);
+		const residualSum = acct.residual.u + acct.residual.r + acct.residual.w + acct.residual.o;
+		const detailKv = `本回合增量分段: ${segs.length ? segs.join(" ｜ ") : "无新增 token"}`
+			+ (residualSum > 0 ? ` ｜ 未归属 ${fmtTokens(residualSum)} tokens 按高峰价保守计 ¥${fmtMoney(acct.residualCost)}` : "");
 		const kv = [
-			{ k: "计算细则", v: `输入 ${fmtTokens(u + w)}×¥${p.inputMiss} + 缓存 ${fmtTokens(r)}×¥${p.inputHit} + 输出+推理 ${fmtTokens(o + entry.reasoning)}×¥${p.output} = ¥${fmtMoney(entry.total)}` },
+			{ k: "额度快照", v: quota.detail },
+			{ k: "计算细则", v: `${detailKv} → 合计 ¥${fmtMoney(entry.total)}（已结算基 ¥${fmtMoney(entry.total - (delta ?? acct.totalInc))} + 本回合 ¥${fmtMoney(delta ?? acct.totalInc)}）` },
 			{ k: "本回合增量", v: deltaKv },
-			{ k: "定价", v: `${tierName}价 ¥${p.inputMiss} / ${p.inputHit} / ${p.output}（每百万）· 来源: ${source}` }
+			{ k: "定价", v: `峰 ¥${prices.peak.inputMiss} / ${prices.peak.inputHit} / ${prices.peak.output} · 谷 ¥${prices.offpeak.inputMiss} / ${prices.offpeak.inputHit} / ${prices.offpeak.output}（每百万）· 按请求时刻定档 · 来源: ${source}`
+				+ (tierHealth.degraded ? ` · 时段判据降级(保守按高峰): ${String((tierHealth.reasons ?? [])[0] ?? "cost-tier 不可用").slice(0, 100)}` : "") }
 		];
 		// 历史快照 (最新在前): 客户端展开时优先实时 RPC, RPC 失败回退此快照
 		const history = entries.slice().reverse().map((e) => ({
@@ -1024,6 +1748,7 @@ export async function apply(ctx) {
 		// ★批7 `T15`：**稳定身份**（同会话同回合恒定 ⇒ store 走 `cardId` 幂等分支、原地更新不新增卡）
 		const _ledgerCtxKey = "ledger-" + (Number.isInteger(t) ? t : (Number.isInteger(opts?.event?.seq) ? opts.event.seq : Date.now()));
 		const _ledgerCardId = _cardId("dsh-cost-ledger|ledger", sid, _ledgerCtxKey);
+		const tierNote = acct.degraded ? "时段判据降级·高峰保守" : (acct.mode === "request" ? "峰谷分段" : "峰谷分段(部分高峰保守)");
 		const payload = {
 			// A 阶段（obs#3）：ledger 卡补 turn + anchorSeq + ctxKey（旧 id 形态 `ledger-<seq>`）
 			turn: Number.isInteger(t) ? t : null,
@@ -1037,17 +1762,48 @@ export async function apply(ctx) {
 			priority: 3, foldable: settings.defaultCollapsed === true, family: "ledger",
 			rev: Number.isInteger(t) ? t : Date.now(),
 			title: `回合 #${t} · 会话费用`,
-			subtitle: `会话 ${sid.slice(8, 16)} · ${tierName}价${hit !== null ? ` · 命中 ${hit}%` : ""}`,
+			subtitle: `会话 ${sid.slice(8, 16)} · ${tierNote}${hit !== null ? ` · 命中 ${hit}%` : ""}`,
 			stats,
 			kv,
 			history,
 			sessionId: sid,
-			metaText: `回合 #${t} 结束 · 每回合自动记账 · 本地估算，实际扣费以官方账单为准`,
+			metaText: `回合 #${t} 结束 · 每回合自动记账 · 按每次请求时刻分档计价 · 本地估算，实际扣费以官方账单为准`,
 			advice: "",
 			at: Date.now()
 		};
 		// v1 (§4.4): 经 seam 注入; 能力缺失 ⇒ 停用注入但**记账已落盘/照常返回**(不静默, seamFail 已告警)
 		const injected = await injectNotice(session, payload);
+		// 额度异步回来 ⇒ 原地更新同一张卡（banner-kit 按 cardId 幂等更新；rev/ctxKey 不变）
+		if (quotaP) {
+			const applyQuotaToPayload = (q) => {
+				if (!q || typeof q !== "object") return;
+				try {
+					if (Array.isArray(payload.stats)) {
+						for (let qi = 0; qi < payload.stats.length; qi++) {
+							if (payload.stats[qi] && payload.stats[qi].label === "额度快照") {
+								payload.stats[qi] = { label: "额度快照", value: q.text, note: quotaNoteShort(q) + " · " + beijingHm(q.at) };
+								break;
+							}
+						}
+					}
+					if (Array.isArray(payload.kv) && payload.kv.length && payload.kv[0] && payload.kv[0].k === "额度快照") {
+						payload.kv[0] = { k: "额度快照", v: String(q.detail || "") };
+					}
+				} catch { /* ignore */ }
+			};
+			const failQuota = () => ({ kind: "fail", code: "internal", manual: false, text: "额度未取到", detail: "额度未取到（异步取数异常）· " + beijingHm(Date.now()), at: Date.now(), provider: String((opts && opts.provSnap && opts.provSnap.provider) || "") });
+			void quotaP.then(function (q) {
+				const resolved = q && typeof q.text === "string" && q.text ? q : failQuota();
+				applyQuotaToPayload(resolved);
+				void recordQuotaAttempt(resolved);
+				return injectNotice(session, payload);
+			}, function () {
+				const resolved = failQuota();
+				applyQuotaToPayload(resolved);
+				void recordQuotaAttempt(resolved);
+				return injectNotice(session, payload);
+			}).catch(function () { /* 更新失败不影响已上屏的卡 */ });
+		}
 		if (injected.ok) debug(`ledger ${sid.slice(0, 12)}: 回合 #${t} 注入成功 合计 ¥${fmtMoney(entry.total)}${delta !== null ? ` (+¥${fmtMoney(delta)})` : ""} 历史 ${entries.length} 条`);
 		else debug(`ledger ${sid.slice(0, 12)}: 回合 #${t} 卡片未注入 (${injected.reason}) — 账本已写入, 客户端仍可经 RPC 拉取`);
 		return { entry };
@@ -1058,8 +1814,26 @@ export async function apply(ctx) {
 	// 取全日志最大回合号会记错回合; 事件回合号是权威) ----
 	ctx.on("session/event", (session, event) => {
 		cacheLedgerEvent(session, event); // 2026-09-10: 0.1.2 无 session.events → 观察者侧缓存
+		meterEvent(session, event);       // v0.3.9: 逐请求 usage + 事件 time → 峰谷分档累计
 		if (event?.type !== "turn/end" || !session?.id) return;
-		setTimeout(() => { void checkAndAppend(session, { turn: event.data?.turn }); }, 1000);
+		// 快照必须取在 turn/end 时刻（1s 后可能已混入下一回合的请求）
+		const meterSnap = meterSnapshot(session.id);
+		const turn = event.data?.turn;
+		const isSubagent = session?.header?.origin === "subagent";
+		// v0.3.10 段1：额度快照在 turn/end 即**并行**发起（不占写卡关键路径；2.5s 自超时）；
+		//   子会话不发卡 ⇒ 不取（省请求）。provider 取观察者缓存，缓存空则读落盘兜底（重载后不丢）。
+		void (async () => {
+			try {
+				const provSnap = await providerSnapshotAsync(session.id);
+				let quotaP = null;
+				if (!isSubagent) {
+					const settings = await readSettings().catch(() => ({ ...SETTINGS_DEFAULTS }));
+					const sources = Array.isArray(settings.quotaSources) ? settings.quotaSources : [];
+					quotaP = fetchQuota(provSnap.provider, sources);
+				}
+				setTimeout(() => { void checkAndAppend(session, { turn, meterSnap, provSnap, quotaP }); }, 1000);
+			} catch (err) { debug(`额度快照准备失败: ${String(err?.message ?? err)}`); }
+		})();
 	});
 
 	// ---- 幂等对账 (v0.2.2): 容器重启掐断的回合, 其 turn/end 由会话重载修复

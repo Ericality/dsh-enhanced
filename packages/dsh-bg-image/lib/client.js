@@ -31,27 +31,23 @@ window.__ModuleLoader__.load({
 		const SAMPLE_IMAGE = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%221600%22%20height%3D%22900%22%20viewBox%3D%220%200%201600%20900%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22a%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%230b1026%22%2F%3E%3Cstop%20offset%3D%220.5%22%20stop-color%3D%22%231b2450%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%230e1633%22%2F%3E%3C%2FlinearGradient%3E%3CradialGradient%20id%3D%22b%22%20cx%3D%220.28%22%20cy%3D%220.22%22%20r%3D%220.75%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%233b5bdb%22%20stop-opacity%3D%220.55%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%233b5bdb%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3CradialGradient%20id%3D%22c%22%20cx%3D%220.82%22%20cy%3D%220.85%22%20r%3D%220.8%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237c3aed%22%20stop-opacity%3D%220.4%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%237c3aed%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%221600%22%20height%3D%22900%22%20fill%3D%22url%28%23a%29%22%2F%3E%3Crect%20width%3D%221600%22%20height%3D%22900%22%20fill%3D%22url%28%23b%29%22%2F%3E%3Crect%20width%3D%221600%22%20height%3D%22900%22%20fill%3D%22url%28%23c%29%22%2F%3E%3C%2Fsvg%3E";
 		/** 预设参数（适合 Bing 每日壁纸: 面板 78% 半透明 + 14px 磨砂 + 暗色遮罩提对比）。 */
 		const DEFAULT_OPACITY = 78;
+		/** 8.0.6 起 blur/surfaceBlur 只作旧键迁移源, 不再直接驱动样式 (见 frostOf)。 */
 		const DEFAULT_BLUR = 14;
+		const DEFAULT_SURFACE_BLUR = 18;
 		/** 登录页与聊天背景同步锁定默认时长 (秒): 登录页 mode=current 锁定该时长,
 		 *  锁期内聊天页跟随同一张文件夹壁纸 (覆盖"打开登录页→登录进去"流程)。 */
 		const DEFAULT_LOCK_SEC = 120;
 		/** 刷新换图间隔默认 (秒): every 策略 N 秒内刷新不换图, 超过 N 秒刷新才换 (默认 1s = 每次刷新换) */
 		const DEFAULT_REFRESH_SEC = 1;
-		/**
-		 * 页面底面兜底标记 (v6.0.0 预防性适配) —— 官方"页面级"容器 (插件列表等) 自身**没有底色**
-		 * (设计上依赖 body 底色), 插件把壁纸铺到 body 上之后, 这类页面就直接压在壁纸上 ⇒
-		 * 文字读不清。这里由 `findPageSurface()` **按几何 + 计算样式**自动识别并打标记
-		 * (不写死类名/哈希: DSH 升级换哈希、新增页面都无需再手改), CSS 见 buildRestCss。
-		 */
-		const SURFACE_ATTR = "data-bgimg-surface";
-		/** 页面底面最低浓度 (%): 保证任何壁纸下正文都可读; 用户"面板不透明度"更高时取更高值 */
-		const SURFACE_TINT_FLOOR = 62;
-		/** 兜底页的磨砂半径 (px): 与聊天消息列 (Md3f7G_column / EvIC1a_column::before) 同一参数 ⇒ 未适配页面与已适配区域观感一致 */
-		const SURFACE_BLUR = 18;
-		/** 界面磨砂默认半径 (px): 兜底页与左侧栏共用; 设置卡「界面磨砂」滑块可调 */
-		const DEFAULT_SURFACE_BLUR = 18;
-		/** 左侧栏不透明度默认值 (%): 不设置时跟随「面板不透明度」 */
-		const DEFAULT_SIDEBAR_OPACITY = 0;
+		/** 8.0.6 新参数默认值: 全部 additive, 默认与 8.0.5 观感等价 (见 frostOf 的等价式)。 */
+		const DEFAULT_FROST = 23; // round(sqrt(14² + 18²)) = 23, 等价 8.0.5 双模糊 14px+18px
+		const DEFAULT_SIDEBAR_OPACITY = 0; // 0 = 跟随主遮罩 (不额外压暗)
+		const DEFAULT_TINT = "auto"; // auto=跟随主题底色 / dark / light / custom
+		const DEFAULT_TINT_COLOR = "#000000";
+		const DEFAULT_BRIGHTNESS = 100; // %
+		const DEFAULT_SATURATION = 125; // %, 兼容 8.0.5 壁纸层 saturate(1.25)
+		const DEFAULT_FILL = "cover";
+		const DEFAULT_VIGNETTE = 0; // 0-100
 		/** 图片列表 (v7.0.0) 的内置键: 黑名单 / 收藏夹 (自定义列表 = list:<id>) */
 		const LIST_ALL = "all";
 		const LIST_BLACK = "black";
@@ -208,18 +204,68 @@ window.__ModuleLoader__.load({
 			const dailyW = wallpaperWidth();
 			return dailyW ? `${DEFAULT_IMAGE}?w=${dailyW}` : DEFAULT_IMAGE;
 		}
-		/** 背景层 CSS: 只含 html/body 背景图 (皮肤/面板变化**不重写**此层,
-		 *  保证背景图 URL 不变时浏览器不重复请求 → 一次刷新只有一张随机图)。
-		 *  磨砂模糊副本用通用选择器 body::before (不依赖哈希类名, 页面初期与
-		 *  html/body 同时加载, 服务端 1s TTL 内命中同一张)。 */
+		// ═══════════════════════════════════════════════════════════════════
+		//  8.0.6 参数归一 (读侧统一夹取; 缺省/越界/坏值都回到安全默认)
+		// ═══════════════════════════════════════════════════════════════════
+		const clampNum = (v, min, max, fallback) => {
+			const n = Number(v);
+			if (!Number.isFinite(n)) return fallback;
+			return Math.min(max, Math.max(min, n));
+		};
+		const TINTS = ["auto", "dark", "light", "custom"];
+		const FILLS = ["cover", "contain", "tile", "blurfill"];
+		/**
+		 * 旧双模糊 → 单一「壁纸磨砂」的迁移式:
+		 *   8.0.5 的观感 = 壁纸层 filter blur(B) 与遮罩层 backdrop blur(S) 两段高斯串联;
+		 *   两段高斯串联等价于单段 σ = sqrt(B² + S²) (CSS blur(<length>) 的长度即标准差 σ),
+		 *   且遮罩是纯色半透明覆盖, 先糊壁纸再上色 = 先 backdrop 取景糊再上色, 顺序可交换。
+		 *   ⇒ frost = round(sqrt(B² + S²)), 夹到 0-40; 旧默认 14/18 → 23。
+		 * frostSet=true 表示用户已在 8.0.6 显式设过新键, 此后不再用旧键覆盖。
+		 */
+		function frostOf(section) {
+			const s = section || {};
+			if (s.frostSet === true && s.frost !== void 0 && s.frost !== null && s.frost !== "") {
+				return Math.round(clampNum(s.frost, 0, 40, DEFAULT_FROST));
+			}
+			const b = clampNum(s.blur, 0, 40, DEFAULT_BLUR);
+			const sf = clampNum(s.surfaceBlur, 0, 40, DEFAULT_SURFACE_BLUR);
+			return Math.round(clampNum(Math.sqrt(b * b + sf * sf), 0, 40, DEFAULT_FROST));
+		}
+		const sidebarOpacityOf = (section) => Math.round(clampNum((section || {}).sidebarOpacity, 0, 100, DEFAULT_SIDEBAR_OPACITY));
+		/** 左侧栏磨砂 (面板自己的背景模糊, 挂在侧栏元素自身): 复用旧键 surfaceBlur —— 8.0.4/8.0.5 的「遮罩磨砂」就是 backdrop 模糊,
+		 *  8.0.6 合并成壁纸磨砂后被丢掉, 这里按原键恢复; 0-40, 缺省 18 (旧默认)。 */
+		const panelBlurOf = (section) => Math.round(clampNum((section || {}).surfaceBlur, 0, 40, DEFAULT_SURFACE_BLUR));
+		function tintOf(section) {
+			const t = String((section || {}).tint || DEFAULT_TINT);
+			return TINTS.indexOf(t) >= 0 ? t : DEFAULT_TINT;
+		}
+		function tintColorOf(section) {
+			const c = String((section || {}).tintColor || DEFAULT_TINT_COLOR).trim();
+			return /^#[0-9a-f]{3,8}$/i.test(c) ? c : DEFAULT_TINT_COLOR;
+		}
+		function fillOf(section) {
+			const f = String((section || {}).fill || DEFAULT_FILL);
+			return FILLS.indexOf(f) >= 0 ? f : DEFAULT_FILL;
+		}
+		const brightnessOf = (section) => Math.round(clampNum((section || {}).brightness, 50, 150, DEFAULT_BRIGHTNESS));
+		const saturationOf = (section) => Math.round(clampNum((section || {}).saturation, 0, 200, DEFAULT_SATURATION));
+		const vignetteOf = (section) => Math.round(clampNum((section || {}).vignette, 0, 100, DEFAULT_VIGNETTE));
+		/** 遮罩/侧栏遮罩用的底色 (auto=跟随主题底色变量, dark/light=纯黑/纯白, custom=用户色)。 */
+		function tintBaseOf(section) {
+			const t = tintOf(section);
+			return t === "auto" ? "var(--dsw-alias-bg-base)" : t === "dark" ? "#000000" : t === "light" ? "#ffffff" : tintColorOf(section);
+		}
+
+		/** 背景层 CSS: 只含 html/body 与壁纸层 (皮肤/面板变化**不重写**此层,
+		 *  保证背景图 URL 不变时浏览器不重复请求 → 一次刷新只有一张随机图)。 */
 		function buildBgCss(image) {
 			const url = `url("${image}")`;
 			return `
 /* ── 背景图插件 @deepseek-ai/dsh-bg-image: 背景层 (仅 URL 变化时重写) ──
    v7.3.0: 壁纸改画在**真实元素** .bgImg_layer 上 (不再画在 html/body 背景)。
-   原因: 画在 html/body 上的话, z-index:-1 的模糊副本按绘制顺序被 body 背景盖住,
-   "磨砂模糊"滑杆就成了摆设 (实测换绿色渐变都看不出)。独立元素所在的层能真被 filter 模糊,
-   且只模糊背景、不影响内容。html 留主题底色兜底, body 透明 (否则会盖住 -1 层)。 */
+   8.0.6: 壁纸层 z-index -3; 「模糊填充」时多一层清晰照片 .bgImg_photo (z-index -2);
+   其上是遮罩层 .bgImg_mask / 侧栏遮罩 .bgImg_sideMask / 暗角 .bgImg_vignette (均 z-index -1)。
+   html 留主题底色兜底 (插件未加载/壁纸未就绪时不是白屏), body 透明 (否则会盖住负 z 层)。 */
 html {
 	background-color: var(--dsw-alias-bg-base) !important;
 }
@@ -230,138 +276,133 @@ body {
 .bgImg_layer {
 	position: fixed;
 	inset: -56px; /* 外扩, 避免高斯模糊在视口边缘渗出透明缝 */
-	animation: bgImg-fade .26s ease-out both; /* 图片淡入: 先有底再出图, 不闪 */
-	z-index: -1;
+	opacity: 0;
+	z-index: -3;
 	pointer-events: none;
 	background-image: ${url} !important;
-	background-size: cover !important;
+	background-size: cover;
+	background-position: center !important;
+	background-repeat: no-repeat;
+}
+/* 模糊填充的第二层: 清晰照片 (contain), 只在 fill=blurfill 时显示 */
+.bgImg_photo {
+	position: fixed;
+	inset: 0;
+	opacity: 0;
+	z-index: -2;
+	pointer-events: none;
+	display: none;
+	background-image: ${url} !important;
+	background-size: contain !important;
 	background-position: center !important;
 	background-repeat: no-repeat !important;
 }
-.pI_x6G_frame {
-	background-color: transparent !important;
-}
+.bgImg_photo[data-on="1"] { display: block; }
 `;
 		}
-		/** 面板/磨砂/遮罩/右下角/设置UI 样式 (皮肤探测/滑块变化时重写; 不含 html/body 背景)。
-		 *  skinMode: "classes" = 用当前版本哈希类名 (精准, 效果最好);
-		 *            "vars"     = 降级: 只覆盖官方 CSS 变量 (--dsw-* 是三方主题
-		 *                         稳定接口, dsh 升级后类名变了也能兜底生效)。 */
-		function buildRestCss(image, opacity, blur, skinMode, surfaceBlur, sidebarOpacity) {
-			// 只写"可变"的样式 (磨砂/面板/遮罩/右下角/设置UI); 背景图 URL 在 buildBgCss 里
-			const blurFilter = blur > 0 ? `blur(${blur}px) saturate(1.25)` : "none";
-			const panel = Math.max(50, Math.min(100, opacity));
-			const details = Math.min(100, panel + 3);
-			// 页面底面浓度: 跟随「面板不透明度」滑块, 但不低于可读下限 (SURFACE_TINT_FLOOR)
-			const surfaceTint = Math.max(SURFACE_TINT_FLOOR, panel);
-			// 界面磨砂半径 (0-40px): 兜底页与左侧栏共用一个值 ⇒ 全站同一套模糊
-			const surfaceBlurPx = Math.max(0, Math.min(40, Number(surfaceBlur === void 0 ? DEFAULT_SURFACE_BLUR : surfaceBlur) || 0));
-			const surfaceBlurCss = surfaceBlurPx > 0 ? `blur(${surfaceBlurPx}px) saturate(1.25)` : "none";
-			// 左侧栏不透明度: 0 或缺省 ⇒ 跟随面板不透明度; 否则单独生效 (0-100)
-			const sidebarRaw = Number(sidebarOpacity === void 0 ? 0 : sidebarOpacity);
-			const sidebarPanel = (isFinite(sidebarRaw) && sidebarRaw > 0) ? Math.max(0, Math.min(100, sidebarRaw)) : panel;
-			const panelCss = skinMode === "vars"
-				? `/* ── 降级模式: CSS 变量覆盖 (跨版本稳定) ── */
-body {
-	--dsw-bgimg-sidebar: var(--dsw-specific-sidebar-fill);
-	--dsw-bgimg-base: var(--dsw-alias-bg-base);
-	--dsw-bgimg-platform: var(--dsw-alias-bg-module-platform);
-	--dsw-bgimg-elevated: var(--dsw-alias-button-elevated-fill);
-	--dsw-specific-sidebar-fill: color-mix(in srgb, var(--dsw-bgimg-sidebar) ${panel}%, transparent) !important;
-	--dsw-alias-bg-base: color-mix(in srgb, var(--dsw-bgimg-base) ${panel}%, transparent) !important;
-	--dsw-alias-bg-module-platform: color-mix(in srgb, var(--dsw-bgimg-platform) ${Math.min(100, panel + 4)}%, transparent) !important;
-	--dsw-alias-button-elevated-fill: color-mix(in srgb, var(--dsw-bgimg-elevated) ${panel}%, transparent) !important;
-}`
-				: `.pI_x6G_sidebarCol,
-.hHd-Xa_root {
-	background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill) ${sidebarPanel}%, transparent) !important;
-	backdrop-filter: ${surfaceBlurCss};
-	-webkit-backdrop-filter: ${surfaceBlurCss};
+		/** 壁纸磨砂 / 遮罩 / 宿主覆盖 / 右下角 / 设置UI 样式 (滑块或皮肤变化时重写; 不含背景图 URL)。
+		 *  8.0.6: 唯一遮罩仍是 .bgImg_mask; 壁纸磨砂作用在壁纸层上;
+		 *  hotfix5: 主遮罩整屏静态 (不留洞/不跟踪侧栏几何); 侧栏 = 自己的底色 + 自己的 backdrop 模糊 (同一元素自身属性);
+		 *  暗角是独立全屏层, 默认 0 不开, 不改 8.0.5 观感。 */
+		function buildRestCss(image, section) {
+			const s = section || {};
+			const panel = Math.round(clampNum(s.opacity, 50, 100, DEFAULT_OPACITY));
+			const frost = frostOf(s);
+			const sideOp = sidebarOpacityOf(s);
+			const tintBase = tintBaseOf(s);
+			const brightness = brightnessOf(s);
+			const saturation = saturationOf(s);
+			const fill = fillOf(s);
+			const vignette = vignetteOf(s);
+			const maskPaint = `color-mix(in srgb, ${tintBase} ${panel}%, transparent)`;
+			const sidePaint = `color-mix(in srgb, ${tintBase} ${sideOp}%, transparent)`;
+			let bgSize = "cover";
+			let bgRepeat = "no-repeat";
+			if (fill === "contain") bgSize = "contain";
+			else if (fill === "tile") { bgSize = "auto"; bgRepeat = "repeat"; }
+			const blurfill = fill === "blurfill";
+			// 平铺/模糊填充不靠外扩遮糊边; 只有 cover+vignette 与模糊填充保留 -56 外扩
+			const layerInset = blurfill ? -56 : (fill === "cover" && frost > 0 ? -56 : 0);
+			const layerBlur = blurfill ? Math.min(90, frost + 36) : frost;
+			const layerFilter = `${layerBlur > 0 ? `blur(${layerBlur}px) ` : ""}brightness(${brightness}%) saturate(${saturation}%)`;
+			const photoFilter = `brightness(${brightness}%) saturate(${saturation}%)`;
+			const panelFrost = panelBlurOf(s);
+			// 8.0.6-hotfix5 (用户令「侧栏自己就是一个图层, 自己管自己, 为什么加个图层和他一起更新」):
+			// 主遮罩恢复整屏静态一层 —— 不再按侧栏几何留洞、不随开合动画更新; 侧栏面板自己画自己的底色。
+			const maskRule = `background-color: ${maskPaint};
+	background-image: none;`;
+			const vig = (vignette / 100 * 0.72).toFixed(3);
+			return `
+/* ── 背景图插件 @deepseek-ai/dsh-bg-image: 壁纸磨砂/遮罩/宿主覆盖/右下角/设置UI (可重写) ── */
+.bgImg_layer {
+	inset: ${layerInset}px;
+	background-size: ${bgSize};
+	background-repeat: ${bgRepeat};
+	filter: ${layerFilter} !important;
+	-webkit-filter: ${layerFilter} !important;
 }
-/* 新建会话按钮融入磨砂背景（消除侧边栏里的白色块） */
-.hHd-Xa_newSession {
-	background-color: color-mix(in srgb, var(--dsw-alias-button-elevated-fill) ${panel}%, transparent) !important;
-	border-color: color-mix(in srgb, var(--dsw-alias-border-l2) 65%, transparent) !important;
+.bgImg_photo {
+	filter: ${photoFilter} !important;
+	-webkit-filter: ${photoFilter} !important;
 }
-.hHd-Xa_newSession:hover {
-	background-color: color-mix(in srgb, var(--dsw-alias-button-floating-hover) ${panel}%, transparent) !important;
-}
-.wSkVaW_root {
-	background-color: color-mix(in srgb, var(--dsw-alias-bg-base) ${panel}%, transparent) !important;
-}
-/* v5.5: 消息列 (748px 居中, ChatView 的 column) 加高斯模糊 liquid 图层 —
-   壁纸在列内被模糊成磨砂玻璃, 文字 (含灰色小字) 对比度足够;
-   只作用于中间消息列, 两侧留白仍是清晰壁纸。
-   v5.6: 模糊范围向左右各扩 16px (伪元素 inset 负值), 与下方输入框同宽
-   (--dsh-composer-card-max-width = 748+32 = 780px), 不再紧贴文字边缘 */
-/* 8.0.1：宿主 0.2.2-rc.1 起聊天列为 .EvIC1a_column（旧哈希 .Md3f7G_column 已不存在）⇒ 新旧双写，
-   否则这一层「聊天列暗色磨砂遮罩」（38% 底 + blur 18px，参数硬编码、不随滑杆）永不渲染。 */
-.Md3f7G_column,
-.EvIC1a_column {
-	position: relative;
-	isolation: isolate;
-}
-.Md3f7G_column::before,
-.EvIC1a_column::before {
-	content: "";
-	position: absolute;
-	inset: 0 -16px;
-	border-radius: 14px;
-	backdrop-filter: blur(18px) saturate(1.3);
-	-webkit-backdrop-filter: blur(18px) saturate(1.3);
-	background-color: color-mix(in srgb, var(--dsw-alias-bg-base) 38%, transparent);
+@keyframes bgImg-fade { from { opacity: 0 } to { opacity: 1 } }
+.bgImg_layer.bgImg-reveal, .bgImg_photo.bgImg-reveal { opacity: 1; animation: bgImg-fade .26s ease-out both; }
+/* ── 8.0.6 单一全屏遮罩层: 壁纸最底 → 本层 → 内容 ──
+   hotfix5: 整屏静态一层, 不留洞、不跟随侧栏几何; 面板自己画自己的底色。
+   「背景磨砂」= 本层静态 backdrop 模糊 (作用在壁纸后景, 不挂在会被动画的元素上)。 */
+.bgImg_mask {
+	position: fixed;
+	inset: 0;
 	z-index: -1;
 	pointer-events: none;
-}
-.wSkVaW_root[data-phase="active"] .wSkVaW_composerSeat {
-	background: linear-gradient(180deg,
-		color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,
-		color-mix(in srgb, var(--dsw-alias-bg-base) ${panel}%, transparent) 36px) !important;
-}
-/* 8.0.1：宿主 0.2.2-rc.1 的聊天根为 .EvIC1a_root（旧 .ydkMvW_root 已不存在）⇒ 新旧双写。 */
-.ydkMvW_root,
-.EvIC1a_root {
-	background-color: color-mix(in srgb, var(--dsw-alias-bg-base) ${details}%, transparent) !important;
-}
-@supports not (background: color-mix(in srgb, red 50%, blue)) {
-	.pI_x6G_sidebarCol,
-	.hHd-Xa_root {
-		background-color: var(--dsw-specific-sidebar-fill) !important;
-	}
-	.wSkVaW_root,
-	.ydkMvW_root,
-	.EvIC1a_root {
-		background-color: var(--dsw-alias-bg-base) !important;
-	}
-}`;
-			return `
-/* ── 背景图插件 @deepseek-ai/dsh-bg-image: 磨砂/遮罩/面板/右下角/设置UI (可重写) ── */
-/* 磨砂模糊 (v7.3.0 起真正生效): 直接模糊背景层元素 —— 只模糊壁纸, 不碰内容。
-   旧实现的 body::before 副本在 html/body 有背景时会被盖住 (等于没做), 已移除;
-   .pI_x6G_frame::after 的暗色遮罩同理 (从来没渲染过), 一并去掉, 免得以为是亮度变了。 */
-.bgImg_layer {
-	filter: ${blurFilter} !important;
-	-webkit-filter: ${blurFilter} !important;
-}
-${panelCss}
-/* ── 页面底面兜底 (v6.0.0 预防性适配) ──
-   官方"页面级"容器 (插件列表/后续新增页面) 自身没有底色 (设计上依赖 body 底色),
-   壁纸铺到 body 上之后这些页面就整片透明、文字直接压在壁纸上 ⇒ 由 findPageSurface()
-   按几何自动识别并打 data-bgimg-surface, 这里给一层主题色磨砂底。
-   · 已自绘底色的页面 (聊天页) 与不透明弹层不会被标记 ⇒ 现有观感零变化;
-   · 不认类名/哈希 ⇒ DSH 升级换哈希、官方新增页面都不必再手改 (这才是"预防性适配").
-   · 浓度跟随「面板不透明度」但有可读下限 (SURFACE_TINT_FLOOR = 62%)。
-   · v7.6.2: 兜底页补 backdrop-filter blur(18px) —— 与聊天列同一参数, 未适配页面不再"只有纯色、没有磨砂" */
-@keyframes bgImg-fade { from { opacity: 0 } to { opacity: 1 } }
-[data-bgimg-surface] {
+	${maskRule}
 	transition: background-color .18s ease;
-	background-color: color-mix(in srgb, var(--dsw-alias-bg-base) ${surfaceTint}%, transparent) !important;
-	backdrop-filter: ${surfaceBlurCss};
-	-webkit-backdrop-filter: ${surfaceBlurCss};
 }
 @supports not (background: color-mix(in srgb, red 50%, blue)) {
-	[data-bgimg-surface] { background-color: var(--dsw-alias-bg-base) !important; }
+	.bgImg_mask { background-color: var(--dsw-alias-bg-base) !important; background-image: none !important; }
 }
+/* 8.0.6-hotfix: 原 .bgImg_sideMask 独立层已退役 —— 它画在内容之下, 手机抽屉透明时后面的页面内容会直接透出;
+   hotfix5: 面板背景由左侧栏(含抽屉)元素自身绘制 (浓度 = sidebarOpacity), 无任何跟随侧栏几何更新的伴随层。 */
+/* 暗角: 独立全屏层, 默认 0=不显示; 只压边缘, 不挡点击 */
+.bgImg_vignette {
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+	display: ${vignette > 0 ? "block" : "none"};
+	background-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, ${vig}) 100%);
+}
+/* ── 宿主覆盖 (8.0.5 最小清单): 只中和"挡住壁纸的宿主自绘不透明底", 不改宿主代码、不碰内容/交互 ──
+   判据: W10e 逐页实测 + 8.0.4 VM 宿主普查 (自身 background alpha=1 且覆盖 ≥3% 视口)。
+   风险: DSH 升级若换哈希类名, 精确类名失效 ⇒ 该块恢复宿主底色 (不会盖住内容/不挡点击, 降级安全);
+   语义后缀 ([class*="_sidebarCol"]/_quietBars/_pageBar/_composerSeat/section[class*="_page"]) 可作为下一版哈希的兜底。
+   :root:root 只为抬特异性压过宿主 .a.b 复合选择器的 !important, 不改变作用面。 */
+:root:root .pI_x6G_frame,
+:root:root [class$="_frame"],
+:root:root [data-bgimg-frame] { background-color: transparent !important; } /* 应用画布 (整页不透明底) */
+:root:root .pI_x6G_sidebarCol,
+:root:root [class*="_sidebarCol"] { background-color: ${sideOp > 0 ? sidePaint : "transparent"} !important;${panelFrost > 0 ? `
+	backdrop-filter: blur(${panelFrost}px) saturate(1.06);
+	-webkit-backdrop-filter: blur(${panelFrost}px) saturate(1.06);` : ""} } /* 面板自己的背景: 底色浓度 + 自己的 backdrop 模糊 (同一元素属性, 不借伴随层、不随开合更新); 手机抽屉滑出时后面内容化开, 壁纸感仍可见 */
+:root:root .hHd-Xa_root,
+:root:root [class*="_quietBars"],
+:root:root [class*="Hd-Xa_root"] { background-color: transparent !important; } /* 左侧栏内层容器: 保持透明, 底色只由外层画 (否则两层半透明叠加会变暗) */
+
+/* 8.0.6 侧栏底部横带 (用户报「更多」上方白带): 宿主会话列表底部的 [class*="_fade"] 用
+   linear-gradient(透明 → 不透明主题底色 rgb(27,27,28) / 浅色 #f7f7f8) 做渐隐, 8.0.5 把侧栏底色清成透明后
+   它变成一条突兀的实色横带 (浅色主题即白带)。在侧栏内取消该渐变 (行裁剪交给列表自身), 其余位置的 fade 不动。 */
+:root:root .pI_x6G_sidebarCol [class*="_fade"],
+:root:root .hHd-Xa_root [class*="_fade"],
+:root:root [class*="_sidebarCol"] [class*="_fade"] { background: none !important; }
+:root:root .wSkVaW_root,
+:root:root .EvIC1a_root { background-color: transparent !important; } /* 聊天主面板根 */
+:root:root .wSkVaW_composerSeat,
+:root:root [class*="_composerSeat"] { background: none !important; } /* 聊天输入区底部渐变(横带来源) */
+:root:root .X_2TxG_pageBar::before,
+:root:root [class*="_pageBar"]::before { background-color: transparent !important; } /* 插件页 sticky 页栏黑带 */
+:root:root .t-XoWW_page,
+:root:root section[class*="_page"] { background-color: transparent !important; } /* 官方页面根 (自动化任务等) */
+:root:root .nt-group { background-color: transparent !important; } /* 通知页表格组黑块 */
 /* ── 右下角壁纸介绍 (手机隐藏; 可变宽度; 纯展示不拦截鼠标; 定位由 JS layoutCredit 三态控制:
    gutter=输入栏右侧空位(正文完整显示) / above=输入框上方+消息区预留空间 / corner=右下角) ── */
 .bgImg_credit {
@@ -413,6 +454,27 @@ ${panelCss}
 .bgImg_title { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--dsw-alias-label-primary); }
 .bgImg_desc { font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); margin: 0; }
 .bgImg_field { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--dsw-alias-border-l2); }
+/* 8.0.6 分组折叠 (手风琴): 详情/摘要原生语义, 深浅主题与手机都跟随主题变量; 默认只有核心组展开 */
+.bgImg_group { border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; padding: 0 12px; }
+.bgImg_group[open] { padding-bottom: 4px; }
+.bgImg_groupSum {
+	display: flex; align-items: center; gap: 8px; padding: 11px 0; cursor: pointer;
+	font-size: 13px; line-height: 20px; font-weight: 600; color: var(--dsw-alias-label-primary);
+	user-select: none; list-style: none;
+}
+.bgImg_groupSum::-webkit-details-marker { display: none; }
+.bgImg_groupSum::after { content: "▾"; margin-left: auto; color: var(--dsw-alias-label-tertiary); transition: transform .16s ease; }
+.bgImg_group[open] > .bgImg_groupSum::after { transform: rotate(180deg); }
+.bgImg_groupSum:hover { color: var(--dsw-alias-label-primary); }
+.bgImg_groupBody { display: flex; flex-direction: column; }
+.bgImg_groupBody > .bgImg_field:first-child, .bgImg_groupBody > .bgImg_field:first-child .bgImg_field:first-child { border-top: none; }
+.bgImg_color {
+	width: 46px; height: 30px; padding: 0; flex: none; cursor: pointer;
+	border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent;
+}
+@media (max-width: 640px) {
+	.bgImg_group { padding: 0 10px; }
+}
 .bgImg_label { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
 .bgImg_inline { display: flex; align-items: center; gap: 8px; }
 /* 服务端壁纸源段: 两列网格 (窄屏退化为单列) */
@@ -545,142 +607,6 @@ ${panelCss}
 /* 调试角标: 右下角显示当前壁纸目录/文件名 (folder 模式 + 调试模式) */
 .bgImg_credit[data-debug="1"] .bgImg_creditTitle { background: rgba(180, 30, 40, .72); }
 `;
-		}
-
-		// ═══════════════════════════════════════════════════════════════════
-		//  页面底面自动识别 (v6.0.0 预防性适配)
-		//  官方"页面级"容器 (插件列表 / Automation tasks / 以后新增的页面) 自身没有底色,
-		//  设计上依赖 body 底色; 插件把壁纸铺在 body 上之后, 这些页面整片透明 ⇒ 文字压在
-		//  壁纸上读不清。这里**不写死类名/哈希** (DSH 升级换哈希即失效, 也不给每个新页面
-		//  手工补 CSS), 而是按几何 + 计算样式判定:
-		//    1) 从 body 起逐层向下, 只走"唯一主容器"的包装链; 左栏/抽屉/遮罩/覆盖层属
-		//       应用外壳 (chrome), 不算内容;
-		//    2) 某层自己画了底色 (bgColor alpha ≥ 0.06 或有 background-image) ⇒ 该页面自绘,
-		//       **不标记** (聊天页就是这样, 所以现状零变化);
-		//    3) 链断处若仍透明且覆盖 ≥ 30% 视口 ⇒ 它就是"没有底色的页面容器", 打标记,
-		//       由 CSS 给主题色磨砂底 (浓度见 buildRestCss);
-		//    4) 安全阀: 候选子树里含 chrome ⇒ 一律不标记, 杜绝把整个 app 外壳涂一层。
-		//  性能: 稳态 < 1ms (只沿链读 rect/计算样式), 由 MutationObserver 防抖触发。
-		// ═══════════════════════════════════════════════════════════════════
-		/** 找"自身没有底色、覆盖大半视口"的页面容器; 页面自绘/找不到 ⇒ null。 */
-		function findPageSurface() {
-			if (typeof document === "undefined") return null;
-			const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-			const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-			if (!vw || !vh) return null;
-			const VP = vw * vh;
-			const alphaOf = (c) => {
-				if (!c) return 0;
-				const m = c.match(/rgba?\(([^)]+)\)/);
-				if (!m) return c === "transparent" ? 0 : 1;
-				const p = m[1].split(/[,\s/]+/).filter(Boolean);
-				return p.length >= 4 ? Number(p[3]) : 1;
-			};
-			const rectOf = (el) => el.getBoundingClientRect();
-			/** 与视口相交面积 (离屏块算 0, 避免离屏大块冒充"占位/自绘")。 */
-			const visArea = (el) => {
-				const r = rectOf(el);
-				const w = Math.min(r.right, vw) - Math.max(r.left, 0);
-				const h = Math.min(r.bottom, vh) - Math.max(r.top, 0);
-				return Math.max(0, w) * Math.max(0, h);
-			};
-			const paints = (el) => {
-				const cs = getComputedStyle(el);
-				return alphaOf(cs.backgroundColor) >= 0.06 || (cs.backgroundImage && cs.backgroundImage !== "none");
-			};
-			/** 子元素, 穿透 display:contents 包装层 (DSH 里有 0x0 的包装 div)。 */
-			const flatKids = (el) => {
-				const out = [];
-				for (const k of el.children) {
-					const tag = k.tagName;
-					if (tag === "STYLE" || tag === "SCRIPT" || tag === "LINK" || tag === "TEMPLATE") continue;
-					if (invisible(k)) continue; // 不可见层不参与"填满父容器"判定
-					if (getComputedStyle(k).display === "contents") {
-						out.push(...flatKids(k));
-						continue;
-					}
-					out.push(k);
-				}
-				return out;
-			};
-			/** 不可见层 (display:none / visibility:hidden / opacity:0) 不参与"外壳"判定 ——
-			 *  否则任何插件把抽屉/遮罩**常驻**在 DOM 里 (关闭态只是隐藏), 整页就会被判成应用外壳、拿不到兜底底。 */
-			const invisible = (el) => {
-				const cs = getComputedStyle(el);
-				if (cs.display === "none") return true;
-				if (cs.visibility === "hidden" || cs.visibility === "collapse") return true;
-				if (Number(cs.opacity) === 0) return true;
-				return false;
-			};
-			/** chrome: 左侧栏/抽屉/遮罩/覆盖层 —— 应用外壳, 不是页面内容。 */
-			const isChrome = (el) => {
-				if (invisible(el)) return false;
-				const cs = getComputedStyle(el);
-				const r = rectOf(el);
-				if (r.width <= 0 || r.height <= 0) return true;
-				const pos = cs.position;
-				if (pos === "absolute" || pos === "fixed") {
-					if (visArea(el) >= VP * 0.9 && Number(cs.zIndex) >= 10) return true; // 遮罩/覆盖层
-					if (r.height >= vh * 0.8 && r.width <= vw * 0.4) return true; // 抽屉/左侧栏
-				}
-				if (r.left <= 12 && r.height >= vh * 0.8 && r.width <= vw * 0.4) return true; // 静态左栏
-				return false;
-			};
-			/** 安全阀: 候选子树里若有 chrome ⇒ 它是应用外壳, 绝不涂。 */
-			const hasChrome = (el, depth) => {
-				if (depth > 2) return false;
-				for (const k of el.children) {
-					const tag = k.tagName;
-					if (tag === "STYLE" || tag === "SCRIPT" || tag === "LINK") continue;
-					if (invisible(k)) continue; // 关闭态的抽屉/遮罩不算外壳
-					if (visArea(k) < VP * 0.02) continue; // 小块不值得判, 省开销
-					if (isChrome(k)) return true;
-					if (hasChrome(k, depth + 1)) return true;
-				}
-				return false;
-			};
-			/** 本插件自己的 UI (右下角介绍) 不参与判定。 */
-			const isOwnUi = (el) => typeof el.className === "string" && el.className.indexOf("bgImg_") === 0;
-			let cur = document.body;
-			for (let i = 0; i < 16; i++) {
-				// i=0 是 body: 壁纸本来就画在它身上 (插件背景层), 不算"页面自绘"
-				if (i > 0 && paints(cur)) return null;
-				const pa = visArea(cur) || VP;
-				const kids = flatKids(cur).filter((k) => !isChrome(k) && !isOwnUi(k) && visArea(k) >= pa * 0.02);
-				if (kids.length !== 1) break; // 分叉 ⇒ 这一层就是页面容器
-				if (visArea(kids[0]) < pa * 0.6) break; // 子块没填满 ⇒ 也是页面容器
-				cur = kids[0];
-			}
-			if (paints(cur)) return null;
-			if (cur === document.body || cur === document.documentElement) return null;
-			if (visArea(cur) < VP * 0.3) return null;
-			if (hasChrome(cur)) return null;
-			return cur;
-		}
-
-		/** 把标记同步到当前页面 (只标记一个元素, 其余旧标记清除)。
-		 *  必须**先撤旧标记再判定**: 兜底底色会让 paints() 判成"页面自绘",
-		 *  否则会出现"涂一层 → 下次判定以为页面自己有底色 → 撤掉"的反复闪烁。 */
-		function syncPageSurface() {
-			try {
-				const prev = document.querySelectorAll("[" + SURFACE_ATTR + "]");
-				for (const m of prev) m.removeAttribute(SURFACE_ATTR);
-				const el = findPageSurface();
-				if (el && !el.hasAttribute(SURFACE_ATTR)) el.setAttribute(SURFACE_ATTR, "1");
-				return el;
-			} catch {
-				return null; // 判定失败只影响兜底, 绝不影响壁纸本身
-			}
-		}
-
-		/** 防抖调度 (页面切换会连续触发多次 DOM 变动)。 */
-		let surfaceTimer = null;
-		function scheduleSurfaceSync(delay) {
-			if (surfaceTimer) clearTimeout(surfaceTimer);
-			surfaceTimer = setTimeout(() => {
-				surfaceTimer = null;
-				if (typeof document !== "undefined" && !document.hidden) syncPageSurface();
-			}, delay || 350);
 		}
 
 		// ═══════════════════════════════════════════════════════════════════
@@ -1193,24 +1119,27 @@ ${panelCss}
 		// ═══════════════════════════════════════════════════════════════════
 		//  左侧栏入口 + 独立页面 (v7.4.0)
 		//  宿主提供两个槽: `sidebar.panellist` (左下图标栏) 与 `main` (主区页面, key 与图标 id 一致)。
-		//  与「设置 › 本地插件 › 壁纸」是**同一份数据同一个组件** (BgImageCard), 两个入口并存。
+		//  与「插件页本插件配置段」是**同一份数据同一个组件** (BgImageCard), 两个入口并存。
 		//  槽不可用时静默降级 (只少一个入口, 不影响设置卡与壁纸)。
 		// ═══════════════════════════════════════════════════════════════════
 		/** 左侧栏 id / main 槽 key (必须一致, 宿主按它配对图标与页面) */
 		const PANEL_ID = "bg-image";
 
-		/** 侧栏图标: 内联 SVG (不依赖外部图片/字体, 取不到 size 时按 18)。 */
+		/** 侧栏图标: 鲸鱼家族图标 (现成资产 projects/deepseek-icon/family/bg-image.svg: 鲸鱼 + 相框, 单 path currentColor)。
+		 *  8.0.6-hotfix: 原自绘线稿在左侧栏看起来像占位符, 改用家族图标, 不自绘。 */
+		const FAMILY_ICON_D = "M95.94 18.65C96.89 17.94 97.77 17.15 98.78 16.53C100.26 15.63 102.06 15.03 103.78 14.85C105.1 14.71 106.45 14.86 107.77 14.7C109.17 14.53 110.56 13.73 111.62 12.85C112.44 12.17 114.71 8.6 116.39 10.53C117.44 11.74 116.8 14.26 116.61 15.35C115.47 22.03 111.62 27.76 105.22 30.36C104.32 30.73 103.39 31.02 102.45 31.26C101.35 31.53 98.63 31.14 98.57 32.96C98.53 34.19 98.73 35.43 98.6 36.66C98.4 38.56 98.02 40.44 97.61 42.3C96.09 49.22 93.71 55.68 89.71 61.56C87.44 64.9 85.27 66.81 82.6 70.15C82.53 70.23 82.62 70.39 82.7 70.46C82.94 70.68 83.21 70.86 83.51 70.98C84.85 71.54 86.25 71.93 87.58 72.49C89.17 73.16 94.4 74.12 93.14 77.27C93.02 77.57 92.87 77.87 92.64 78.1C92.02 78.73 91.16 79.08 90.31 79.25C86.16 80.07 82.27 80.06 78.08 79.26C76.67 78.99 75.35 77.7 73.95 78.03C72.1 78.47 70.92 80.34 69.31 81.35C66.59 83.06 63.77 84.35 60.68 85.22C52 87.67 42.07 87.51 33.54 84.54C22.88 80.82 13.64 72.76 8.26 62.88C5.64 58.07 4.04 52.72 3.37 47.3C2.88 43.31 2.84 40.01 3.46 36.03C4.92 26.66 10.36 17.8 18.44 12.74C20.82 11.25 23.64 9.93 26.41 9.36C30.85 8.45 33.73 8.05 38.3 8.24C40.52 8.33 42.74 9.27 44.94 8.93C64.65 5.93 48.74 6.18 57.78 5.2C59.84 4.98 61.01 5.03 62.99 5.59C63.34 5.69 63.87 6.06 63.89 6.5C63.92 7.21 62.77 7.39 62.19 7.81C60.53 9.02 59.28 10.99 59.81 13.08C60.71 16.63 66.75 19.54 68.21 20.85C72.07 24.33 75.19 28.65 79.38 31.72C80.63 32.64 81.92 33.51 83.25 34.31C83.68 34.57 85.48 35.69 86.45 35.44C86.64 35.39 86.77 35.2 86.86 35.03C87.09 34.57 87.21 34.06 87.37 33.57C87.61 32.84 89 30.34 87.87 29.34C84.92 26.73 83.8 26.51 81.85 23.32C79.06 18.75 78.34 13.34 79.46 8.15C79.78 6.68 80.47 4.52 81.57 3.4C82.11 2.85 83.21 2.94 83.55 3.7C84.94 6.81 84.28 7.28 86.36 9.38C87.5 10.53 90.93 11.92 91.68 12.38C93.16 13.3 94.25 14.47 95.01 16.03C95.42 16.86 95.63 17.78 95.94 18.65ZM72.3 77.02C67.93 73.54 66.83 73.01 63.28 68.99C58.07 63.11 54.3 56.18 49.4 50.07C42.53 41.5 32.84 35.65 22.1 33.51C21.07 33.3 20.02 33.13 18.97 33.04C16.45 32.82 14.46 33.01 11.94 33.58C11.61 33.65 11.3 33.85 11.06 34.09C10.52 34.64 10.48 35.5 10.52 36.2C10.74 40.02 11.23 43.37 12.33 47.12C12.99 49.36 13.82 51.56 14.78 53.69C16.51 57.54 18.93 61.76 21.95 64.84C23.43 66.35 24.94 67.82 26.56 69.18C27.8 70.23 29.14 71.16 30.51 72.04C31.47 72.66 32.48 73.21 33.53 73.68C34.49 74.11 36.39 74.56 37.48 74.67C38 74.72 38.52 74.73 39.04 74.69C39.5 74.65 39.97 74.6 40.4 74.43C40.94 74.22 41.45 73.91 41.92 73.56C43.58 72.32 40.44 68.27 40.32 67.99C40.1 67.49 40.01 66.94 39.93 66.4C39.88 66.03 39.87 65.64 39.92 65.27C40.22 62.9 43.7 64.58 44.66 65.05C46.98 66.18 50.46 68.6 52.35 69.97C56.54 73.01 59.71 76.34 64.91 77.07C67.48 77.43 68.42 77.43 70.8 77.31C72.15 77.24 71.82 77.5 72.3 77.02ZM62.25 39.14C62.62 39.39 62.93 39.76 63.36 39.89C66.31 40.8 65.76 39.65 67.63 41.32C69.09 42.63 68.21 45.21 68.22 46.66C68.23 47.79 68.89 49.02 69.71 49.77C70.95 50.9 72.65 52.19 74.48 52.01C75.39 51.92 76.28 51.66 77.16 51.39C77.49 51.29 78.43 50.83 78.6 50.39C79.12 49.06 78.38 47.96 77.69 46.79C75.45 42.99 74.51 41.83 71.46 38.89C70.8 38.25 69.57 37.38 68.68 37.01C68.14 36.78 67.57 36.61 67 36.48C65.43 36.13 62.82 36.23 62.16 38.08C62.04 38.41 62.22 38.79 62.25 39.14ZM62.84 43.55a1.36 1.36 0 1 0 2.72 0a1.36 1.36 0 1 0 -2.72 0Z";
+		/** 家族图标第二条 path: 右上角画框 (family/bg-image.svg 的 <g transform="translate(11.35 1.15) scale(0.88)"> 内)。
+		 *  只画鲸鱼会跟默认 DSH logo 一模一样, 必须两条一起画。 */
+		const FAMILY_ICON_GLYPH = "M2.95 0.7h6.9a2.7 2.7 0 0 1 2.7 2.7v5.6a2.7 2.7 0 0 1-2.7 2.7H2.95a2.7 2.7 0 0 1-2.7-2.7V3.4A2.7 2.7 0 0 1 2.95 0.7zM2.5 9.45 5.95 4.5 8.35 7.75 10 5.35 11.8 9.45zM10.2 4.35a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6z";
 		function BgImageIcon(props) {
 			const size = props && props.size ? props.size : 18;
 			const h = react.createElement;
 			return h("svg", {
-				width: size, height: size, viewBox: "0 0 24 24", fill: "none",
-				stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round",
+				width: size, height: size, viewBox: "0 0 24 24", fill: "currentColor", color: "light-dark(#017f76,#02a69a)",
 				"aria-hidden": "true", style: { display: "block" }
 			}, [
-				h("rect", { key: "r", x: 3, y: 4.5, width: 18, height: 15, rx: 2.5 }),
-				h("circle", { key: "c", cx: 8.5, cy: 9.5, r: 1.6 }),
-				h("path", { key: "p", d: "M3.5 17.5l5-4.5 3.5 3 3-2.5 5 4" })
+				h("path", { key: "whale", transform: "translate(0.46 12.05) scale(0.13158)", fillRule: "evenodd", d: FAMILY_ICON_D }),
+				h("path", { key: "glyph", transform: "translate(11.35 1.15) scale(0.88)", fillRule: "evenodd", d: FAMILY_ICON_GLYPH })
 			]);
 		}
 
@@ -1253,10 +1182,22 @@ ${panelCss}
 			const degradeError = useBgImage((s) => s.error);
 			const mode = effectiveMode(section);
 			const [url, setUrl] = react.useState("");
-			const [opacity, setOpacity] = react.useState(section && section.opacity !== void 0 ? section.opacity : DEFAULT_OPACITY);
-			const [blur, setBlur] = react.useState(section && section.blur !== void 0 ? section.blur : DEFAULT_BLUR);
-			const [surfaceBlur, setSurfaceBlur] = react.useState(section && section.surfaceBlur !== void 0 ? section.surfaceBlur : DEFAULT_SURFACE_BLUR);
-			const [sidebarOpacity, setSidebarOpacity] = react.useState(section && section.sidebarOpacity !== void 0 ? section.sidebarOpacity : DEFAULT_SIDEBAR_OPACITY);
+			const [opacity, setOpacity] = react.useState(section ? Math.round(clampNum(section.opacity, 50, 100, DEFAULT_OPACITY)) : DEFAULT_OPACITY);
+			const [frost, setFrost] = react.useState(frostOf(section));
+			const [sidebarOpacity, setSidebarOpacity] = react.useState(sidebarOpacityOf(section));
+			const [panelBlur, setPanelBlur] = react.useState(panelBlurOf(section));
+			const [tint, setTint] = react.useState(tintOf(section));
+			const [tintColor, setTintColor] = react.useState(tintColorOf(section));
+			const [brightness, setBrightness] = react.useState(brightnessOf(section));
+			const [saturation, setSaturation] = react.useState(saturationOf(section));
+			const [fill, setFill] = react.useState(fillOf(section));
+			const [vignette, setVignette] = react.useState(vignetteOf(section));
+			// 手风琴打开态: 核心展开, 其余默认折叠 (壁纸来源在 folder/custom 模式默认展开)
+			const [openGroups, setOpenGroups] = react.useState({
+				core: true,
+				visual: false,
+				source: false // 严格按"默认核心展开、其余折叠"; 切到 folder/custom 时 onMode 自动展开来源组
+			});
 			const [folderPath, setFolderPath] = react.useState((section && section.folderPath) || "");
 			const [strategy, setStrategy] = react.useState((section && section.strategy) || "every");
 			const [intervalMin, setIntervalMin] = react.useState(section && section.intervalMin ? String(section.intervalMin) : "60");
@@ -1272,10 +1213,16 @@ ${panelCss}
 			const persistTimer = react.useRef(null);
 			react.useEffect(() => {
 				if (section !== void 0) {
-					setOpacity(section.opacity !== void 0 ? section.opacity : DEFAULT_OPACITY);
-					setBlur(section.blur !== void 0 ? section.blur : DEFAULT_BLUR);
-					setSurfaceBlur(section.surfaceBlur !== void 0 ? section.surfaceBlur : DEFAULT_SURFACE_BLUR);
-					setSidebarOpacity(section.sidebarOpacity !== void 0 ? section.sidebarOpacity : DEFAULT_SIDEBAR_OPACITY);
+					setOpacity(Math.round(clampNum(section.opacity, 50, 100, DEFAULT_OPACITY)));
+					setFrost(frostOf(section));
+					setSidebarOpacity(sidebarOpacityOf(section));
+					setPanelBlur(panelBlurOf(section));
+					setTint(tintOf(section));
+					setTintColor(tintColorOf(section));
+					setBrightness(brightnessOf(section));
+					setSaturation(saturationOf(section));
+					setFill(fillOf(section));
+					setVignette(vignetteOf(section));
 					setFolderPath((section.folderPath || ""));
 					setStrategy((section.strategy || "every"));
 					setIntervalMin(section.intervalMin ? String(section.intervalMin) : "60");
@@ -1286,16 +1233,27 @@ ${panelCss}
 				}
 			}, [section]);
 			/** 滑块：本地即时预览 + 400ms 防抖持久化。 */
+			const rangeSetters = {
+				opacity: setOpacity, frost: setFrost, sidebarOpacity: setSidebarOpacity, surfaceBlur: setPanelBlur,
+				brightness: setBrightness, saturation: setSaturation, vignette: setVignette
+			};
 			const onRange = (field, value) => {
-				if (field === "opacity") setOpacity(value);
-				else if (field === "surfaceBlur") setSurfaceBlur(value);
-				else if (field === "sidebarOpacity") setSidebarOpacity(value);
-				else setBlur(value);
+				const setter = rangeSetters[field];
+				if (!setter) return;
+				setter(value);
 				preview({ [field]: value });
 				if (persistTimer.current) clearTimeout(persistTimer.current);
 				persistTimer.current = setTimeout(() => {
 					setField(field, value);
 				}, 400);
+			};
+			/** 下拉/颜色等离散项：立即持久化 (不走防抖, 避免"选了没保存")。 */
+			const onLook = (field, value) => {
+				if (field === "tint") setTint(value);
+				else if (field === "tintColor") setTintColor(value);
+				else if (field === "fill") setFill(value);
+				setField(field, value);
+				preview({ [field]: value });
 			};
 			/** 文件夹字段: 本地状态 + 即时预览 + 400ms 防抖持久化。 */
 			const onFolderField = (field, value) => {
@@ -1342,10 +1300,11 @@ ${panelCss}
 					})
 					.catch(() => { setQuickMsg(t("lists.saveFail")); setTimeout(() => setQuickMsg(""), 2000); });
 			};
-			/** 模式切换: 立即持久化生效。 */
+			/** 模式切换: 立即持久化生效 (切到需要来源的模式时顺手展开「壁纸来源」)。 */
 			const onMode = (m) => {
 				setField("mode", m);
 				preview({ mode: m });
+				if (m !== "daily") setOpenGroups((prev) => (prev.source ? prev : Object.assign({}, prev, { source: true })));
 			};
 			const onFile = (e) => {
 				const file = e.target.files && e.target.files[0];
@@ -1373,181 +1332,214 @@ ${panelCss}
 				["folder", t("mode.folder")],
 				["custom", t("mode.custom")]
 			];
+			/** 8.0.6 分组折叠 (手风琴): 核心默认展开, 其余默认折叠; 打开态受控, 重渲染不弹回。 */
+			const group = (key, title, body) => h("details", {
+				className: "bgImg_group", key,
+				open: !!openGroups[key],
+				onToggle: (e) => {
+					const o = !!e.currentTarget.open;
+					setOpenGroups((prev) => (prev[key] === o ? prev : Object.assign({}, prev, { [key]: o })));
+				}
+			}, [
+				h("summary", { className: "bgImg_groupSum", key: "s" }, title),
+				h("div", { className: "bgImg_groupBody", key: "b" }, body)
+			]);
+			const slider = (key, label, min, max, value, text) => h("div", { className: "bgImg_field", key }, [
+				h("label", { className: "bgImg_label" }, label),
+				h("div", { className: "bgImg_inline" }, [
+					h("input", {
+						className: "bgImg_slider", type: "range", min, max, value,
+						onInput: (e) => onRange(key, Number(e.target.value))
+					}),
+					h("span", { className: "bgImg_value" }, text)
+				])
+			]);
+			const modeField = h("div", { className: "bgImg_field", key: "mode" }, [
+				h("label", { className: "bgImg_label" }, t("mode.label")),
+				h("div", { className: "bgImg_inline", style: { gap: 14, flexWrap: "wrap" } }, modeOptions.map(([m, label]) =>
+					h("label", { className: "bgImg_radio", key: m }, [
+						h("input", {
+							type: "radio", name: "bgImgMode", checked: mode === m,
+							onChange: () => onMode(m)
+						}),
+						h("span", null, label)
+					])
+				))
+			]);
+			const folderField = h("div", { className: "bgImg_field" }, [
+				h("label", { className: "bgImg_label" }, t("folder.path")),
+				h("input", {
+					className: "bgImg_input", type: "text", value: folderPath,
+					placeholder: t("folder.path.placeholder"),
+					onChange: (e) => onFolderField("folderPath", e.target.value)
+				}),
+				h("label", { className: "bgImg_label", style: { marginTop: 10 } }, t("folder.strategy")),
+				h("select", {
+					className: "bgImg_select", value: strategy,
+					onChange: (e) => onFolderField("strategy", e.target.value)
+				}, [
+					h("option", { value: "every" }, t("folder.strategy.every")),
+					h("option", { value: "daily" }, t("folder.strategy.daily")),
+					h("option", { value: "interval" }, t("folder.strategy.interval"))
+				]),
+				strategy === "interval" ? h("div", { className: "bgImg_inline", style: { marginTop: 8 } }, [
+					h("input", {
+						className: "bgImg_input", type: "number", min: 1, value: intervalMin,
+						style: { maxWidth: 110 },
+						onChange: (e) => onFolderField("intervalMin", e.target.value)
+					}),
+					h("span", { className: "bgImg_hint" }, t("folder.interval.unit"))
+				]) : null,
+				// 登录页同步锁定 (秒): 登录页打开时锁定该时长, 登录页与聊天背景一致
+				h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
+					h("label", { className: "bgImg_label" }, t("folder.lockSec")),
+					h("div", { className: "bgImg_inline" }, [
+						h("input", {
+							className: "bgImg_input", type: "number", min: 1, max: 3600, value: lockSec,
+							style: { maxWidth: 90 },
+							onChange: (e) => onFolderField("lockSec", e.target.value)
+						}),
+						h("span", { className: "bgImg_hint" }, t("folder.lockSec.unit"))
+					]),
+					h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("folder.lockSec.desc"))
+				]),
+				// 刷新换图间隔 (秒): every 策略 N 秒内刷新不换图
+				strategy === "every" ? h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
+					h("label", { className: "bgImg_label" }, t("folder.refreshSec")),
+					h("div", { className: "bgImg_inline" }, [
+						h("input", {
+							className: "bgImg_input", type: "number", min: 1, max: 3600, value: refreshSec,
+							style: { maxWidth: 90 },
+							onChange: (e) => onFolderField("refreshSec", e.target.value)
+						}),
+						h("span", { className: "bgImg_hint" }, t("folder.refreshSec.unit"))
+					]),
+					h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("folder.refreshSec.desc"))
+				]) : null,
+				// 随机来源 (v7.0.0): 全部(应用黑名单) / 只从收藏夹 / 只从某个自定义列表
+				h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
+					h("label", { className: "bgImg_label" }, t("source.label")),
+					h("select", {
+						className: "bgImg_select", value: source,
+						onChange: (e) => onFolderField("source", e.target.value)
+					}, [
+						h("option", { value: LIST_ALL, key: LIST_ALL }, t("source.all")),
+						h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("source.likes"))
+					].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
+					h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("source.hint"))
+				]),
+				// 调试模式: 右下角显示当前壁纸的目录与文件名 (定位不喜欢的壁纸用)
+				h("label", { className: "bgImg_radio", style: { marginTop: 8 } }, [
+					h("input", {
+						type: "checkbox", checked: !!debugPath,
+						onChange: (e) => onFolderField("debugPath", e.target.checked)
+					}),
+					h("span", null, t("debug.label"))
+				]),
+				// 快捷操作: 当前壁纸 → 指定列表 (卡面直接可见, 不用展开"图片列表")
+				h("div", { className: "bgImg_curRow", style: { marginTop: 8 } }, [
+					h("span", { className: "bgImg_label" }, t("current.label")),
+					h("span", { className: "bgImg_curPath", title: currentPath || "" }, currentPath || t("current.unknown")),
+					h("select", {
+						className: "bgImg_listsel", value: quickTarget,
+						onChange: (e) => setQuickTarget(e.target.value)
+					}, [
+						h("option", { value: LIST_BLACK, key: LIST_BLACK }, t("lists.tabBlack")),
+						h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("lists.tabLikes"))
+					].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
+					h("button", { className: "bgImg_tbtn", type: "button", onClick: quickAdd, disabled: !currentPath }, t("current.add")),
+					quickMsg ? h("span", { className: "bgImg_hint" }, quickMsg) : null
+				]),
+				h("p", { className: "bgImg_hint", style: { marginTop: 8 } }, t("folder.hint"))
+			]);
+			const sourceBody = mode === "folder" ? [folderField] : mode === "custom" ? [
+				h("div", { className: "bgImg_field", key: "url" }, [
+					h("label", { className: "bgImg_label" }, t("url.label")),
+					h("div", { className: "bgImg_inline" }, [
+						h("input", {
+							className: "bgImg_input", type: "text", value: url,
+							placeholder: t("url.placeholder"),
+							onChange: (e) => setUrl(e.target.value),
+							onKeyDown: (e) => {
+								if (e.key === "Enter") applyUrl();
+							}
+						}),
+						h("button", { className: "bgImg_button", type: "button", onClick: applyUrl }, t("url.apply"))
+					])
+				]),
+				h("div", { className: "bgImg_field", key: "file" }, [
+					h("div", { className: "bgImg_inline" }, [
+						h("button", { className: "bgImg_fileBtn", type: "button", onClick: () => fileRef.current && fileRef.current.click() }, t("file.pick")),
+						h("span", { className: "bgImg_hint" }, t("file.hint"))
+					]),
+					h("input", { ref: fileRef, type: "file", accept: "image/*", style: { display: "none" }, onChange: onFile })
+				])
+			] : [h("p", { className: "bgImg_hint" }, t("source.dailyHint"))];
+			const visualBody = [
+				// 遮罩色调/深浅: 跟随主题 / 深 / 浅 / 自定义色
+				h("div", { className: "bgImg_field", key: "tint" }, [
+					h("label", { className: "bgImg_label" }, t("tint.label")),
+					h("select", {
+						className: "bgImg_select", value: tint,
+						onChange: (e) => onLook("tint", e.target.value)
+					}, [
+						h("option", { value: "auto" }, t("tint.auto")),
+						h("option", { value: "dark" }, t("tint.dark")),
+						h("option", { value: "light" }, t("tint.light")),
+						h("option", { value: "custom" }, t("tint.custom"))
+					]),
+					tint === "custom" ? h("div", { className: "bgImg_inline", style: { marginTop: 8 } }, [
+						h("input", {
+							className: "bgImg_color", type: "color", value: tintColor,
+							onChange: (e) => onLook("tintColor", e.target.value)
+						}),
+						h("span", { className: "bgImg_hint" }, tintColor)
+					]) : null,
+					h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("tint.hint"))
+				]),
+				slider("brightness", t("brightness"), 50, 150, brightness, `${brightness}%`),
+				slider("saturation", t("saturation"), 0, 200, saturation, `${saturation}%`),
+				h("div", { className: "bgImg_field", key: "fill" }, [
+					h("label", { className: "bgImg_label" }, t("fill.label")),
+					h("select", {
+						className: "bgImg_select", value: fill,
+						onChange: (e) => onLook("fill", e.target.value)
+					}, [
+						h("option", { value: "cover" }, t("fill.cover")),
+						h("option", { value: "contain" }, t("fill.contain")),
+						h("option", { value: "tile" }, t("fill.tile")),
+						h("option", { value: "blurfill" }, t("fill.blurfill"))
+					])
+				]),
+				slider("vignette", t("vignette"), 0, 100, vignette, vignette > 0 ? `${vignette}%` : t("blur.off")),
+				h("p", { className: "bgImg_hint", key: "hint" }, t("visual.hint"))
+			];
 			return h("div", { className: "bgImg_card" }, [
 				// 标题行/徽标行已交给容器折叠胶囊的 summary 槽 (BgImageSummary), 卡内不再自绘 (契约 §5.2)
 				h("p", { className: "bgImg_desc" }, t("desc")),
-				// 模式切换: 每日壁纸 / 文件夹随机 / 自定义
-				h("div", { className: "bgImg_field" }, [
-					h("label", { className: "bgImg_label" }, t("mode.label")),
-					h("div", { className: "bgImg_inline", style: { gap: 14, flexWrap: "wrap" } }, modeOptions.map(([m, label]) =>
-						h("label", { className: "bgImg_radio", key: m }, [
-							h("input", {
-								type: "radio", name: "bgImgMode", checked: mode === m,
-								onChange: () => onMode(m)
-							}),
-							h("span", null, label)
-						])
-					))
-				]),
-				// 文件夹随机模式: 子目录 + 随机策略 + 间隔
-				mode === "folder" ? h("div", { className: "bgImg_field" }, [
-					h("label", { className: "bgImg_label" }, t("folder.path")),
-					h("input", {
-						className: "bgImg_input", type: "text", value: folderPath,
-						placeholder: t("folder.path.placeholder"),
-						onChange: (e) => onFolderField("folderPath", e.target.value)
-					}),
-					h("label", { className: "bgImg_label", style: { marginTop: 10 } }, t("folder.strategy")),
-					h("select", {
-						className: "bgImg_select", value: strategy,
-						onChange: (e) => onFolderField("strategy", e.target.value)
-					}, [
-						h("option", { value: "every" }, t("folder.strategy.every")),
-						h("option", { value: "daily" }, t("folder.strategy.daily")),
-						h("option", { value: "interval" }, t("folder.strategy.interval"))
-					]),
-					strategy === "interval" ? h("div", { className: "bgImg_inline", style: { marginTop: 8 } }, [
-						h("input", {
-							className: "bgImg_input", type: "number", min: 1, value: intervalMin,
-							style: { maxWidth: 110 },
-							onChange: (e) => onFolderField("intervalMin", e.target.value)
-						}),
-						h("span", { className: "bgImg_hint" }, t("folder.interval.unit"))
-					]) : null,
-					// 登录页同步锁定 (秒): 登录页打开时锁定该时长, 登录页与聊天背景一致
-					h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
-						h("label", { className: "bgImg_label" }, t("folder.lockSec")),
+				group("core", t("group.core"), [
+					modeField,
+					h("div", { className: "bgImg_field", key: "opacity" }, [
+						h("label", { className: "bgImg_label" }, t("opacity")),
 						h("div", { className: "bgImg_inline" }, [
 							h("input", {
-								className: "bgImg_input", type: "number", min: 1, max: 3600, value: lockSec,
-								style: { maxWidth: 90 },
-								onChange: (e) => onFolderField("lockSec", e.target.value)
+								className: "bgImg_slider", type: "range", min: 50, max: 100, value: opacity,
+								onInput: (e) => onRange("opacity", Number(e.target.value))
 							}),
-							h("span", { className: "bgImg_hint" }, t("folder.lockSec.unit"))
-						]),
-						h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("folder.lockSec.desc"))
-					]),
-					// 刷新换图间隔 (秒): every 策略 N 秒内刷新不换图
-					strategy === "every" ? h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
-						h("label", { className: "bgImg_label" }, t("folder.refreshSec")),
-						h("div", { className: "bgImg_inline" }, [
-							h("input", {
-								className: "bgImg_input", type: "number", min: 1, max: 3600, value: refreshSec,
-								style: { maxWidth: 90 },
-								onChange: (e) => onFolderField("refreshSec", e.target.value)
-							}),
-							h("span", { className: "bgImg_hint" }, t("folder.refreshSec.unit"))
-						]),
-						h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("folder.refreshSec.desc"))
-					]) : null,
-					// 随机来源 (v7.0.0): 全部(应用黑名单) / 只从收藏夹 / 只从某个自定义列表
-					h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
-						h("label", { className: "bgImg_label" }, t("source.label")),
-						h("select", {
-							className: "bgImg_select", value: source,
-							onChange: (e) => onFolderField("source", e.target.value)
-						}, [
-							h("option", { value: LIST_ALL, key: LIST_ALL }, t("source.all")),
-							h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("source.likes"))
-						].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
-						h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("source.hint"))
-					]),
-					// 调试模式: 右下角显示当前壁纸的目录与文件名 (定位不喜欢的壁纸用)
-					h("label", { className: "bgImg_radio", style: { marginTop: 8 } }, [
-						h("input", {
-							type: "checkbox", checked: !!debugPath,
-							onChange: (e) => onFolderField("debugPath", e.target.checked)
-						}),
-						h("span", null, t("debug.label"))
-					]),
-					// 快捷操作: 当前壁纸 → 指定列表 (卡面直接可见, 不用展开"图片列表")
-					h("div", { className: "bgImg_curRow", style: { marginTop: 8 } }, [
-						h("span", { className: "bgImg_label" }, t("current.label")),
-						h("span", { className: "bgImg_curPath", title: currentPath || "" }, currentPath || t("current.unknown")),
-						h("select", {
-							className: "bgImg_listsel", value: quickTarget,
-							onChange: (e) => setQuickTarget(e.target.value)
-						}, [
-							h("option", { value: LIST_BLACK, key: LIST_BLACK }, t("lists.tabBlack")),
-							h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("lists.tabLikes"))
-						].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
-						h("button", { className: "bgImg_tbtn", type: "button", onClick: quickAdd, disabled: !currentPath }, t("current.add")),
-						quickMsg ? h("span", { className: "bgImg_hint" }, quickMsg) : null
-					]),
-					h("p", { className: "bgImg_hint", style: { marginTop: 8 } }, t("folder.hint"))
-				]) : null,
-				// 自定义模式: 图片链接 + 本地图片
-				mode === "custom" ? [
-					h("div", { className: "bgImg_field", key: "url" }, [
-						h("label", { className: "bgImg_label" }, t("url.label")),
-						h("div", { className: "bgImg_inline" }, [
-							h("input", {
-								className: "bgImg_input", type: "text", value: url,
-								placeholder: t("url.placeholder"),
-								onChange: (e) => setUrl(e.target.value),
-								onKeyDown: (e) => {
-									if (e.key === "Enter") applyUrl();
-								}
-							}),
-							h("button", { className: "bgImg_button", type: "button", onClick: applyUrl }, t("url.apply"))
+							h("span", { className: "bgImg_value" }, `${opacity}%`)
 						])
 					]),
-					h("div", { className: "bgImg_field", key: "file" }, [
-						h("div", { className: "bgImg_inline" }, [
-							h("button", { className: "bgImg_fileBtn", type: "button", onClick: () => fileRef.current && fileRef.current.click() }, t("file.pick")),
-							h("span", { className: "bgImg_hint" }, t("file.hint"))
-						]),
-						h("input", { ref: fileRef, type: "file", accept: "image/*", style: { display: "none" }, onChange: onFile })
-					])
-				] : null,
-				// 面板不透明度
-				h("div", { className: "bgImg_field" }, [
-					h("label", { className: "bgImg_label" }, t("opacity")),
-					h("div", { className: "bgImg_inline" }, [
-						h("input", {
-							className: "bgImg_slider", type: "range", min: 50, max: 100, value: opacity,
-							onInput: (e) => onRange("opacity", Number(e.target.value))
-						}),
-						h("span", { className: "bgImg_value" }, `${opacity}%`)
+					slider("frost", t("frost"), 0, 40, frost, frost > 0 ? `${frost}px` : t("blur.off")),
+					// 8.0.6-hotfix6: 左侧栏磨砂 (面板自己的背景模糊) + 左侧栏不透明度 (面板底色) 都在基础组
+					slider("surfaceBlur", t("panelBlur"), 0, 40, panelBlur, panelBlur > 0 ? `${panelBlur}px` : t("blur.off")),
+					slider("sidebarOpacity", t("sidebarOpacity"), 0, 100, sidebarOpacity, sidebarOpacity > 0 ? `${sidebarOpacity}%` : t("sidebar.follow")),
+					h("p", { className: "bgImg_hint", key: "sideHint" }, t("sidebar.hint")),
+					h("div", { className: "bgImg_field", key: "reset" }, [
+						h("button", { className: "bgImg_reset", type: "button", onClick: () => reset() }, t("reset"))
 					])
 				]),
-				// 左侧栏不透明度 (0 = 跟随面板不透明度)
-				h("div", { className: "bgImg_field" }, [
-					h("label", { className: "bgImg_label" }, t("sidebarOpacity")),
-					h("div", { className: "bgImg_inline" }, [
-						h("input", {
-							className: "bgImg_slider", type: "range", min: 0, max: 100, value: sidebarOpacity,
-							onInput: (e) => onRange("sidebarOpacity", Number(e.target.value))
-						}),
-						h("span", { className: "bgImg_value" }, sidebarOpacity > 0 ? `${sidebarOpacity}%` : t("sidebarOpacity.follow"))
-					])
-				]),
-				// 界面磨砂 (兜底页 + 左侧栏)
-				h("div", { className: "bgImg_field" }, [
-					h("label", { className: "bgImg_label" }, t("surfaceBlur")),
-					h("div", { className: "bgImg_inline" }, [
-						h("input", {
-							className: "bgImg_slider", type: "range", min: 0, max: 40, value: surfaceBlur,
-							onInput: (e) => onRange("surfaceBlur", Number(e.target.value))
-						}),
-						h("span", { className: "bgImg_value" }, surfaceBlur > 0 ? `${surfaceBlur}px` : t("blur.off"))
-					])
-				]),
-				// 磨砂模糊
-				h("div", { className: "bgImg_field" }, [
-					h("label", { className: "bgImg_label" }, t("blur")),
-					h("div", { className: "bgImg_inline" }, [
-						h("input", {
-							className: "bgImg_slider", type: "range", min: 0, max: 40, value: blur,
-							onInput: (e) => onRange("blur", Number(e.target.value))
-						}),
-						h("span", { className: "bgImg_value" }, blur > 0 ? `${blur}px` : t("blur.off"))
-					])
-				]),
-				// 恢复默认
-				h("div", { className: "bgImg_field" }, [
-					h("button", { className: "bgImg_reset", type: "button", onClick: () => reset() }, t("reset"))
-				]),
+				group("visual", t("group.visual"), visualBody),
+				group("source", t("group.source"), sourceBody),
 				hint ? h("p", { className: "bgImg_hint" }, hint) : null,
 				// 降级提示 (状态面上屏): 形态沿用 bgImg_hint, 但文案必须指对通道 —— 本行的 degradeReason 来自
 				// /bg-image 设壁纸主通道 (rpcCall 失败分支) 写入的 cardStore, 与「壁纸源(服务端)」段 (:463, srv.degrade) 是两条通道
@@ -1592,7 +1584,8 @@ ${panelCss}
 			const modeName = mode === "folder" ? "文件夹随机" : mode === "custom" ? "自定义图片" : "每日壁纸(Bing)";
 			const opacity = section.opacity !== void 0 ? section.opacity : DEFAULT_OPACITY;
 			return h(react.Fragment, null, [
-				h("span", { className: "lp-ico", key: "ico" }, "🖼"),
+				// 8.0.6: 插件列表行图标改成与左侧栏同源的新内联 SVG (原 emoji 在深/浅主题下观感不一致)
+				h("span", { className: "lp-ico", key: "ico" }, h(BgImageIcon, { size: 18 })),
 				h("span", { className: "lp-title", key: "title" }, "壁纸"),
 				h("span", { className: "lp-badge", key: "badge" }, "本地插件"),
 				h("span", { className: "lp-hint", key: "hint" }, loaded ? `${modeName} · 不透明度 ${opacity}%` : "读取中…")
@@ -1606,7 +1599,7 @@ ${panelCss}
 			"title": "背景图",
 			"cardTitle": "壁纸",
 			"cardHint": "背景壁纸与壁纸源设置 · 所有浏览器统一",
-			"desc": "自定义整个页面的背景壁纸，侧边栏与聊天区呈半透明磨砂效果。三种模式：每日壁纸（Bing，默认）/ 文件夹随机 / 自定义。右下角显示壁纸介绍（手机端自动隐藏）。设置保存于服务端，所有浏览器统一。",
+			"desc": "自定义整个页面的背景壁纸，侧边栏与聊天区呈半透明磨砂效果。三种模式：每日壁纸（Bing，默认）/ 文件夹随机 / 自定义。右下角显示壁纸介绍（手机端自动隐藏）。基础组另有左侧栏自己的磨砂与底色浓度。设置保存于服务端，所有浏览器统一。",
 			"mode.label": "模式",
 			"mode.daily": "每日壁纸",
 			"mode.folder": "文件夹随机",
@@ -1626,7 +1619,7 @@ ${panelCss}
 			"folder.refreshSec.desc": "每次刷新随机模式下：间隔小于该秒数的刷新不换图，超过后才换新图。",
 			"folder.hint": "图片来自服务端壁纸库目录（持久卷，手动挂载或上传的图片放这里）。",
 			"page.title": "壁纸",
-			"page.sub": "来源 · 图片列表 · 不透明度/磨砂 —— 与「设置 › 本地插件」同一份数据",
+			"page.sub": "来源 · 图片列表 · 不透明度/磨砂 —— 与插件页本插件配置段同一份数据",
 			"page.badge": "本地插件",
 			"source.label": "随机来源",
 			"source.all": "全部图片（应用黑名单）",
@@ -1684,12 +1677,34 @@ ${panelCss}
 			"file.pick": "选择本地图片",
 			"file.hint": "图片会内嵌进设置（建议 ≤ 3MB）",
 			"file.tooLarge": "图片超过 3MB，请换一张或使用图片链接。",
-			"opacity": "面板不透明度",
+			"opacity": "遮罩不透明度",
+			"frost": "壁纸磨砂",
 			"blur": "磨砂模糊",
-			"surfaceBlur": "界面磨砂",
-			"sidebarOpacity": "左侧栏不透明度",
-			"sidebarOpacity.follow": "跟随面板",
+			"surfaceBlur": "遮罩磨砂",
 			"blur.off": "关闭",
+			"group.core": "基础",
+			"group.visual": "画面细节",
+			"group.source": "壁纸来源",
+			"source.dailyHint": "每日壁纸（Bing）不需要额外来源配置；切换到文件夹随机或自定义图片后在这里设置。",
+			"tint.label": "遮罩色调",
+			"tint.auto": "跟随主题",
+			"tint.dark": "深色",
+			"tint.light": "浅色",
+			"tint.custom": "自定义颜色",
+			"tint.hint": "跟随主题 = 用当前主题底色（8.0.5 默认）；深/浅 = 纯黑/纯白；自定义色取下方颜色。",
+			"brightness": "壁纸亮度",
+			"saturation": "壁纸饱和度",
+			"fill.label": "壁纸填充方式",
+			"fill.cover": "铺满裁切",
+			"fill.contain": "完整显示",
+			"fill.tile": "平铺",
+			"fill.blurfill": "模糊填充（完整图 + 模糊背景）",
+			"vignette": "暗角强度",
+			"sidebarOpacity": "左侧栏不透明度",
+			"sidebar.follow": "跟随主遮罩",
+			"panelBlur": "左侧栏磨砂",
+			"sidebar.hint": "磨砂 = 面板背后的模糊（手机抽屉滑出时后面内容化开、字更清楚，同时仍能透出壁纸）；不透明度 = 面板自己的底色浓度（0 = 跟随主遮罩）。两项都只作用在侧栏自己的这一层。",
+			"visual.hint": "这些都是叠加项：默认值与 8.0.5 观感一致；滑杆为 0 表示关闭该项。左侧栏的磨砂与不透明度在「基础」组。",
 			"reset": "恢复默认 (Bing 每日壁纸)",
 			"srv.summary": "壁纸源（服务端）",
 			"srv.loading": "读取中…",
@@ -1713,7 +1728,7 @@ ${panelCss}
 			"title": "Background image",
 			"cardTitle": "Wallpaper",
 			"cardHint": "Background wallpaper & source settings · shared across browsers",
-			"desc": "Customize the page wallpaper; the sidebar and chat area become translucent frosted glass. Three modes: daily (Bing, default) / random from folder / custom. Settings are stored on the server and shared by all browsers.",
+			"desc": "Customize the page wallpaper; the sidebar and chat area become translucent frosted glass. Three modes: daily (Bing, default) / random from folder / custom. The sidebar has its own frost and opacity (Basics). Settings are stored on the server and shared by all browsers.",
 			"mode.label": "Mode",
 			"mode.daily": "Daily wallpaper",
 			"mode.folder": "Random from folder",
@@ -1733,7 +1748,7 @@ ${panelCss}
 			"folder.refreshSec.desc": "In random-on-refresh mode: refreshes closer than this interval keep the same image; only refreshes after it rotate to a new one.",
 			"folder.hint": "Images come from the server wallpaper library (persistent volume; mount or upload images there).",
 			"page.title": "Wallpaper",
-			"page.sub": "Source · image lists · opacity & blur — same data as Settings › Local plugins",
+			"page.sub": "Source · image lists · opacity & blur — same data as this plugin's config section",
 			"page.badge": "Local plugin",
 			"source.label": "Random source",
 			"source.all": "All images (blacklist applied)",
@@ -1791,12 +1806,34 @@ ${panelCss}
 			"file.pick": "Choose local image",
 			"file.hint": "Embedded into settings (≤ 3MB recommended)",
 			"file.tooLarge": "Image exceeds 3MB — pick another or use a URL.",
-			"opacity": "Panel opacity",
+			"opacity": "Mask opacity",
+			"frost": "Wallpaper frost",
 			"blur": "Frosted blur",
-			"surfaceBlur": "Surface frost",
-			"sidebarOpacity": "Sidebar opacity",
-			"sidebarOpacity.follow": "Follow panel",
+			"surfaceBlur": "Mask frost",
 			"blur.off": "Off",
+			"group.core": "Basics",
+			"group.visual": "Look details",
+			"group.source": "Wallpaper source",
+			"source.dailyHint": "Daily Bing wallpaper needs no extra source settings; switch to folder or custom image to configure it here.",
+			"tint.label": "Mask tint",
+			"tint.auto": "Follow theme",
+			"tint.dark": "Dark",
+			"tint.light": "Light",
+			"tint.custom": "Custom color",
+			"tint.hint": "Follow theme = current theme base color (8.0.5 default); Dark/Light = black/white; Custom uses the color below.",
+			"brightness": "Wallpaper brightness",
+			"saturation": "Wallpaper saturation",
+			"fill.label": "Wallpaper fit",
+			"fill.cover": "Cover (crop)",
+			"fill.contain": "Contain (whole image)",
+			"fill.tile": "Tile",
+			"fill.blurfill": "Blur fill (whole image + blurred backdrop)",
+			"vignette": "Vignette",
+			"sidebarOpacity": "Sidebar opacity",
+			"sidebar.follow": "Follow mask",
+			"panelBlur": "Sidebar frost",
+			"sidebar.hint": "Frost = blur behind the panel (makes text readable over the drawer while the wallpaper still shows through); opacity = the panel's own tint (0 = follow the main mask). Both apply only to the sidebar layer itself.",
+			"visual.hint": "Everything here is additive: defaults match the 8.0.5 look; 0 turns an effect off. Sidebar frost and opacity live in Basics.",
 			"reset": "Restore defaults",
 			"srv.summary": "Wallpaper source (server)",
 			"srv.loading": "Loading…",
@@ -1821,7 +1858,178 @@ ${panelCss}
 		//  插件主体
 		// ═══════════════════════════════════════════════════════════════════
 		/** 客户端 cordis 服务注入清单（bundle 必须导出，否则 ctx 里拿不到这些服务）。 */
-		const inject = ["slots", "locale", "connection"];
+		// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3 契约；自持 ui 状态） ──
+		var ppr = (typeof react !== "undefined" ? react : React);
+		var pph = ppr.createElement;
+		var PP_PANEL_ID = "bg-image";
+		var PP_PANEL_ORDER = 35;
+		var PANEL_NS = "ui-bg-image-panel";
+		var PANEL_DICT = {
+			zh: { "page.title": "壁纸", "page.sub": "来源 · 图片列表 · 不透明度/磨砂 —— 与插件页本插件配置段同一份数据", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段或本页重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "壁纸" },
+			en: { "page.title": "Wallpaper", "page.sub": "Source, image lists, opacity & blur — same data as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section or this page. Hidden entries move into the sidebar More menu", "entry.menu": "Wallpaper" }
+		};
+		var PP_CSS = [
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
+			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-headtext{min-width:0}",
+			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
+			".dsh-pp-sub{color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-body{margin-top:16px;min-width:0}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
+			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:background .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+		].join("");
+		function injectPageCss() {
+			try {
+				if (!document.getElementById("dsh-pp-css-bg-image")) {
+					var st = document.createElement("style");
+					st.id = "dsh-pp-css-bg-image";
+					st.textContent = PP_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式注入失败不影响功能 */ }
+		}
+
+		/** 入口状态 runtime：只走本插件自有 channel 的 ui.get/ui.set（不耦合各包 store）。 */
+		function createEntryRuntime(ctx, tPage) {
+			var state = { ui: { sidebarEntry: true } };
+			var subs = new Set();
+			function emit() { subs.forEach(function (fn) { try { fn(state); } catch (e) {} }); }
+			function setUi(ui) { state = { ui: ui }; emit(); }
+			function call(method, payload) {
+				var conn = null;
+				try { conn = ctx.get("connection"); } catch (e) { conn = null; }
+				var rpc = conn && conn.rpc;
+				if (!rpc || typeof rpc.call !== "function") return Promise.resolve({ ok: false, error: { code: "unavailable" } });
+				var callApi = function () { return rpc.call("/api", "bg-image" + "/" + method, payload || {}); };
+				var callLegacy = function () { return rpc.call("/bg-image", method, payload || {}); };
+				return Promise.resolve().then(callApi).catch(function () { return callLegacy(); }).then(function (res) {
+					return res && typeof res === "object" ? res : { ok: false, error: { code: "bad-response" } };
+				}).catch(function (err) { return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } }; });
+			}
+			var runtime = {
+				t: tPage,
+				get: function () { return state; },
+				subscribe: function (fn) { subs.add(fn); return function () { subs.delete(fn); }; },
+				save: function (patch) {
+					return call("ui.set", { ui: patch || {} }).then(function (res) {
+						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						return res;
+					});
+				},
+				refresh: function () {
+					return call("ui.get", {}).then(function (res) {
+						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						return res;
+					});
+				}
+			};
+			runtime.refresh();
+			return runtime;
+		}
+		function makeEntrySwitch(runtime) {
+			return function EntrySwitch() {
+				var uiS = ppr.useState(runtime.get().ui.sidebarEntry === true);
+				var on = uiS[0], setOn = uiS[1];
+				var busyS = ppr.useState(false);
+				var busy = busyS[0], setBusy = busyS[1];
+				ppr.useEffect(function () { return runtime.subscribe(function (state) { setOn(state.ui.sidebarEntry === true); }); }, []);
+				var t = runtime.t;
+				function toggle() {
+					if (busy) return;
+					setBusy(true);
+					Promise.resolve(runtime.save({ sidebarEntry: !on })).then(function () { setBusy(false); }, function () { setBusy(false); });
+				}
+				return pph("div", { className: "dsh-pp-entry", "data-pp-entry": "@ericality/dsh-bg-image", "data-on": on ? "1" : "0" }, [
+					pph("div", { className: "dsh-pp-entry-main", key: "m" }, [
+						pph("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
+						pph("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
+					]),
+					pph("button", { key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": t("entry.label"), className: "dsh-pp-sw", "data-pp-switch": "sidebar-entry", disabled: busy, onClick: toggle })
+				]);
+			};
+		}
+		function makeSwitchWrap(Comp, SwitchComp) {
+			return function SwitchWrapped(props) { return [pph(SwitchComp, { key: "entry" }), pph(Comp, Object.assign({}, props, { key: "body" }))]; };
+		}
+		function makeEntryCard(runtime, Card, SwitchComp) {
+			return function EntryCard(props) { return [pph(SwitchComp, { key: "entry" }), pph(Card, Object.assign({}, props, { key: "card" }))]; };
+		}
+		function makePanelPage(runtime, EntryCard, Icon) {
+			return function PanelPage(props) {
+				var t = runtime.t;
+				return pph("div", { className: "dsh-pp-page", "data-pp-page": "@ericality/dsh-bg-image" }, [
+					pph("div", { className: "dsh-pp-inner", key: "in" }, [
+						pph("div", { className: "dsh-pp-head", key: "hh" }, [
+							pph("span", { className: "dsh-pp-ico", key: "i" }, pph(Icon, { size: 22 })),
+							pph("div", { className: "dsh-pp-headtext", key: "tx" }, [
+								pph("div", { className: "dsh-pp-title", key: "tt" }, t("page.title")),
+								pph("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
+							])
+						]),
+						pph("div", { className: "dsh-pp-body", key: "b" }, pph(EntryCard, props))
+					])
+				]);
+			};
+		}
+		/** 入口显隐同步：开 ⇒ panellist 行；关 ⇒ 注销侧栏行并在「更多」菜单注入一行（main 常驻）。 */
+		function syncSidebarEntry(ctx, runtime, opts) {
+			var offPanel = null, offMenu = null;
+			function apply() {
+				var on = runtime.get().ui.sidebarEntry === true;
+				if (on && !offPanel) {
+					offPanel = ctx.slots.inject("sidebar.panellist", function () {
+						return ctx.slots.register({ name: "sidebar.panellist", id: opts.id, order: opts.order, locale: opts.ns, label: function () { return runtime.t("page.title"); } }, opts.icon);
+					});
+				} else if (!on && offPanel) { offPanel(); offPanel = null; }
+				if (!on && !offMenu) {
+					offMenu = ctx.slots.inject("sidebar.panellist.actions", function () {
+						return ctx.slots.register({ name: "sidebar.panellist.actions", id: opts.id, order: (opts.order || 0) - 100, locale: opts.ns, inject: function () { return { panelId: opts.id }; } }, opts.menuRow);
+					});
+				} else if (on && offMenu) { offMenu(); offMenu = null; }
+			}
+			apply();
+			ctx.effect(function () { return runtime.subscribe(apply); }, "ui-bg-image: sidebar entry sync");
+		}
+		/** 「更多」菜单行：点开 ⇒ onOpen(panelId)。 */
+				/** 隐藏入口收起在「更多」菜单时，宿主的 sidebar.onOpen 只认已注册 panellist 的 id（未注册 ⇒ 静默无操作）⇒ 直接走 layout 服务切换 main 面板。 */
+		function openPanelViaLayout(ctx, id) {
+			if (!id) return false;
+			try {
+				var layout = ctx && ctx.layout;
+				if (!layout && ctx && typeof ctx.get === "function") { try { layout = ctx.get("layout", false); } catch (e) { layout = null; } }
+				if (layout && typeof layout.selectPanel === "function") { layout.selectPanel(id); return true; }
+			} catch (e) { /* 回落宿主 onOpen */ }
+			return false;
+		}
+		function makeEntryMenuRow(IconComp, ctx) {
+			return function EntryMenuRow(props) {
+				var t = props.t;
+				var primitives = null;
+				try { primitives = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { primitives = null; }
+				if (primitives && primitives.MenuItemButton) {
+					return pph(primitives.MenuItemButton, {
+						icon: pph(IconComp, { size: 16 }),
+						onSelect: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} }
+					}, t("entry.menu"));
+				}
+				return pph("button", { type: "button", className: "dsh-pp-menu-row", onClick: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} } }, [
+					pph("span", { key: "i", className: "dsh-pp-ico" }, pph(IconComp, { size: 16 })),
+					pph("span", { key: "l" }, t("entry.menu"))
+				]);
+			};
+		}
+		// ── 左栏常驻入口与统一页壳结束 ──
+		const inject = ["slots", "locale", "connection", "layout"];
 
 		function apply(ctx) {
 			// 两个 style: 背景层 (html/body, 仅 URL 变化重写 → 背景图只请求一次) +
@@ -1925,20 +2133,6 @@ ${panelCss}
 					publish();
 				} catch { /* 保持本地缓存 */ }
 			}
-			/** 类名探测: 当前版本布局类名是否存在 → 决定精确模式 or 变量降级模式。
-			 *  dsh 升级后哈希类名 (pI_x6G 前缀 / hHd-Xa 前缀 / wSkVaW 前缀 / ydkMvW 前缀) 可能变化,
-			 *  此时降级到 CSS 变量覆盖 (--dsw-* 官方主题扩展点, 跨版本稳定),
-			 *  保证背景图与半透明效果仍生效 (仅磨砂 blur 退化)。 */
-			let skinMode = null;
-			function detectSkinMode() {
-				if (typeof document === "undefined") return "vars";
-				try {
-					const ok = document.querySelector(".pI_x6G_frame, .hHd-Xa_root, .wSkVaW_root, .ydkMvW_root, .EvIC1a_root, .EvIC1a_column") !== null;
-					return ok ? "classes" : "vars";
-				} catch {
-					return "vars";
-				}
-			}
 			/**
 			 * 预览覆盖 (v7.6.0): 在图片列表里"选中后立刻看效果"。
 			 * 只改内存里的背景 URL (publish 优先用它), **不动设置**; 刷新页面即回到原设置。
@@ -1960,19 +2154,18 @@ ${panelCss}
 			/** 用当前设置渲染样式 + 同步卡 store。背景层只在 URL 变化时重写 (不重复请求
 			 *  背景图 → 一次刷新一张随机图); 面板层皮肤探测/滑块变化随时重写 (URL 不变
 			 *  不触发新请求)。 */
+			let layerEl = null;
+			let photoEl = null;
+			let maskEl = null;
+			let vignetteEl = null;
 			const publish = () => {
 				const section = loadSection();
 				const image = previewOverride || effectiveImage(section); // 预览优先 (v7.6.0)
 				const bgCss = buildBgCss(image);
 				if (bgStyleEl.textContent !== bgCss) bgStyleEl.textContent = bgCss;
-				restStyleEl.textContent = buildRestCss(
-					image,
-					section.opacity !== void 0 ? section.opacity : DEFAULT_OPACITY,
-					section.blur !== void 0 ? section.blur : DEFAULT_BLUR,
-					skinMode || "classes",
-					section.surfaceBlur !== void 0 ? section.surfaceBlur : DEFAULT_SURFACE_BLUR,
-					section.sidebarOpacity !== void 0 ? section.sidebarOpacity : DEFAULT_SIDEBAR_OPACITY
-				);
+				restStyleEl.textContent = buildRestCss(image, section);
+				// 填充方式只切 .bgImg_photo 的显示 (不重写背景 URL, 不重复请求)
+				if (photoEl) photoEl.setAttribute("data-on", fillOf(section) === "blurfill" ? "1" : "0");
 				syncCardStore();
 				// 背景图请求是"样式生效后"才发出的 ⇒ 立即读 /wallpaper-current 会拿到上一张;
 				// 延迟 1.2s 再读 (服务端按页面 token 记账, 读到的一定是这页这张)
@@ -1980,7 +2173,9 @@ ${panelCss}
 			};
 			/** 写一个/多个字段并生效 (本地立即生效 + 服务端持久化)。 */
 			const write = (patch) => {
-				saveSection(patch);
+				// 8.0.6：首次动「壁纸磨砂」时同时落 frostSet，避免本地读侧仍按旧 blur/surfaceBlur 迁移式覆盖新值
+				const p = patch && patch.frost !== void 0 ? Object.assign({}, patch, { frostSet: true }) : patch;
+				saveSection(p);
 				publish();
 				rpcCall("set", { section: currentSection });
 			};
@@ -2088,24 +2283,61 @@ ${panelCss}
 				if (creditEl.innerHTML !== html) creditEl.innerHTML = html; // 5s 轮询下避免重复写 DOM
 			}
 
-			// 首次渲染: 等布局挂载后再探测类名 (immediately 时 React 可能未挂载)
-			skinMode = detectSkinMode();
+			/**
+			 * 8.0.5 宿主画布兜底: 应用画布容器 (整视口、自身不透明底) 的哈希类名若在升级后变化,
+			 * 按几何找一次并打 data-bgimg-frame 标记 (CSS 里与 .pI_x6G_frame 同一条规则)。
+			 * 只作用于 #root 下整视口的那一个容器 —— 不是按页补遮罩, 也不动内容容器;
+			 * 找不到就不打标 (行为回到"宿主底色盖住壁纸", 不破坏任何交互)。
+			 */
+			function ensureHostCanvas() {
+				try {
+					if (typeof document === "undefined" || typeof getComputedStyle !== "function") return;
+					if (document.querySelector(".pI_x6G_frame, [class$='_frame'], [data-bgimg-frame]")) return;
+					const root = document.getElementById("root");
+					if (!root) return;
+					const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+					const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+					if (!vw || !vh) return;
+					for (const el of root.querySelectorAll("div")) {
+						const r = el.getBoundingClientRect();
+						if (r.width < vw * 0.98 || r.height < vh * 0.98) continue;
+						const cs = getComputedStyle(el);
+						if (cs.backgroundColor === "rgba(0, 0, 0, 0)" || cs.backgroundColor === "transparent") continue;
+						if (cs.backgroundImage && cs.backgroundImage !== "none") continue;
+						el.setAttribute("data-bgimg-frame", "1");
+						return;
+					}
+				} catch { /* 兜底失败不影响壁纸/遮罩 */ }
+			}
+
 			publish();
-			window.setTimeout(() => {
-				const mode = detectSkinMode();
-				if (mode !== skinMode) {
-					skinMode = mode;
-					publish();
-				}
-			}, 800);
 
 			// 背景层元素 (v7.3.0): 壁纸画在它身上, 磨砂 blur 作用在它身上 (只糊背景不糊内容)。
 			// 必须是真实元素: html/body 背景上的伪元素会被 body 背景盖住 (旧 body::before 就是这么失效的)。
 			try {
-				const layerEl = document.createElement("div");
-				layerEl.className = "bgImg_layer";
-				layerEl.setAttribute("aria-hidden", "true");
-				document.body.insertBefore(layerEl, document.body.firstChild);
+				// 图层栈 (同一帧插入, 不存在"壁纸先露、遮罩未上"的窗口):
+				//   壁纸 .bgImg_layer (z=-3) → 清晰照片 .bgImg_photo (z=-2, 仅模糊填充) →
+				//   遮罩 .bgImg_mask (z=-1) → 暗角 .bgImg_vignette (z=-1) → 内容
+				//   (8.0.6-hotfix: 侧栏不再有独立 .bgImg_sideMask 层, 面板背景由侧栏元素自身画)
+				const frag = document.createDocumentFragment();
+				const mk = (cls, z) => {
+					const el = document.createElement("div");
+					el.className = cls;
+					el.setAttribute("aria-hidden", "true");
+					el.style.zIndex = String(z);
+					frag.appendChild(el);
+					return el;
+				};
+				layerEl = mk("bgImg_layer", -3);
+				photoEl = mk("bgImg_photo", -2);
+				maskEl = mk("bgImg_mask", -1);
+				vignetteEl = mk("bgImg_vignette", -1);
+				document.body.insertBefore(frag, document.body.firstChild);
+				// 宿主画布类名换哈希时的兜底 (只针对 #root 下整视口的那一个容器, 不是按页补遮罩)
+				try { ensureHostCanvas(); } catch (e) { /* 找不到就保持现状 */ }
+				layerEl.classList.add("bgImg-reveal");
+				photoEl.classList.add("bgImg-reveal");
+				photoEl.setAttribute("data-on", fillOf(loadSection()) === "blurfill" ? "1" : "0");
 			} catch { /* 插入失败只影响背景层, 不抛 */ }
 
 			// 右下角介绍元素 (CSS 在 buildCss 里, 手机 max-width:768px 隐藏)
@@ -2192,29 +2424,9 @@ ${panelCss}
 			}
 			window.addEventListener("resize", layoutCredit);
 			layoutCredit();
+			// 8.0.6-hotfix: 侧栏折叠/手机抽屉开合只改 transform/width (无 DOM 变更), 原 900ms 轮询会让遮罩洞明显滞后;
+			// 改为 200ms 轮询 + 交互/过渡期间逐帧跟随 (过渡结束补一次终值)。
 
-			// ── 页面底面兜底 (v6.0.0): DOM/尺寸变化后重算"该页有没有底色" ──
-			function installSurfaceGuard() {
-				scheduleSurfaceSync(0); // 首屏第一帧就打标 (原来 600ms 才有底 ⇒ 会先看到清晰壁纸)
-				scheduleSurfaceSync(150); // React 挂载完成后再补一次
-				scheduleSurfaceSync(600); // 首屏: React 可能还没挂载完
-				scheduleSurfaceSync(2200); // 二次探测: 皮肤/页面挂载完成后补一次
-				try {
-					if (typeof MutationObserver !== "undefined") {
-						const mo = new MutationObserver(() => scheduleSurfaceSync(60));
-						mo.observe(document.body, { childList: true, subtree: true });
-						ctx.effect(() => () => mo.disconnect(), "ui-bg-image: surface guard observer");
-					}
-				} catch { /* 观察失败只影响兜底, 不影响壁纸 */ }
-				try {
-					const onResize = () => scheduleSurfaceSync(300);
-					window.addEventListener("resize", onResize);
-					ctx.effect(() => () => window.removeEventListener("resize", onResize), "ui-bg-image: surface guard resize");
-				} catch { /* 同上 */ }
-				// 排查入口 (只读): 控制台 __dsBgSurface() 立即重算并返回被标记的节点
-				try { window.__dsBgSurface = () => syncPageSurface(); } catch { /* 同上 */ }
-			}
-			installSurfaceGuard();
 
 			refreshCredit();
 			// 不再轮询 /wallpaper-current: 它返回的是"服务端最近一次随机"(别的标签页也会改),
@@ -2239,7 +2451,10 @@ ${panelCss}
 			/** 注入给「壁纸」卡的操作。 */
 			const actions = {
 				setField: (field, value) => {
-					write({ [field]: value });
+					// 面板磨砂复用旧键 surfaceBlur; 旧键同时是 frost 的迁移来源 (frostSet=false 时按 sqrt(blur²+surfaceBlur²) 算)
+					// ⇒ 调面板磨砂时一并写当前 frost 冻结, 避免把「壁纸磨砂」也带变 (服务端收到 frost 即置 frostSet)。
+					if (field === "surfaceBlur") write({ surfaceBlur: value, frost: frostOf(loadSection()) });
+					else write({ [field]: value });
 					// 模式/文件夹相关字段变更时, 背景图已换, 联动刷新右下角介绍 (文件名/标题)
 					if (field === "mode" || field === "strategy" || field === "folderPath" || field === "intervalMin" || field === "source" || field === "debugPath") refreshCredit();
 				},
@@ -2250,20 +2465,15 @@ ${panelCss}
 					resetAll();
 				},
 				preview: (patch) => {
-					// 预览：只改样式，不持久化 (滑块只影响面板/磨砂, 背景层 URL 不变不重写)
+					// 预览：只改样式，不持久化 (滑块只影响遮罩/侧栏/壁纸滤镜, 背景层 URL 不变不重写)
 					const current = loadSection();
 					const merged = Object.assign({}, current, patch);
+					if (patch && patch.frost !== void 0) merged.frostSet = true;
 					const image = previewOverride || effectiveImage(merged);
 					const bgCss = buildBgCss(image);
 					if (bgStyleEl.textContent !== bgCss) bgStyleEl.textContent = bgCss;
-					restStyleEl.textContent = buildRestCss(
-						image,
-						merged.opacity !== void 0 ? merged.opacity : DEFAULT_OPACITY,
-						merged.blur !== void 0 ? merged.blur : DEFAULT_BLUR,
-						skinMode || "classes",
-						merged.surfaceBlur !== void 0 ? merged.surfaceBlur : DEFAULT_SURFACE_BLUR,
-						merged.sidebarOpacity !== void 0 ? merged.sidebarOpacity : DEFAULT_SIDEBAR_OPACITY
-					);
+					restStyleEl.textContent = buildRestCss(image, merged);
+					if (photoEl) photoEl.setAttribute("data-on", fillOf(merged) === "blurfill" ? "1" : "0");
 				}
 			};
 
@@ -2286,12 +2496,19 @@ ${panelCss}
 				saveLists: listsStore.save,
 				refreshCurrent
 			}, actions);
+			injectPageCss();
+			ctx.effect(() => ctx.locale.register(PANEL_NS, PANEL_DICT), "ui-bg-image: panel dictionaries");
+			const entryRuntime = createEntryRuntime(ctx, (key) => { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } });
+			const BgEntrySwitch = makeEntrySwitch(entryRuntime);
+			const BgImageCardWrapped = makeEntryCard(entryRuntime, BgImageCard, BgEntrySwitch);
+			const thisPage = makePanelPage(entryRuntime, BgImageCardWrapped, BgImageIcon);
+			syncSidebarEntry(ctx, entryRuntime, { id: PP_PANEL_ID, order: PP_PANEL_ORDER, ns: PANEL_NS, icon: BgImageIcon, menuRow: makeEntryMenuRow(BgImageIcon, ctx) });
 			ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({
 				name: "plugins.bundle.config",
 				key: "@ericality/dsh-bg-image",
 				locale: NS,
 				inject: cardInjected
-			}, BgImageCard));
+			}, BgImageCardWrapped));
 
 			// ── 左侧栏入口 + 独立页面 (v7.4.0) ──
 			// 图标进 sidebar.panellist, 页面进 main (key 与图标 id 一致, 宿主按此配对)。
@@ -2302,19 +2519,9 @@ ${panelCss}
 					key: PANEL_ID,
 					locale: NS,
 					inject: cardInjected
-				}, BgImagePage));
+				}, thisPage));
 			} catch (e) { /* main 槽不可用: 只要设置卡 */ }
-			try {
-				let tNav = null;
-				try { tNav = typeof ctx.locale?.bind === "function" ? ctx.locale.bind(NS) : null; } catch { /* 老版本无 bind */ }
-				ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({
-					name: "sidebar.panellist",
-					id: PANEL_ID,
-					order: 35,
-					locale: NS,
-					label: () => (tNav ? tNav("page.title") : zh["page.title"])
-				}, BgImageIcon));
-			} catch (e) { /* panellist 槽不可用: 静默降级 */ }
+			// panellist 注册改由 syncSidebarEntry 按 ui.sidebarEntry 运行期注册/注销（2026-11-27 插件统一优化）
 			ctx.effect(() => ctx.locale.register(NS, { zh, en }), "ui-bg-image: settings card dictionaries");
 		}
 

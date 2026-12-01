@@ -82,6 +82,7 @@ const LOG_DIR = joinPath(DSH_HOME, "logs", "taskqueue");
  *     缺服务 ⇒ 静默跳过; 全程 try/catch ⇒ **通知失败绝不影响队列主流程**（详见 docs/plugins/dsh-taskqueue.md）;
  *   - **横幅写入**改走 `@ericality/dsh-banner-kit` 的 `emit()`（payload 与 rev 语义逐字等价 ⇒ 恒 start/rev=0）;
  *   - bundle 化（v0.12.1, 2026-11-25 W6a）：补 dsh.manifestVersion / dsh.bundle.patch / engines / locale / icon；数据根改由 DSH_HOME 派生（自有文件落 <root>/plugin-data/taskqueue/）。
+ *   - 客户端设置卡（v0.12.2, 2026-11-25 W7c）：注册槽迁 plugins.bundle.config（key=包名；bundle 详情页配置段）；服务端 RPC 与持久化不变。
  */
 export const name = "dsh-taskqueue";
 
@@ -149,6 +150,26 @@ const STATE_FILE = process.env.DSH_TASKQUEUE_STATE_FILE || joinPath(PLUGIN_DATA,
 // v0.7.0: 错峰出行模式 (offpeak mode) —— 设置里开启后, 高峰期间所有用户消息
 // (已有/新会话) 默认入队 (客户端把 session.prompt 转成 /queue RPC add), 平峰/关闭时正常发送。
 const MODE_FILE = process.env.DSH_TASKQUEUE_MODE_FILE || joinPath(PLUGIN_DATA, "offpeak-mode.json");
+/** 左栏常驻入口等界面状态（计划书 d.3）：独立 ui.json（任务队列的 mode/settings 文件均属行为配置，不放界面偏好）。 */
+const UI_FILE = process.env.DSH_TASKQUEUE_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
+const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
+function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
+async function readUiPrefs() {
+	try { return normalizeUi(JSON.parse(await readFile(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; }
+}
+async function writeUiPrefs(patch) {
+	const cur = await readUiPrefs();
+	const next = normalizeUi({ ...cur, ...(patch || {}) });
+	try {
+		await mkdir(joinPath(PLUGIN_DATA), { recursive: true });
+		const tmp = `${UI_FILE}.tmp`;
+		await writeFile(tmp, JSON.stringify(next, null, 2), { encoding: "utf8", mode: 0o600 });
+		await rename(tmp, UI_FILE);
+		return { ok: true, ui: next };
+	} catch (err) {
+		return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } };
+	}
+}
 const PRICING_PAGE_URL = "https://api-docs.deepseek.com/zh-cn/quick_start/pricing";
 const WINDOW_CACHE_TTL_MS = 30 * 60 * 1000;
 const CHECK_INTERVAL_MS = 60000;
@@ -532,10 +553,12 @@ export function normalizeMode(m) {
 		// v0.10.0: 手动覆盖 (null = 自动管理) / 本会话暂停豁免 / 时段纪元记账
 		pauseManual: (m?.pauseManual === true || m?.pauseManual === false) ? m.pauseManual : null,
 		pauseExempt: (m?.pauseExempt && typeof m.pauseExempt === "object" && !Array.isArray(m.pauseExempt)) ? m.pauseExempt : {},
-		pauseEpoch: typeof m?.pauseEpoch === "string" ? m.pauseEpoch : null
+		pauseEpoch: typeof m?.pauseEpoch === "string" ? m.pauseEpoch : null,
+		// v0.13.2（2026-11-27 插件统一优化 d.4）: 高峰自动开启暂停（默认 true = 现行行为）
+		autoPeakPause: m?.autoPeakPause !== false
 	};
 }
-export function defaultMode() { return { enabled: false, exempt: {}, debug: "auto", pause: true, pauseManual: null, pauseExempt: {}, pauseEpoch: null }; }
+export function defaultMode() { return { enabled: false, exempt: {}, debug: "auto", pause: true, pauseManual: null, pauseExempt: {}, pauseEpoch: null, autoPeakPause: true }; }
 async function readMode() {
 	try {
 		return normalizeMode(JSON.parse(await readFile(MODE_FILE, "utf8")));
@@ -635,6 +658,7 @@ function modeValue(mode, windows, windowSource, paused, pauseInstalled) {
 		pauseManual: mode.pauseManual ?? null,
 		pauseExempt: (mode.pauseExempt && typeof mode.pauseExempt === "object") ? mode.pauseExempt : {},
 		pauseEpoch: mode.pauseEpoch ?? null,
+		autoPeakPause: mode.autoPeakPause !== false,
 		paused: (paused && typeof paused === "object") ? paused : { count: 0, sessions: [] },
 		// v0.9.0 可见性: 暂停闸门自检结果 (false = 本版本宿主不兼容, 暂停路径已停用)
 		pauseInstalled: pauseInstalled !== false,
@@ -955,7 +979,7 @@ export async function apply(ctx, config) {
 				//   旧表把**命令面**端点（target/pause/help/debug/forcepeak）错列进来、却漏了面板实际调用的
 				//   runnow/editstart/editend（旧表写 "run-now" 而 handler 是 "runnow" ⇒ 面板「立即派发」与
 				//   编辑锁在 0.2.2 Fetch 面下 404/未知端点）。现表 = RPC handler 全集（含 run-now 兼容别名）。
-				const EPS = ["list", "edit", "cancel", "runnow", "run-now", "editstart", "editend", "mode.get", "mode.set", "mode.pause", "mode.exempt", "mode.pauseExempt", "mode.debug", "diag", "diag.get", "config.get", "config.set", "add"];
+				const EPS = ["list", "edit", "cancel", "runnow", "run-now", "editstart", "editend", "mode.get", "mode.set", "mode.pause", "mode.exempt", "mode.pauseExempt", "mode.debug", "diag", "diag.get", "config.get", "config.set", "add", "ui.get", "ui.set"];
 				const face = seams.channelFace(ctx, channel, EPS, handler);
 				if (face?.ok) { rpcRegistered.add(channel); return { ok: true, via: "fetch", routes: face.routes }; }
 			}
@@ -1096,13 +1120,15 @@ export async function apply(ctx, config) {
 	}
 	function appendQueueBanner(session, payload) {
 		if (!session) return;
+		// 2026-11-28（用户验收“queue 卡要像重启卡一样直接出来”）：原 100ms 延迟是历史遗留（无必要）。
+		// 必须仍在 session/event 观察者派发之外执行（坑 B），setTimeout(0) 已满足：下一个宏任务、不阻塞命令返回。
 		setTimeout(() => {
 			try {
 				void injectNotice(session, { kind: "queue", at: Date.now(), priority: 3, foldable: false, family: "queue", ...payload });
 			} catch (err) {
 				ctx.logger?.warn?.(`dsh-taskqueue: 横幅注入失败: ${String(err?.message ?? err)}`);
 			}
-		}, 100);
+		}, 0);
 	}
 
 	// ---------- G2/G3 队列事件生产者 (RD-35) ----------
@@ -2155,7 +2181,16 @@ export async function apply(ctx, config) {
 			const prevPause = mode.pause, prevEpoch = mode.pauseEpoch;
 			// **只写自有三键** + 串行化 + 值不变不写盘 (P1)
 			const patch = { pauseEpoch: ep };
-			if (peak) { patch.pause = true; patch.pauseManual = null; }   // 进高峰: 自动开 + 清手动覆盖
+			if (peak) {
+				if (mode.autoPeakPause === false) {
+					// v0.13.2（d.4 关闭态）: 高峰不再自动打开暂停，也不清手动值；只记纪元与诊断（写面仅 pauseEpoch）
+					void appendDiag({ event: "pause.auto", epoch: ep, prevEpoch, peak: true, skipped: "autoPeakPause-off", pause: mode.pause, pauseManual: mode.pauseManual, changed: false, wrote: false, via: "boundary" });
+					ctx.logger?.info?.(`dsh-taskqueue: 时段边界自动应用 — 高峰 (epoch=${ep}) ⇒ 跳过（autoPeakPause 关，保持 pause=${mode.pause}）`);
+					await patchMode({ pauseEpoch: ep });
+					return null;
+				}
+				patch.pause = true; patch.pauseManual = null;             // 进高峰: 自动开 + 清手动覆盖
+			}
 			else { patch.pause = mode.pauseManual === true; }            // 进平峰: 默认关; 手动开的保持
 			// 不变量 (2026-09-14 事故根因防护): 本函数的**写面键集必须 ⊆ MODE_POLICY_KEYS** ——
 			//   手列键集重建 mode 会吞掉并发写入的 exempt/pauseExempt 等键。
@@ -3003,6 +3038,24 @@ export async function apply(ctx, config) {
 			// diag.get    → { recent, file }                        回读最近诊断 (无控制台远程取证)
 			// add         { content, sessionId }                    客户端拦截后入队 (绑指定会话,
 			//                                                        与 queue_add 工具同路径, 零 token)
+			// ui.get / ui.set：左栏入口显隐（界面偏好，独立 ui.json；计划书 d.3）
+			case "ui.get": {
+				return { ok: true, value: { ui: await readUiPrefs() } };
+			}
+			case "ui.set": {
+				const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+				if (!raw || typeof raw !== "object") return { ok: false, error: { code: "bad-request", message: "缺少 ui 对象" } };
+				const patch = {};
+				for (const [k, v] of Object.entries(raw)) {
+					if (k !== "sidebarEntry") return { ok: false, error: { code: "bad-request", message: `未知字段 ui.${k}` } };
+					if (typeof v !== "boolean") return { ok: false, error: { code: "bad-request", message: "ui.sidebarEntry 必须是布尔值" } };
+					patch.sidebarEntry = v;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "ui 没有可保存的字段" } };
+				const w = await writeUiPrefs(patch);
+				if (!w.ok) return w;
+				return { ok: true, value: { ui: w.ui } };
+			}
 			case "mode.get": {
 				await syncPausePolicy(); // 边界自动管理 (每 epoch 一次; UI 15s 轮询即能反映)
 				const mode = await readMode();
@@ -3017,6 +3070,8 @@ export async function apply(ctx, config) {
 					patch.pause = payload.pause !== false;
 					patch.pauseManual = patch.pause; // v0.10.0: RPC/命令切 pause = **手动覆盖**
 				}
+				// v0.13.2（2026-11-27 d.4）: 高峰自动开启暂停开关（收窄写；不影响 pause/pauseManual 现值）
+				if (payload && Object.prototype.hasOwnProperty.call(payload, "autoPeakPause")) patch.autoPeakPause = payload.autoPeakPause !== false;
 				const { mode: next } = await patchMode(patch);
 				if (next.pause === false) releaseAllForReason("pause-off");
 				const windowsNow = await resolveWindows();

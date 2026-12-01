@@ -22,6 +22,23 @@ export const inject = ["connection"];
 /** 数据目录：$DSH_HOME/plugin-data/bg-image（可用 DSH_DATA_DIR 覆盖）。 */
 export const dataDir = () => process.env.DSH_DATA_DIR || DATA_DIR;
 
+/** 左栏入口等界面偏好（计划书 d.3）：独立 ui.json，只写本插件自有数据。 */
+const UI_FILE = process.env.DSH_BG_IMAGE_UI_FILE || path.join(dataDir(), "ui.json");
+const UI_DEFAULTS = Object.freeze({ sidebarEntry: true });
+function normalizeUi(raw) { return { sidebarEntry: typeof raw?.sidebarEntry === "boolean" ? raw.sidebarEntry : UI_DEFAULTS.sidebarEntry }; }
+function readUiPrefs() { try { return normalizeUi(JSON.parse(readFileSync(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; } }
+function writeUiPrefsSync(patch) {
+	const next = normalizeUi({ ...readUiPrefs(), ...(patch || {}) });
+	try {
+		mkdirSync(path.dirname(UI_FILE), { recursive: true });
+		const tmp = `${UI_FILE}.tmp`;
+		writeFileSync(tmp, JSON.stringify(next, null, 2));
+		renameSync(tmp, UI_FILE);
+		return { ok: true, ui: next };
+	} catch (err) { return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } }; }
+}
+
+
 /** 官方 Config：全部为可在线保存的 volatile 字段。 */
 export const Config = z.object({
 	mode: z.union(["daily", "folder", "custom"]).default("daily").volatile(),
@@ -29,14 +46,27 @@ export const Config = z.object({
 	intervalMin: z.number().default(30).volatile(),
 	image: z.string().default("").volatile(),
 	debugPath: z.boolean().default(false).volatile(),
+	// 8.0.2：恢复旧版的「随机来源」(all/likes/list:<id>)。8.0.0/8.0.1 合并时该字段丢失，
+	// 且 server 把客户端的 source 误映射到 daily.source（外网源 URL）⇒ 随机来源失效。
+	source: z.string().default("all").volatile(),
 	look: z.object({
 		// 8.0.1：单位与 client 消费口径对齐（0-100 百分比 / px）。8.0.0 的 0.45/0.6 是比例口径，
 		// 经 client 的 Math.max(50, ...) 夹取与 0=跟随面板语义后会得到错误观感（侧栏近透明、无磨砂）。
 		opacity: z.number().default(78),
+		// 8.0.6：blur/surfaceBlur 只作旧键迁移源（不再直接驱动样式），新单一「壁纸磨砂」用 frost。
 		blur: z.number().default(14),
 		surfaceBlur: z.number().default(18),
-		// 0 = 跟随「面板不透明度」（client sidebarRaw>0 才单独生效）
-		sidebarOpacity: z.number().default(0)
+		frost: z.number().default(23),
+		frostSet: z.boolean().default(false),
+		// 0 = 跟随主遮罩；>0 = 左侧栏区域独立浓度（0-100）
+		sidebarOpacity: z.number().default(0),
+		// 8.0.6 全部 additive，默认与 8.0.5 观感一致。
+		tint: z.union(["auto", "dark", "light", "custom"]).default("auto"),
+		tintColor: z.string().default("#000000"),
+		brightness: z.number().default(100),
+		saturation: z.number().default(125),
+		fill: z.union(["cover", "contain", "tile", "blurfill"]).default("cover"),
+		vignette: z.number().default(0)
 	}).volatile(),
 	folder: z.object({
 		root: z.string().default(""),
@@ -46,10 +76,15 @@ export const Config = z.object({
 		lockMs: z.number().default(120000)
 	}).volatile(),
 	daily: z.object({
+		// 8.0.2：恢复旧版 bing-wallpaper 的「内网优先、外网兜底」双源与可配置路径。
+		// lanSource 为空 = 不启用内网源（等价旧 patch 的 lanBase: ''）。
+		lanSource: z.string().default(""),
 		source: z.string().default(""),
 		refreshTime: z.string().default("00:10"),
 		cacheTtlMs: z.number().default(43200000),
-		fetchTimeoutMs: z.number().default(20000)
+		fetchTimeoutMs: z.number().default(20000),
+		imagePath: z.string().default("/today.jpg"),
+		notePath: z.string().default("/note.txt")
 	}).volatile()
 });
 
@@ -61,6 +96,30 @@ const toPercent = (v, fallback) => {
 	if (n > 0 && n <= 1) return Math.round(n * 1000) / 10;
 	return n;
 };
+
+/** 8.0.6：数值夹取 / 枚举校验 / 颜色校验（服务端是越界数据的最后一道闸）。 */
+const clamp = (v, min, max, fallback) => {
+	const n = Number(v);
+	if (!Number.isFinite(n)) return fallback;
+	return Math.min(max, Math.max(min, n));
+};
+const TINT_MODES = ["auto", "dark", "light", "custom"];
+const FILL_MODES = ["cover", "contain", "tile", "blurfill"];
+const TINT_COLOR_DEFAULT = "#000000";
+const tintColorOf = (v) => {
+	const s = String(v ?? "").trim();
+	return /^#[0-9a-f]{3,8}$/i.test(s) ? s : TINT_COLOR_DEFAULT;
+};
+/** 单一「壁纸磨砂」：旧双模糊按两段高斯串联等价式 frost = round(sqrt(blur² + surfaceBlur²)) 迁移；夹到 0-40。 */
+function frostOfLook(look) {
+	const l = look || {};
+	if (l.frostSet === true && l.frost !== undefined && l.frost !== null && l.frost !== "") {
+		return Math.round(clamp(l.frost, 0, 40, 23));
+	}
+	const b = clamp(l.blur, 0, 40, 14);
+	const sf = clamp(l.surfaceBlur, 0, 40, 18);
+	return Math.round(clamp(Math.sqrt(b * b + sf * sf), 0, 40, 23));
+}
 
 /** 设置服务（显式解析，避免 inject 守卫）。 */
 const settingsOf = (ctx) => { try { return ctx.get?.("settings", false) || null; } catch { return null; } };
@@ -81,9 +140,24 @@ export function readConfig(config) {
 		intervalMin: Number(val(config?.intervalMin, 30)) || 30,
 		image: val(config?.image, ""),
 		debugPath: val(config?.debugPath, false) === true,
-		look: { opacity: Number(look.opacity ?? 78), blur: Number(look.blur ?? 14), surfaceBlur: Number(look.surfaceBlur ?? 18), sidebarOpacity: Number(look.sidebarOpacity ?? 0) },
+		source: String(val(config?.source, "all") || "all"),
+		// 8.0.2：读侧也做 0-1 比例到百分比的归一（旧行为/旧配置混入比例值时，遮罩不至于被压成 50 或 0.6%）。
+		look: {
+			opacity: Math.round(clamp(toPercent(look.opacity, 78), 50, 100, 78)),
+			blur: clamp(look.blur, 0, 40, 14),
+			surfaceBlur: clamp(look.surfaceBlur, 0, 40, 18),
+			frost: frostOfLook(look),
+			frostSet: look.frostSet === true,
+			sidebarOpacity: look.sidebarOpacity === undefined || look.sidebarOpacity === null || look.sidebarOpacity === "" ? 0 : Math.round(clamp(toPercent(look.sidebarOpacity, 0), 0, 100, 0)),
+			tint: TINT_MODES.indexOf(String(look.tint ?? "")) >= 0 ? String(look.tint) : "auto",
+			tintColor: tintColorOf(look.tintColor),
+			brightness: Math.round(clamp(look.brightness, 50, 150, 100)),
+			saturation: Math.round(clamp(look.saturation, 0, 200, 125)),
+			fill: FILL_MODES.indexOf(String(look.fill ?? "")) >= 0 ? String(look.fill) : "cover",
+			vignette: Math.round(clamp(look.vignette, 0, 100, 0))
+		},
 		folder: { root: String(folder.root ?? ""), path: String(folder.path ?? ""), recursive: folder.recursive !== false, allowedExts: Array.isArray(folder.allowedExts) ? folder.allowedExts : [".jpg", ".jpeg", ".png", ".webp", ".gif"], lockMs: Number(folder.lockMs ?? 120000) },
-		daily: { source: String(daily.source ?? ""), refreshTime: String(daily.refreshTime ?? "00:10"), cacheTtlMs: Number(daily.cacheTtlMs ?? 43200000), fetchTimeoutMs: Number(daily.fetchTimeoutMs ?? 20000) }
+		daily: { lanSource: String(daily.lanSource ?? ""), source: String(daily.source ?? ""), refreshTime: String(daily.refreshTime ?? "00:10"), cacheTtlMs: Number(daily.cacheTtlMs ?? 43200000), fetchTimeoutMs: Number(daily.fetchTimeoutMs ?? 20000), imagePath: String(daily.imagePath ?? "/today.jpg"), notePath: String(daily.notePath ?? "/note.txt") }
 	};
 }
 
@@ -171,11 +245,16 @@ export async function migrateLegacy(ctx) {
 				allowedExts: Array.isArray(c.allowedExts) && c.allowedExts.length ? c.allowedExts : [".jpg", ".jpeg", ".png", ".webp", ".gif"],
 				lockMs: Number(c.folderLockMs) > 0 ? Number(c.folderLockMs) : (Number(b.lockSec) > 0 ? Number(b.lockSec) * 1000 : 120000)
 			},
+			// 8.0.2：旧 bing-wallpaper 配置的内网/外网源分别回 lanSource/source；路径也一并迁移。
+			source: String(b.source || "all"),
 			daily: {
-				source: String(c.wanBase || c.lanBase || ""),
+				lanSource: String(c.lanBase || ""),
+				source: String(c.wanBase || b.wanBase || ""),
 				refreshTime: String(c.dailyRefreshTime || "00:10"),
 				cacheTtlMs: Number(c.cacheTtlMs) > 0 ? Number(c.cacheTtlMs) : 43200000,
-				fetchTimeoutMs: Number(c.fetchTimeoutMs) > 0 ? Number(c.fetchTimeoutMs) : 20000
+				fetchTimeoutMs: Number(c.fetchTimeoutMs) > 0 ? Number(c.fetchTimeoutMs) : 20000,
+				imagePath: String(c.imagePath || "/today.jpg"),
+				notePath: String(c.notePath || "/note.txt")
 			}
 		};
 		// 合并后的设置文件留档（schemaVersion 2），配置本身由宿主保存。
@@ -283,9 +362,15 @@ export async function apply(ctx, config) {
 			mode: cfg.mode, image: cfg.image, strategy: cfg.strategy, intervalMin: cfg.intervalMin,
 			debugPath: cfg.debugPath, opacity: cfg.look.opacity, blur: cfg.look.blur,
 			surfaceBlur: cfg.look.surfaceBlur, sidebarOpacity: cfg.look.sidebarOpacity,
+			// 8.0.6 additive 参数（旧键仍原样返回，供 8.0.5 客户端/回滚时读取）
+			frost: cfg.look.frost, frostSet: cfg.look.frostSet, tint: cfg.look.tint, tintColor: cfg.look.tintColor,
+			brightness: cfg.look.brightness, saturation: cfg.look.saturation, fill: cfg.look.fill, vignette: cfg.look.vignette,
 			folderPath: cfg.folder.path, lockSec: Math.round(cfg.folder.lockMs / 1000),
-			source: cfg.daily.source, refreshSec: 0,
-			lanBase: "", wanBase: cfg.daily.source, baseDir: cfg.folder.root, recursive: cfg.folder.recursive,
+			// 8.0.2：source 恢复为「随机来源」(all/likes/list:<id>)；lanBase/wanBase 恢复为双源字段，
+			// 不再把 daily.source 冒充成随机来源（旧版由 bing-wallpaper 的 section 提供这三项）。
+			source: cfg.source, refreshSec: 0,
+			lanBase: cfg.daily.lanSource, wanBase: cfg.daily.source, imagePath: cfg.daily.imagePath, notePath: cfg.daily.notePath,
+			baseDir: cfg.folder.root, recursive: cfg.folder.recursive,
 			allowedExts: cfg.folder.allowedExts, dailyRefreshTime: cfg.daily.refreshTime,
 			cacheTtlMs: cfg.daily.cacheTtlMs, fetchTimeoutMs: cfg.daily.fetchTimeoutMs, folderLockMs: cfg.folder.lockMs
 		};
@@ -302,16 +387,31 @@ export async function apply(ctx, config) {
 		for (const [from, to] of [["opacity", "opacity"], ["blur", "blur"], ["surfaceBlur", "surfaceBlur"], ["sidebarOpacity", "sidebarOpacity"]]) {
 			if (section[from] !== undefined) look[to] = Number(section[from]);
 		}
+		// 8.0.6：新参数写入前逐项夹取；frost 一旦写入即打 frostSet（此后不再被旧 blur/surfaceBlur 覆盖）
+		if (section.frost !== undefined) { look.frost = Math.round(clamp(section.frost, 0, 40, 23)); look.frostSet = true; }
+		if (look.sidebarOpacity !== undefined) look.sidebarOpacity = Math.round(clamp(look.sidebarOpacity, 0, 100, 0));
+		if (look.opacity !== undefined) look.opacity = Math.round(clamp(look.opacity, 50, 100, 78));
+		if (look.blur !== undefined) look.blur = clamp(look.blur, 0, 40, 14);
+		if (look.surfaceBlur !== undefined) look.surfaceBlur = clamp(look.surfaceBlur, 0, 40, 18);
+		if (section.brightness !== undefined) look.brightness = Math.round(clamp(section.brightness, 50, 150, 100));
+		if (section.saturation !== undefined) look.saturation = Math.round(clamp(section.saturation, 0, 200, 125));
+		if (section.vignette !== undefined) look.vignette = Math.round(clamp(section.vignette, 0, 100, 0));
+		if (section.tint !== undefined && TINT_MODES.indexOf(String(section.tint)) >= 0) look.tint = String(section.tint);
+		if (section.tintColor !== undefined) look.tintColor = tintColorOf(section.tintColor);
+		if (section.fill !== undefined && FILL_MODES.indexOf(String(section.fill)) >= 0) look.fill = String(section.fill);
 		if (Object.keys(look).length) patch.look = { ...readConfig(config).look, ...look };
 		const folder = {};
 		if (section.folderPath !== undefined) folder.path = String(section.folderPath);
 		if (section.lockSec !== undefined) folder.lockMs = Math.max(0, Number(section.lockSec) || 0) * 1000;
 		if (Object.keys(folder).length) patch.folder = { ...readConfig(config).folder, ...folder };
+		// 8.0.2：随机来源写回 Config.source（不再误写 daily.source）。
+		if (section.source !== undefined) patch.source = String(section.source || "all");
 		const daily = {};
-		if (section.source !== undefined) daily.source = String(section.source);
-		// 兼容旧「壁纸源」段的字段名（内外网源、缓存与超时）。
-		if (section.wanBase !== undefined) daily.source = String(section.wanBase || section.lanBase || "");
-		if (section.lanBase !== undefined && section.wanBase === undefined) daily.source = String(section.lanBase || "");
+		// 旧「壁纸源」段：内网源与每日源分别回各自字段（恢复内网优先/外网兜底）。
+		if (section.lanBase !== undefined) daily.lanSource = String(section.lanBase || "");
+		if (section.wanBase !== undefined) daily.source = String(section.wanBase || "");
+		if (section.imagePath !== undefined) daily.imagePath = String(section.imagePath || "/today.jpg");
+		if (section.notePath !== undefined) daily.notePath = String(section.notePath || "/note.txt");
 		if (section.dailyRefreshTime !== undefined) daily.refreshTime = String(section.dailyRefreshTime);
 		if (section.cacheTtlMs !== undefined) daily.cacheTtlMs = Number(section.cacheTtlMs) || 43200000;
 		if (section.fetchTimeoutMs !== undefined) daily.fetchTimeoutMs = Number(section.fetchTimeoutMs) || 20000;
@@ -329,14 +429,21 @@ export async function apply(ctx, config) {
 			const both = () => {
 				const c = readConfig(config);
 				const current = {
-					lanBase: "", wanBase: c.daily.source, imagePath: "/today.jpg", notePath: "/note.txt",
+					lanBase: c.daily.lanSource, wanBase: c.daily.source, imagePath: c.daily.imagePath, notePath: c.daily.notePath,
 					cacheTtlMs: c.daily.cacheTtlMs, fetchTimeoutMs: c.daily.fetchTimeoutMs, dailyRefreshTime: c.daily.refreshTime,
 					baseDir: c.folder.root, allowedExts: c.folder.allowedExts, folderLockMs: c.folder.lockMs, recursive: c.folder.recursive
 				};
 				return { section: sectionOf(config), current, overrides: {} };
 			};
 			if (endpoint === "get") return { ok: true, value: both() };
-			if (endpoint === "reset") return { ok: true, value: both() };
+			if (endpoint === "reset") {
+				// 8.0.2：恢复默认要真正清空 user 层（8.0.0/8.0.1 是空操作，滑块“恢复默认”不生效）。
+				const settings = settingsOf(ctx);
+				if (!settings || typeof settings.replace !== "function") return { ok: false, error: { code: "unavailable", message: "settings 服务不可用" } };
+				const rev = settings.describe?.().find?.((row) => row.ns === "bg-image")?.revision;
+				await settings.replace("bg-image", {}, rev);
+				return { ok: true, value: both() };
+			}
 			if (endpoint === "set") {
 				const patch = patchOf(payload?.section ?? payload?.patch);
 				if (!patch) return { ok: false, error: { code: "bad-request", message: "缺少 section" } };
@@ -344,6 +451,20 @@ export async function apply(ctx, config) {
 				if (!settings || typeof settings.update !== "function") return { ok: false, error: { code: "unavailable", message: "settings 服务不可用" } };
 				await settings.update("bg-image", patch);
 				return { ok: true, value: both() };
+			}
+			if (endpoint === "ui.get") return { ok: true, value: { ui: readUiPrefs() } };
+			if (endpoint === "ui.set") {
+				const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+				if (!raw || typeof raw !== "object") return { ok: false, error: { code: "bad-request", message: "缺少 ui 对象" } };
+				const patch = {};
+				for (const [k, v] of Object.entries(raw)) {
+					if (k !== "sidebarEntry") return { ok: false, error: { code: "bad-request", message: "未知字段 ui." + k } };
+					if (typeof v !== "boolean") return { ok: false, error: { code: "bad-request", message: "ui.sidebarEntry 必须是布尔值" } };
+					patch.sidebarEntry = v;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "ui 没有可保存的字段" } };
+				const w = writeUiPrefsSync(patch);
+				return w.ok ? { ok: true, value: { ui: w.ui } } : w;
 			}
 			return { ok: false, error: { code: "bad-request", message: "未知端点 " + String(endpoint) } };
 		} catch (err) {
@@ -354,7 +475,7 @@ export async function apply(ctx, config) {
 	try {
 		const seams = await import("@ericality/dsh-host-compat/seams");
 		if (typeof seams?.channelFace === "function") {
-			seams.channelFace(ctx, "bg-image", ["get", "set", "reset"], cfgHandler);
+			seams.channelFace(ctx, "bg-image", ["get", "set", "reset", "ui.get", "ui.set"], cfgHandler);
 			seams.channelFace(ctx, "bing-wallpaper", ["get", "set", "reset"], cfgHandler);
 		}
 	} catch { /* 缺 host-compat ⇒ 设置卡显示读取失败，壁纸本体照常 */ }

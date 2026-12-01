@@ -513,9 +513,24 @@ let probeCount = 0;
 /* ---------------------------------------------------------------- 服务类键 ＋ 就绪通知（2026-09-21 批 4 件②） */
 
 /** **服务类 key 子集**（取值 = "某宿主服务此刻在不在"，**随时间可变** ⇒ **不进 boot 快照**）。
- *  ★ 甲（`#A98` 裁定 2）：这 4 个键**每次 `hostInfo()` 都现探**；包/路径类键**仍走 boot 快照 ＋ 节流**。
- *  ⚠️ 节流口径**未变**：窗内复用、超窗重探 ⇒ **延迟上界 = 一个 `REPROBE_TTL_MS`**（不是"每次调用都真读"）。 */
-const SERVICE_KEYS = Object.freeze(["rpcHandle", "commands", "tools", "agents", "agentTeams", "webServerRoute"]);
+ *  ★ 甲（`#A98` 裁定 2）：这 8 个键**每次 `hostInfo()` 都现探**；包/路径类键**仍走 boot 快照 ＋ 节流**。
+ *  ★ 0.1.3（W10h，2026-11-25）：把 2026-11-21 r5 增补的两条**路由 seam** `webServerPrefix` / `webServerUpgrade`
+ *    纳入本表 —— 二者同为**服务类**（依赖 webServer 就绪、随启动时序可变）。此前漏在表外 ⇒ 被当包/路径类键
+ *    走 boot 快照 ＋ 节流：启动早期 webServer 未就绪的首探 `false` 被定格，`REPROBE_TTL_MS` 窗口内同进程
+ *    全体 `probe()` 复用该假阴（实测 fileserve 分片 DEGRADED / missing=[webServerPrefix]；
+ *    证据 `tmp/w10b/evidence/w6-boot-diag-2026-11-25.log` 11:58:56 定格、11:59:00 live=true 仍返回 false）。
+ * ⚠️ 节流口径**未变**：窗内复用、超窗重探 ⇒ **延迟上界 = 一个 `REPROBE_TTL_MS`**（不是"每次调用都真读"）。 */
+const SERVICE_KEYS = Object.freeze([
+	"rpcHandle",
+	"commands",
+	"tools",
+	"agents",
+	"agentTeams",
+	"webServerRoute",
+	// 2026-11-21 r5 增补的两条路由 seam（0.1.3 起纳入服务类现探）
+	"webServerPrefix",
+	"webServerUpgrade"
+]);
 
 /** **就绪通知**（丙）：`rpcHandle` 由"非 true"→"true" 的那一趟 `probe()` ⇒ **播报一次**（进程内恒 ≤1）。
  *  · 判据由**读数**驱动（`#A96` 裁定①），**不得**用 `inject` 是否存在代替；
@@ -596,9 +611,9 @@ export function probeStats() {
  *
  * 契约签名为无参；此处 `ctx` 为**可选**入参（不改变无参调用的形状与语义）：
  *   - 传 ctx：现场全量探测，并**写入** §1 允许的"boot 探测缓存"（`lib/index.js` apply 时传一次）；
- *   - 不传 ctx：有 boot 缓存 → **窗口内**返回 boot 快照（服务类能力以 boot 时为准）；
+ *   - 不传 ctx：有 boot 缓存 → **窗口内**返回 boot 快照（**包/路径类**能力以 boot 时为准；服务类用最近一次现探值覆盖）；
  *     **超窗口 ⇒ 重探一次并刷新缓存**（`#A77` (c2) 惰性复检；⇒ 瞬时失败自愈、不再被钉死）；
- *     无 boot 缓存 → 现场做**无 ctx 探测**（6 个 key 可判；4 个服务类 key 为 false），**不写缓存**。
+ *     无 boot 缓存 → 现场做**无 ctx 探测**（5 个键可判；8 个服务类键为 false），**不写缓存**。
  * 永不 throw。
  */
 export function hostInfo(ctx) {

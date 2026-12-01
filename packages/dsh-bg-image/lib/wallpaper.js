@@ -58,7 +58,11 @@ export function flatConfig(c) {
 		dailyRefreshTime: /^\d{2}:\d{2}$/.test(String(daily.refreshTime ?? "")) ? String(daily.refreshTime) : "00:10",
 		cacheTtlMs: Number(daily.cacheTtlMs) > 0 ? Number(daily.cacheTtlMs) : 43200000,
 		fetchTimeoutMs: Number(daily.fetchTimeoutMs) > 0 ? Number(daily.fetchTimeoutMs) : 20000,
-		dailySource: String(daily.source ?? "").trim()
+		// 8.0.2：恢复旧版双源（内网优先、外网兜底）与可配置取图路径。
+		dailyLanSource: String(daily.lanSource ?? "").trim(),
+		dailySource: String(daily.source ?? "").trim(),
+		imagePath: String(daily.imagePath ?? "/today.jpg").trim() || "/today.jpg",
+		notePath: String(daily.notePath ?? "/note.txt").trim() || "/note.txt"
 	};
 }
 
@@ -245,27 +249,46 @@ function withBust(path, opts = {}) {
 /** Bing 每日壁纸接口（无需自有服务）。 */
 const BING_API = "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN";
 
-/** 抓取每日壁纸：daily.source 为空走 Bing 直连；非空时把 source 当自建源根或用图片直链。 */
+/** 抓取单个源（base 拼 imagePath/notePath，或 source 本身是图片直链）。 */
+async function fetchDailyFromSource(base, config, opts, headers, signal) {
+	const src = String(base || "").trim();
+	if (!src) throw new Error("empty source");
+	if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(src)) {
+		const resp = await fetch(src, { headers, signal });
+		if (!resp.ok) throw new Error(`wallpaper source HTTP ${resp.status}`);
+		return { bytes: Buffer.from(await resp.arrayBuffer()), type: resp.headers.get("content-type") || "image/jpeg", note: "", imgBase: src, noteBase: "" };
+	}
+	const root = src.replace(/\/$/, "");
+	const imgPath = withBust(config.imagePath || "/today.jpg", opts);
+	const notePath = withBust(config.notePath || "/note.txt", opts);
+	const imgResp = await fetch(root + imgPath, { headers, signal });
+	if (!imgResp.ok) throw new Error(`wallpaper source HTTP ${imgResp.status}`);
+	let note = "";
+	try {
+		const noteResp = await fetch(root + notePath, { headers, signal });
+		if (noteResp.ok) note = (await noteResp.text()).trim();
+	} catch { /* 介绍容错 */ }
+	return { bytes: Buffer.from(await imgResp.arrayBuffer()), type: imgResp.headers.get("content-type") || "image/jpeg", note, imgBase: root, noteBase: root };
+}
+
+/**
+ * 抓取每日壁纸（8.0.2 恢复旧版语义）：
+ *   1) 配置了内网源 lanSource 时先试内网（快、画质优先），失败再走外网源；
+ *   2) 外网源 source（旧 wanBase）；
+ *   3) 两源都为空时走 Bing 直连。
+ * 返回 imgBase 供 daily-meta 的 source 字段展示实际取图源（内网优先可观测）。
+ */
 async function fetchDaily(config, opts = {}) {
 	const signal = AbortSignal.timeout(config.fetchTimeoutMs);
 	const headers = { "User-Agent": UA, Accept: "*/*" };
-	const source = config.dailySource;
-	if (source) {
-		if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(source)) {
-			const resp = await fetch(source, { headers, signal });
-			if (!resp.ok) throw new Error(`wallpaper source HTTP ${resp.status}`);
-			return { bytes: Buffer.from(await resp.arrayBuffer()), type: resp.headers.get("content-type") || "image/jpeg", note: "", imgBase: source, noteBase: "" };
+	const bases = [config.dailyLanSource, config.dailySource].filter((x) => x && String(x).trim());
+	if (bases.length) {
+		let lastError = null;
+		for (const base of bases) {
+			try { return await fetchDailyFromSource(base, config, opts, headers, signal); }
+			catch (error) { lastError = error; debug(`daily source ${base} failed: ${String(error?.message ?? error)}; trying next`); }
 		}
-		const base = source.replace(/\/$/, "");
-		const imgPath = withBust("/today.jpg", opts), notePath = withBust("/note.txt", opts);
-		const imgResp = await fetch(base + imgPath, { headers, signal });
-		if (!imgResp.ok) throw new Error(`wallpaper source HTTP ${imgResp.status}`);
-		let note = "";
-		try {
-			const noteResp = await fetch(base + notePath, { headers, signal });
-			if (noteResp.ok) note = (await noteResp.text()).trim();
-		} catch { /* 介绍容错 */ }
-		return { bytes: Buffer.from(await imgResp.arrayBuffer()), type: imgResp.headers.get("content-type") || "image/jpeg", note, imgBase: base, noteBase: base };
+		throw lastError ?? new Error("all wallpaper sources failed");
 	}
 	const apiResp = await fetch(BING_API + (opts.bust ? `&_=${opts.bust}` : ""), { headers: { ...headers, Accept: "application/json" }, signal });
 	if (!apiResp.ok) throw new Error(`Bing HPImageArchive HTTP ${apiResp.status}`);
@@ -750,7 +773,14 @@ export async function mountWallpaper(ctx, readConfig) {
 		try {
 			if (!webServer || typeof webServer.register !== "function") return undefined;
 			const handler = spec.handler;
-			return webServer.register({ ...spec, handler: (req, res) => { refreshCfg(); return handler(req, res); } });
+			const wrapped = (req, res) => { refreshCfg(); return handler(req, res); };
+			// 8.0.2：旧路径别名（登录页背景与旧客户端/旧书签仍请求 7.6.1 的端点），
+			// 同一 handler 注册多条，恢复「旧版图片加载」的兼容面。
+			const specs = [{ ...spec, handler: wrapped }];
+			for (const alias of Array.isArray(spec.alias) ? spec.alias : []) specs.push({ ...spec, path: alias, alias: undefined, handler: wrapped });
+			let first = undefined;
+			for (const one of specs) { try { const r = webServer.register(one); if (first === undefined) first = r; } catch (err) { debug(`mount: 别名 ${one.path} 注册失败（跳过）: ${String(err?.message ?? err)}`); } }
+			return first;
 		}
 		catch (err) { debug(`mount: webServer.register 失败（跳过该路由，不 throw）: ${String(err?.message ?? err)}`); return undefined; }
 	};
@@ -839,6 +869,7 @@ export async function mountWallpaper(ctx, readConfig) {
 	ctx.effect(() => registerRoute({
 		kind: "exact",
 		path: "/api/wallpaper/daily",
+		alias: ["/bing-wallpaper"],
 		handler: async (req, res) => {
 			try {
 				if (req.method !== "GET" && req.method !== "HEAD") {
@@ -881,6 +912,7 @@ export async function mountWallpaper(ctx, readConfig) {
 	ctx.effect(() => registerRoute({
 		kind: "exact",
 		path: "/api/wallpaper/daily-meta",
+		alias: ["/bing-wallpaper-meta"],
 		handler: async (req, res) => {
 			try {
 				if (req.method !== "GET" && req.method !== "HEAD") {
@@ -916,6 +948,7 @@ export async function mountWallpaper(ctx, readConfig) {
 	ctx.effect(() => registerRoute({
 		kind: "exact",
 		path: "/api/wallpaper/folder",
+		alias: ["/wallpaper-folder"],
 		handler: async (req, res) => {
 			try {
 				if (req.method !== "GET" && req.method !== "HEAD") {
@@ -966,6 +999,7 @@ export async function mountWallpaper(ctx, readConfig) {
 	ctx.effect(() => registerRoute({
 		kind: "exact",
 		path: "/api/wallpaper/folder-meta",
+		alias: ["/wallpaper-folder-meta"],
 		handler: async (req, res) => {
 			try {
 				if (req.method !== "GET" && req.method !== "HEAD") {
@@ -998,6 +1032,7 @@ export async function mountWallpaper(ctx, readConfig) {
 	ctx.effect(() => registerRoute({
 		kind: "exact",
 		path: "/api/wallpaper/list",
+		alias: ["/wallpaper-list"],
 		handler: async (req, res) => {
 			try {
 				if (req.method !== "GET" && req.method !== "HEAD") {
@@ -1041,6 +1076,7 @@ export async function mountWallpaper(ctx, readConfig) {
 	ctx.effect(() => registerRoute({
 		kind: "exact",
 		path: "/api/wallpaper/thumb",
+		alias: ["/wallpaper-thumb"],
 		handler: async (req, res) => {
 			try {
 				if (req.method !== "GET" && req.method !== "HEAD") {
@@ -1085,6 +1121,7 @@ export async function mountWallpaper(ctx, readConfig) {
 	ctx.effect(() => registerRoute({
 		kind: "exact",
 		path: "/api/wallpaper/current",
+		alias: ["/wallpaper-current"],
 		handler: async (req, res) => {
 			try {
 				if (req.method !== "GET" && req.method !== "HEAD") {

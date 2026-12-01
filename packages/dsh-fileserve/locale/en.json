@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "File server",
+    "description": "Read-only workspace file server with a login-free public area and an agent file-link tool.",
+    "detail": "README.md"
+  }
+}

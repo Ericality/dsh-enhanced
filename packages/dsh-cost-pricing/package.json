@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-pricing",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "取价计费库：官方定价页解析、价格缓存与费用计算，零第三方依赖。",
   "type": "module",
   "main": "lib/index.js",
@@ -18,19 +18,33 @@
   },
   "peerDependencies": {
     "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0"
-  },
-  "dependencies": {
-    "@ericality/dsh-cost-tier": "0.1.0"
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@ericality/dsh-cost-tier": ">=0.1.0 <0.2.0"
   },
   "files": [
     "lib",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
-  "license": "BSD-3-Clause",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-cost-pricing"
+  },
+  "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
+  },
+  "dshCompat": {
+    "host": "^0.2.2-rc.1",
+    "seams": [],
+    "blocked": [],
+    "note": "纯函数库：不接触宿主面（无 ctx/无 seam 调用）"
   }
 }

@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
 		//                        v0.8.3 0.1.2 槽契约修复 + 诊断上报)
 		//
 		// 1) 错峰出行模式 (offpeak mode):
-		//    - 设置菜单「本地插件」列新增「任务队列」卡: 开关 + 当前状态显示
+		//    - 插件页本插件配置段「任务队列」卡: 开关 + 当前状态显示（旧「本地插件」列已退役）
 		//    - 开启后高峰期间: 所有消息 (已有/新会话) 默认入队 —— 包装会话对象的
 		//      prompt(content, mode, signal, requestId) (0.1.2 真实发送入口), 当
 		//      开关开 + 当前高峰 + 纯文本时 不发给 LLM, 改调 /queue RPC add 入队
@@ -41,7 +41,7 @@ window.__ModuleLoader__.load({
 		// ═══════════════════════════════════════════════════════════════════
 
 		var NS = "ui-taskqueue";
-		var CARD_KEY = "taskqueue";
+		var PKG = "@ericality/dsh-taskqueue"; // bundle 页配置卡 key = 包名
 
 		// ---------- 文案 ----------
 		var zh = {
@@ -72,7 +72,7 @@ window.__ModuleLoader__.load({
 			// ★批二 c.1（用户 2026-11-24 最终口径）：颜色=「此刻这条消息会怎样」；不加第 8 色；
 			//   时段未知时文字后加「?」；debug 强制在弹层/title 加额外文字；全关可点开只读引导。
 			unknownSuffix: "?",
-			descOff: "全局未开启错峰与暂停。到 设置 → 本地插件 → 任务队列 开启。",
+			descOff: "全局未开启错峰与暂停。到插件页「任务队列」配置段或左侧栏任务队列页开启。",
 			descUnknown: "时段未知，暂按高峰处理。",
 			debugForced: "当前为 debug 强制 %s",
 			whyLabel: "为什么这样显示：",
@@ -97,6 +97,11 @@ window.__ModuleLoader__.load({
 			globalOffHint: "全局未开启，本豁免暂不生效",
 			pausedWaiting: "⏸ 已暂停 · 等待你确认",
 			pauseRowLabel: "高峰暂停 (全局)",
+			autoPeakLabel: "高峰自动开启暂停",
+			autoPeakOn: "开",
+			autoPeakOff: "关（高峰不再自动开）",
+			autoPeakAria: "高峰自动开启暂停开关：开 = 进高峰自动开启暂停并清手动值；关 = 高峰不再自动开启暂停，手动关掉的暂停保持关闭",
+			autoPeakShort: "开启（默认）：进高峰边界自动打开暂停并清掉手动值；关闭：高峰不再自动打开暂停，你手动关掉的暂停保持关闭。",
 			pauseAria: "高峰暂停开关 (全局): 高峰期把正在跑的 agent 回合停在步骤边界",
 			pauseBroken: "暂停闸门未安装（本版本宿主不兼容）",
 			// ★批四（2026-11-24 用户要求）：派发消息开头/结尾可配置
@@ -166,6 +171,11 @@ window.__ModuleLoader__.load({
 			globalOffHint: "Global switch is off — this exemption has no effect yet",
 			pausedWaiting: "⏸ Paused · waiting for you",
 			pauseRowLabel: "Peak pause (global)",
+			autoPeakLabel: "Auto-enable peak pause",
+			autoPeakOn: "On",
+			autoPeakOff: "Off (no auto-enable)",
+			autoPeakAria: "Auto-enable peak pause: on = enable pause at each peak boundary and clear manual override; off = peak no longer auto-enables pause",
+			autoPeakShort: "On (default): at each peak boundary pause turns on and the manual override is cleared. Off: peak no longer auto-enables pause; a manually-disabled pause stays off.",
 			pauseAria: "Peak pause switch (global): park running agent turns at the step boundary during peak hours",
 			pauseBroken: "Pause gate NOT installed (host incompatible)",
 			tplTitle: "Dispatch message text",
@@ -309,7 +319,7 @@ window.__ModuleLoader__.load({
 		}
 
 		function createController(connection) {
-			var store = createSnapshotStore({ status: "loading", loaded: false, enabled: false, peak: false, windowSource: "", peakSource: "", debug: "auto", exempt: {}, pause: true, pauseManual: null, pauseExempt: {}, paused: { count: 0, sessions: [] }, pauseInstalled: true });
+			var store = createSnapshotStore({ status: "loading", loaded: false, enabled: false, peak: false, windowSource: "", peakSource: "", debug: "auto", exempt: {}, pause: true, pauseManual: null, pauseExempt: {}, paused: { count: 0, sessions: [] }, pauseInstalled: true, autoPeakPause: true, ui: { sidebarEntry: false } });
 			var cached = null; // { at, value }
 			function call(endpoint, payload) {
 				var rpc = connection && connection.rpc;
@@ -346,23 +356,28 @@ window.__ModuleLoader__.load({
 					exempt: (value.exempt && typeof value.exempt === "object") ? value.exempt : {},
 					pause: value.pause !== false,
 					pauseManual: (value.pauseManual === true || value.pauseManual === false) ? value.pauseManual : null,
+					autoPeakPause: value.autoPeakPause !== false,
 					pauseExempt: (value.pauseExempt && typeof value.pauseExempt === "object") ? value.pauseExempt : {},
 					pauseInstalled: value.pauseInstalled !== false, // v0.9.0: 闸门自检失败 ⇒ 设置卡加一句可见提示
 					paused: pausedOf(value),
 					// ★批4 T33: 读 `costTier`（服务端 `modeValue()` 自 v0.11.0 已给）⇒ 设置卡如实显示降级
-					costTier: (value.costTier && typeof value.costTier === "object") ? value.costTier : null
+					costTier: (value.costTier && typeof value.costTier === "object") ? value.costTier : null,
+					ui: (value.ui && typeof value.ui === "object" && value.ui.sidebarEntry === true) ? { sidebarEntry: true } : { sidebarEntry: false }
 				});
 			}
 			function refresh(force, ttlMs) {
 				var ttl = typeof ttlMs === "number" ? ttlMs : STATUS_TTL_MS;
 				if (!force && cached && Date.now() - cached.at < ttl) return Promise.resolve(cached.value);
-				return call("mode.get", {}).then(function (res) {
+				return Promise.all([call("mode.get", {}), call("ui.get", {})]).then(function (pair) {
+					var res = pair[0], uiRes = pair[1];
 					if (res.ok) {
-						cached = { at: Date.now(), value: res.value };
-						publish(res.value);
-						return res.value;
+						var value = res.value;
+						if (uiRes && uiRes.ok && uiRes.value && uiRes.value.ui && typeof uiRes.value.ui === "object") value = Object.assign({}, value, { ui: uiRes.value.ui });
+						cached = { at: Date.now(), value: value };
+						publish(value);
+						return value;
 					}
-					store.set({ status: "error", loaded: true, enabled: false, peak: false, windowSource: "", peakSource: "", debug: "auto", exempt: {}, pause: true, pauseManual: null, pauseExempt: {}, paused: { count: 0, sessions: [] }, pauseInstalled: true, costTier: null });
+					store.set({ status: "error", loaded: true, enabled: false, peak: false, windowSource: "", peakSource: "", debug: "auto", exempt: {}, pause: true, pauseManual: null, pauseExempt: {}, paused: { count: 0, sessions: [] }, pauseInstalled: true, autoPeakPause: true, costTier: null, ui: { sidebarEntry: false } });
 					return null;
 				});
 			}
@@ -399,6 +414,10 @@ window.__ModuleLoader__.load({
 				setPause: function (pause) {
 					return call("mode.set", { pause: pause === true }).then(function (res) { return setter("mode.set", null, res); });
 				},
+				// v0.13.2（d.4）: 高峰自动开启暂停开关（同一 RPC；只写 autoPeakPause，不动 pause/pauseManual）
+				setAutoPeakPause: function (v) {
+					return call("mode.set", { autoPeakPause: v === true }).then(function (res) { return setter("mode.set", null, res); });
+				},
 				// v0.10.0 S2: 本会话暂停豁免 (同端点 mode.exempt 的 pauseExempt 载荷)
 				setPauseExempt: function (sessionId, pauseExempt) {
 					return call("mode.exempt", { sessionId: sessionId, pauseExempt: pauseExempt === true }).then(function (res) { return setter("mode.exempt", null, res); });
@@ -410,6 +429,12 @@ window.__ModuleLoader__.load({
 					return call("add", { content: content, sessionId: sessionId });
 				},
 				// ★批四：派发消息文案配置（服务端 /queue config.get|config.set；走既有 fetch 面，无需重启）
+				saveUi: function (ui) {
+					return call("ui.set", { ui: ui || {} }).then(function (res) {
+						if (res && res.ok) return refresh(true).then(function () { return res; }, function () { return res; });
+						return resync().then(function () { return res; });
+					});
+				},
 				getDispatchConfig: function () { return call("config.get", {}); },
 				setDispatchConfig: function (patch) { return call("config.set", patch || {}); }
 			};
@@ -814,7 +839,13 @@ window.__ModuleLoader__.load({
 
 		// ---------- 设置卡: 错峰出行模式开关 + 状态 ----------
 		function TaskQueueCard(props) {
-			var t = props.t;
+			// ★2026-11-28 修复（左栏「任务队列」页文案回落成键 + 开关全失效）：
+			//   卡片在**两个宿主位置**渲染 —— ① 插件详情页 plugins.bundle.config（注册 locale: NS ⇒ 宿主 t 是 NS 词典）；
+			//   ② 左栏「任务队列」独立页 main 槽（注册 locale: PANEL_NS ⇒ 宿主 t 只认页壳词典 entry/page.*，
+			//   卡片键全部回落成键；且该槽 inject 只给 pageT/entryT/savePluginUi ⇒ setEnabled/setPause/
+			//   setAutoPeakPause/getDispatchConfig/setDispatchConfig/refreshStatus 全缺 ⇒ 点开关抛 TypeError「无声失效」）。
+			//   修法：两处注入面都显式给 `cardT`（= 绑定 NS 的词典）与同一份卡片动作面；卡内优先用 cardT。
+			var t = props.cardT || props.t;
 			var state = props.useTaskQueue(function (s) { return s; });
 			var loaded = !!state.loaded;
 			var busy = React.useRef(false);
@@ -822,6 +853,9 @@ window.__ModuleLoader__.load({
 			// v0.9.0: 高峰暂停子开关 (全局, 与胶囊弹层同一个 RPC mode.set {pause})
 			var pauseBusy = React.useRef(false);
 			var [pauseFlash, setPauseFlash] = React.useState(false);
+			// v0.13.2（d.4）: 高峰自动开启暂停开关（默认开 = 现行行为）
+			var autoPeakBusy = React.useRef(false);
+			var [autoPeakFlash, setAutoPeakFlash] = React.useState(false);
 			// ★批四: 派发文案（开头/结尾）本地编辑态；进入卡时从服务端 config.get 回填
 			var [tpl, setTpl] = React.useState({ loaded: false, busy: false, prefix: "", suffix: "", defaults: null, limits: null, error: "", warnings: [], flash: false });
 			var tplMounted = React.useRef(true);
@@ -876,12 +910,20 @@ window.__ModuleLoader__.load({
 				});
 			}
 			function toggle() {
-				if (busy.current) return;
+				// ★2026-11-28：与 T38 同一纪律 —— 目标值取**现读服务端真值**的取反，而不是陈旧 store。
+				//   病根同 T38：`mode.set {enabled}` 由 slash/工具/RPC 改动后不通知本 store（只有 15s 轮询），
+				//   陈旧值与文件现值相同时服务端判「无变化」整条跳过 ⇒ 首点空转（独立页上又叠加 props 缺失 ⇒ 全失效）。
+				if (busy.current || typeof props.setEnabled !== "function") return;
 				busy.current = true;
-				props.setEnabled(!state.enabled).then(function () {
-					busy.current = false;
-					setFlash(true);
-					setTimeout(function () { setFlash(false); }, 1200);
+				var fresh = typeof props.refreshStatus === "function" ? props.refreshStatus() : Promise.resolve(null);
+				fresh.then(function (v) {
+					var cur = v && typeof v.enabled === "boolean" ? v.enabled : null;
+					if (cur === null) { busy.current = false; return null; } // 现读失败 ⇒ 不猜目标、不写、不闪「已保存」
+					return props.setEnabled(cur !== true).then(function () {
+						busy.current = false;
+						setFlash(true);
+						setTimeout(function () { setFlash(false); }, 1200);
+					}, function () { busy.current = false; });
 				}, function () { busy.current = false; });
 			}
 			function togglePause() {
@@ -903,6 +945,21 @@ window.__ModuleLoader__.load({
 						setTimeout(function () { setPauseFlash(false); }, 1200);
 					}, function () { pauseBusy.current = false; });
 				}, function () { pauseBusy.current = false; });
+			}
+			function toggleAutoPeak() {
+				if (autoPeakBusy.current || typeof props.setAutoPeakPause !== "function") return;
+				autoPeakBusy.current = true;
+				// 同 togglePause 纪律: 先现读服务端真值再取反，避免陈旧 store 判「无变化」空转
+				var fresh = typeof props.refreshStatus === "function" ? props.refreshStatus() : Promise.resolve(null);
+				fresh.then(function (v) {
+					var cur = v && typeof v.autoPeakPause === "boolean" ? v.autoPeakPause : null;
+					if (cur === null) { autoPeakBusy.current = false; return null; }
+					return props.setAutoPeakPause(cur !== true).then(function () {
+						autoPeakBusy.current = false;
+						setAutoPeakFlash(true);
+						setTimeout(function () { setAutoPeakFlash(false); }, 1200);
+					}, function () { autoPeakBusy.current = false; });
+				}, function () { autoPeakBusy.current = false; });
 			}
 			var statusState = !loaded ? "loading" : state.status === "error" ? "error" : (state.enabled ? (state.peak ? "peak" : "offpeak") : "off");
 			// v0.8.6: 模式开着但拦截器没装上 ⇒ 红字告警 (否则会显示"平峰·正常发送"误导用户)
@@ -970,6 +1027,21 @@ window.__ModuleLoader__.load({
 						})
 					]),
 					React.createElement("p", { className: "dsh-tq-hint" }, t("pauseShort")),
+					// v0.13.2（d.4）: 第三个开关 —— 高峰自动开启暂停（默认开 = 现行行为）
+					React.createElement("div", { className: "dsh-tq-mode-row" }, [
+						React.createElement("b", null, t("autoPeakLabel") + "：" + (state.autoPeakPause !== false ? t("autoPeakOn") : t("autoPeakOff"))),
+						React.createElement("button", {
+							type: "button",
+							className: "dsh-tq-switch",
+							"data-tq": "autopeak-switch",
+							role: "switch",
+							"aria-checked": state.autoPeakPause !== false,
+							"aria-label": t("autoPeakAria"),
+							"data-on": state.autoPeakPause !== false ? "true" : "false",
+							onClick: toggleAutoPeak
+						})
+					]),
+					React.createElement("p", { className: "dsh-tq-hint" }, t("autoPeakShort")),
 					// ★批4 ② T33 常显行：健康 ⇒ 「时段口径：正常 · …」；受限/未知 ⇒ 点名 + 「当前保守按高峰处理」
 					React.createElement("p", {
 						className: "dsh-tq-hint dsh-tq-tier",
@@ -980,6 +1052,7 @@ window.__ModuleLoader__.load({
 					}, tierText),
 					React.createElement("p", { className: "dsh-tq-hint" }, flash ? t("saved") : ""),
 					React.createElement("p", { className: "dsh-tq-hint" }, pauseFlash ? t("saved") : ""),
+					React.createElement("p", { className: "dsh-tq-hint" }, autoPeakFlash ? t("saved") : ""),
 					// ★批四：派发消息文案（开头/结尾）——两项可编辑 + 占位符说明 + 默认值回填/恢复默认 + 保存反馈
 					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "dispatch-template" }, [
 						React.createElement("b", { key: "tpl-title", style: { fontSize: "13px", fontWeight: 500 } }, t("tplTitle")),
@@ -1011,24 +1084,6 @@ window.__ModuleLoader__.load({
 						(tpl.warnings && tpl.warnings.length) ? React.createElement("p", { className: "dsh-tq-tpl-msg", "data-tq": "tpl-warnings", "data-state": "warn", key: "warn" }, tpl.warnings.join("；")) : null
 					])
 				])
-			]);
-		}
-
-		// ---------- 任务队列卡 · summary (折叠标题行: 图标 + 标题 + 徽标 + 实时摘要, 契约 §5.1) ----------
-		// 与 item 卡共用同一个 inject 返回值 (hooks.taskQueue 实时订阅 ⇒ 摘要随 store 变化自动重渲染)
-		function TaskQueueSummary(props) {
-			var state = props.useTaskQueue(function (s) { return s; });
-			// 未加载 / 读取失败 ⇒ 摘要给 "读取中…" (契约 §5.1: 摘要不得为空)
-			var ready = !!(state && state.loaded && state.status === "ready");
-			var hint = ready
-				? (state.enabled === true ? "开关开" : "开关关") + " · "
-					+ (state.enabled === true && state.peak === true ? "高峰自动入队" : "平峰正常发送")
-				: "读取中…";
-			return React.createElement(React.Fragment, null, [
-				React.createElement("span", { className: "lp-ico", key: "ico" }, "⛰"),
-				React.createElement("span", { className: "lp-title", key: "title" }, "任务队列"),
-				React.createElement("span", { className: "lp-badge", key: "badge" }, "本地插件"),
-				React.createElement("span", { className: "lp-hint", key: "hint" }, hint)
 			]);
 		}
 
@@ -1235,16 +1290,191 @@ window.__ModuleLoader__.load({
 			]);
 		}
 
+		// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3 契约） ──
+		var h = React.createElement;
+		var PANEL_ID = "taskqueue";
+		var PANEL_ORDER = 45;
+		var PANEL_NS = NS + "-panel";
+		var PANEL_DICT = {
+			zh: { "page.title": "任务队列", "page.sub": "低谷时段自动派发、错峰入队与高峰暂停；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "任务队列" },
+			en: { "page.title": "Task queue", "page.sub": "Off-peak dispatch, departure-mode queueing and peak pause; same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Task queue" }
+		};
+		var PP_CSS = [
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary,#0f1115)}",
+			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
+			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary,#0f1115)}",
+			".dsh-pp-headtext{min-width:0}",
+			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
+			".dsh-pp-sub{color:var(--dsw-alias-label-secondary,#61666b);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-body{margin-top:16px;min-width:0}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:12px;background:var(--dsw-alias-bg-layer-1,#fff);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
+			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary,#979da6);font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.16));background:var(--dsw-alias-bg-layer-2,#f5f6f7);cursor:pointer;transition:background .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary,#0ea5e9);border-color:var(--dsw-alias-state-business-primary,#0ea5e9)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+		].join("");
+		function injectPageCss() {
+			try {
+				if (!document.getElementById("dsh-pp-css-taskqueue")) {
+					var st = document.createElement("style");
+					st.id = "dsh-pp-css-taskqueue";
+					st.textContent = PP_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式注入失败不影响功能 */ }
+		}
+		var TASKQUEUE_ICON_WHALE = "M95.94 18.65C96.89 17.94 97.77 17.15 98.78 16.53C100.26 15.63 102.06 15.03 103.78 14.85C105.1 14.71 106.45 14.86 107.77 14.7C109.17 14.53 110.56 13.73 111.62 12.85C112.44 12.17 114.71 8.6 116.39 10.53C117.44 11.74 116.8 14.26 116.61 15.35C115.47 22.03 111.62 27.76 105.22 30.36C104.32 30.73 103.39 31.02 102.45 31.26C101.35 31.53 98.63 31.14 98.57 32.96C98.53 34.19 98.73 35.43 98.6 36.66C98.4 38.56 98.02 40.44 97.61 42.3C96.09 49.22 93.71 55.68 89.71 61.56C87.44 64.9 85.27 66.81 82.6 70.15C82.53 70.23 82.62 70.39 82.7 70.46C82.94 70.68 83.21 70.86 83.51 70.98C84.85 71.54 86.25 71.93 87.58 72.49C89.17 73.16 94.4 74.12 93.14 77.27C93.02 77.57 92.87 77.87 92.64 78.1C92.02 78.73 91.16 79.08 90.31 79.25C86.16 80.07 82.27 80.06 78.08 79.26C76.67 78.99 75.35 77.7 73.95 78.03C72.1 78.47 70.92 80.34 69.31 81.35C66.59 83.06 63.77 84.35 60.68 85.22C52 87.67 42.07 87.51 33.54 84.54C22.88 80.82 13.64 72.76 8.26 62.88C5.64 58.07 4.04 52.72 3.37 47.3C2.88 43.31 2.84 40.01 3.46 36.03C4.92 26.66 10.36 17.8 18.44 12.74C20.82 11.25 23.64 9.93 26.41 9.36C30.85 8.45 33.73 8.05 38.3 8.24C40.52 8.33 42.74 9.27 44.94 8.93C64.65 5.93 48.74 6.18 57.78 5.2C59.84 4.98 61.01 5.03 62.99 5.59C63.34 5.69 63.87 6.06 63.89 6.5C63.92 7.21 62.77 7.39 62.19 7.81C60.53 9.02 59.28 10.99 59.81 13.08C60.71 16.63 66.75 19.54 68.21 20.85C72.07 24.33 75.19 28.65 79.38 31.72C80.63 32.64 81.92 33.51 83.25 34.31C83.68 34.57 85.48 35.69 86.45 35.44C86.64 35.39 86.77 35.2 86.86 35.03C87.09 34.57 87.21 34.06 87.37 33.57C87.61 32.84 89 30.34 87.87 29.34C84.92 26.73 83.8 26.51 81.85 23.32C79.06 18.75 78.34 13.34 79.46 8.15C79.78 6.68 80.47 4.52 81.57 3.4C82.11 2.85 83.21 2.94 83.55 3.7C84.94 6.81 84.28 7.28 86.36 9.38C87.5 10.53 90.93 11.92 91.68 12.38C93.16 13.3 94.25 14.47 95.01 16.03C95.42 16.86 95.63 17.78 95.94 18.65ZM72.3 77.02C67.93 73.54 66.83 73.01 63.28 68.99C58.07 63.11 54.3 56.18 49.4 50.07C42.53 41.5 32.84 35.65 22.1 33.51C21.07 33.3 20.02 33.13 18.97 33.04C16.45 32.82 14.46 33.01 11.94 33.58C11.61 33.65 11.3 33.85 11.06 34.09C10.52 34.64 10.48 35.5 10.52 36.2C10.74 40.02 11.23 43.37 12.33 47.12C12.99 49.36 13.82 51.56 14.78 53.69C16.51 57.54 18.93 61.76 21.95 64.84C23.43 66.35 24.94 67.82 26.56 69.18C27.8 70.23 29.14 71.16 30.51 72.04C31.47 72.66 32.48 73.21 33.53 73.68C34.49 74.11 36.39 74.56 37.48 74.67C38 74.72 38.52 74.73 39.04 74.69C39.5 74.65 39.97 74.6 40.4 74.43C40.94 74.22 41.45 73.91 41.92 73.56C43.58 72.32 40.44 68.27 40.32 67.99C40.1 67.49 40.01 66.94 39.93 66.4C39.88 66.03 39.87 65.64 39.92 65.27C40.22 62.9 43.7 64.58 44.66 65.05C46.98 66.18 50.46 68.6 52.35 69.97C56.54 73.01 59.71 76.34 64.91 77.07C67.48 77.43 68.42 77.43 70.8 77.31C72.15 77.24 71.82 77.5 72.3 77.02ZM62.25 39.14C62.62 39.39 62.93 39.76 63.36 39.89C66.31 40.8 65.76 39.65 67.63 41.32C69.09 42.63 68.21 45.21 68.22 46.66C68.23 47.79 68.89 49.02 69.71 49.77C70.95 50.9 72.65 52.19 74.48 52.01C75.39 51.92 76.28 51.66 77.16 51.39C77.49 51.29 78.43 50.83 78.6 50.39C79.12 49.06 78.38 47.96 77.69 46.79C75.45 42.99 74.51 41.83 71.46 38.89C70.8 38.25 69.57 37.38 68.68 37.01C68.14 36.78 67.57 36.61 67 36.48C65.43 36.13 62.82 36.23 62.16 38.08C62.04 38.41 62.22 38.79 62.25 39.14ZM62.84 43.55a1.36 1.36 0 1 0 2.72 0a1.36 1.36 0 1 0 -2.72 0Z";
+		var TASKQUEUE_ICON_GLYPH = [
+			React.createElement("path", { d: "M2.1 1.5H10.3V2.95L6.8 6.2l3.5 3.25v1.45H2.1V9.45L5.6 6.2 2.1 2.95z" }),
+		];
+		function TASKQUEUE_ICON(props) {
+			var size = props && props.size ? props.size : 18;
+			return React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "currentColor", color: "light-dark(#007b98,#09a1c5)", "aria-hidden": "true" }, [
+				React.createElement("path", { key: "whale", transform: "translate(0.46 12.05) scale(0.13158)", fillRule: "evenodd", d: TASKQUEUE_ICON_WHALE }),
+				React.createElement("g", { key: "glyph", transform: "translate(11.35 1.15) scale(0.88)" }, TASKQUEUE_ICON_GLYPH)
+			]);
+		}
+		function EntrySwitch(props) {
+			var t = props.t;
+			var on = props.on === true;
+			return h("div", { className: "dsh-pp-entry", "data-pp-entry": PKG, "data-on": on ? "1" : "0" }, [
+				h("div", { className: "dsh-pp-entry-main", key: "m" }, [
+					h("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
+					h("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
+				]),
+				h("button", {
+					key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false",
+					"aria-label": t("entry.label"), className: "dsh-pp-sw", "data-pp-switch": "sidebar-entry",
+					disabled: props.busy === true, onClick: function () { props.onToggle(!on); }
+				})
+			]);
+		}
+		function TaskQueueCardWithEntry(props) {
+			var t = props.entryT || props.t;
+			var state = props.useTaskQueue(function (s) { return s; });
+			var busyS = React.useState(false);
+			var busy = busyS[0], setBusy = busyS[1];
+			var on = !!(state && state.ui && state.ui.sidebarEntry === true);
+			function toggle(next) {
+				if (busy) return;
+				setBusy(true);
+				Promise.resolve(props.savePluginUi({ sidebarEntry: next === true })).then(function () { setBusy(false); }, function () { setBusy(false); });
+			}
+			return h(React.Fragment, null, [
+				h(EntrySwitch, { key: "entry", t: t, on: on, busy: busy, onToggle: toggle }),
+				h(TaskQueueCard, Object.assign({}, props, { key: "card" }))
+			]);
+		}
+		function PanelPage(props) {
+			var t = props.pageT || props.t;
+			return h("div", { className: "dsh-pp-page", "data-pp-page": PKG }, [
+				h("div", { className: "dsh-pp-inner", key: "in" }, [
+					h("div", { className: "dsh-pp-head", key: "hh" }, [
+						h("span", { className: "dsh-pp-ico", key: "i" }, h(TASKQUEUE_ICON, { size: 22 })),
+						h("div", { className: "dsh-pp-headtext", key: "tx" }, [
+							h("div", { className: "dsh-pp-title", key: "tt" }, t("page.title")),
+							h("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
+						])
+					]),
+					h("div", { className: "dsh-pp-body", key: "b" }, h(TaskQueueCardWithEntry, props))
+				])
+			]);
+		}
+		/** 入口显隐同步：开 ⇒ panellist 行；关 ⇒ 注销侧栏行并在「更多」菜单注入一行（main 常驻）。 */
+		function syncSidebarEntry(ctx, opts) {
+			var offPanel = null, offMenu = null;
+			function apply(state) {
+				var on = !!(state && state.ui && state.ui.sidebarEntry === true);
+				if (on && !offPanel) {
+					offPanel = ctx.slots.inject("sidebar.panellist", function () {
+						return ctx.slots.register({ name: "sidebar.panellist", id: opts.id, order: opts.order, locale: opts.ns, label: function () { return opts.t("page.title"); } }, opts.icon);
+					});
+				} else if (!on && offPanel) { offPanel(); offPanel = null; }
+				if (!on && !offMenu) {
+					offMenu = ctx.slots.inject("sidebar.panellist.actions", function () {
+						return ctx.slots.register({ name: "sidebar.panellist.actions", id: opts.id, order: (opts.order || 0) - 100, locale: opts.ns, inject: function () { return { panelId: opts.id }; } }, opts.menuRow);
+					});
+				} else if (on && offMenu) { offMenu(); offMenu = null; }
+			}
+			apply(opts.store.getSnapshot());
+			ctx.effect(function () { return opts.store.subscribe(function () { apply(opts.store.getSnapshot()); }); }, "ui-taskqueue: sidebar entry sync");
+		}
+		/** 「更多」菜单行：点开 ⇒ onOpen(panelId)。 */
+				/** 隐藏入口收起在「更多」菜单时，宿主的 sidebar.onOpen 只认已注册 panellist 的 id（未注册 ⇒ 静默无操作）⇒ 直接走 layout 服务切换 main 面板。 */
+		function openPanelViaLayout(ctx, id) {
+			if (!id) return false;
+			try {
+				var layout = ctx && ctx.layout;
+				if (!layout && ctx && typeof ctx.get === "function") { try { layout = ctx.get("layout", false); } catch (e) { layout = null; } }
+				if (layout && typeof layout.selectPanel === "function") { layout.selectPanel(id); return true; }
+			} catch (e) { /* 回落宿主 onOpen */ }
+			return false;
+		}
+		function makeEntryMenuRow(IconComp, ctx) {
+			return function EntryMenuRow(props) {
+				var t = props.t;
+				var primitives = null;
+				try { primitives = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { primitives = null; }
+				if (primitives && primitives.MenuItemButton) {
+					return h(primitives.MenuItemButton, {
+						icon: h(IconComp, { size: 16 }),
+						onSelect: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} }
+					}, t("entry.menu"));
+				}
+				return h("button", { type: "button", className: "dsh-pp-menu-row", onClick: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} } }, [
+					h("span", { key: "i", className: "dsh-pp-ico" }, h(IconComp, { size: 16 })),
+					h("span", { key: "l" }, t("entry.menu"))
+				]);
+			};
+		}
+		// ── 左栏常驻入口与统一页壳结束 ──
 		// ---------- 注册 ----------
-		var inject = ["slots", "locale", "connection", "sessions"];
+		var inject = ["slots", "locale", "connection", "sessions", "layout"];
 
 		function apply(ctx) {
 			// (D, 2026-09-10) 2026-09-09 的临时停用 return 已移除: 服务端已根治重放(E 熔断+终态+claim 驱动),
 			// 客户端恢复"错峰拦截 + 队列面板 + 输入框状态条"。拦截器本身完全防御式(任何异常回退原发送)。
 			injectCss();
+			injectPageCss();
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: zh, en: en }); }, "ui-taskqueue: dictionaries");
+			ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-taskqueue: panel dictionaries");
 			var t = ctx.locale.bind(NS);
 			var controller = createController(ctx.get("connection"));
+			var tPage = function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } };
+			// ★2026-11-28：卡片注入面单点定义 —— **两处宿主位置共用**（插件详情页 plugins.bundle.config
+			//   ＋ 左栏「任务队列」独立页 main 槽）。此前 main 槽只注入 pageT/entryT/savePluginUi，
+			//   卡片动作（setEnabled/setPause/setAutoPeakPause/getDispatchConfig/setDispatchConfig/refreshStatus）全缺
+			//   ⇒ 独立页上三个开关点了抛 TypeError（无声失效）、派发文案输入框空白。
+			//   `cardT` = 绑定完整 NS 词典的翻译；卡片注册的槽 locale 在独立页是 PANEL_NS（只有页壳键）⇒ 卡内必须用 cardT。
+			var cardInjected = function () {
+				return {
+					hooks: { taskQueue: controller.store },
+					cardT: t, // 完整 NS 词典（zh/en）
+					setEnabled: controller.setEnabled,
+					setPause: controller.setPause, // v0.9.0: 设置卡里的高峰暂停开关 (同一 RPC)
+					setAutoPeakPause: controller.setAutoPeakPause, // v0.13.2 (d.4)
+					// ★批四：派发文案读写（设置卡两项可编辑）
+					getDispatchConfig: controller.getDispatchConfig,
+					setDispatchConfig: controller.setDispatchConfig,
+					// ★批5 `T38`（`#A335`）：点击前**现读服务端真值**用（`refresh(true)` 强制不吃 TTL 缓存；幂等、只读）
+					refreshStatus: function () { return controller.refresh(true); },
+					savePluginUi: controller.saveUi,
+					pageT: tPage,
+					entryT: tPage
+				};
+			};
+			syncSidebarEntry(ctx, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, store: controller.store, icon: TASKQUEUE_ICON, menuRow: makeEntryMenuRow(TASKQUEUE_ICON, ctx), t: tPage });
+			// ★2026-11-28：main 槽改用与 plugins.bundle.config **同一份** cardInjected（原有动作面 + cardT），
+			//   否则独立页上的开关/派发文案区全部因缺 props 而无声失效（见 TaskQueueCard 头注释）。
+			ctx.slots.inject("main", function () {
+				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: cardInjected }, PanelPage);
+			});
 
 			// 0) 错峰出行模式拦截 (session.prompt)
 			//    整段防御: 拦截器安装异常绝不能让下面的药丸/设置卡注册中断 (否则整个客户端半边失效)
@@ -1269,44 +1499,18 @@ window.__ModuleLoader__.load({
 				}, TaskQueuePill);
 			});
 
-			// 2) 设置菜单「本地插件」列配置卡 body (keyed 槽 settings.localplugin.item)
-			//    卡只注册 body: 胶囊外壳 + 折叠 + 箭头由容器 (quick-insert) 提供 (契约 §1/§5.1)
-			var cardInjected = function () {
-				return {
-					hooks: { taskQueue: controller.store },
-					setEnabled: controller.setEnabled,
-					setPause: controller.setPause, // v0.9.0: 设置卡里的高峰暂停开关 (同一 RPC)
-					// ★批四：派发文案读写（设置卡两项可编辑）
-					getDispatchConfig: controller.getDispatchConfig,
-					setDispatchConfig: controller.setDispatchConfig,
-					// ★批5 `T38`（`#A335`）：点击前**现读服务端真值**用（`refresh(true)` 强制不吃 TTL 缓存；幂等、只读）
-					refreshStatus: function () { return controller.refresh(true); }
-				};
-			};
-			ctx.slots.inject("settings.localplugin.item", function () {
+			// 2) 插件页配置卡 (v0.12.2): 注册 plugins.bundle.config (view=page, key=包名)
+			//    bundle 形态下旧槽 settings.localplugin.item/summary 已无容器消费（设置 > 本地插件列退役），
+			//    设置卡迁到插件详情页配置段；卡片本体与注入的服务端动作不变（错峰开关/暂停/派发文案/状态行）。
+
+			ctx.slots.inject("plugins.bundle.config", function () {
 				return ctx.slots.register({
-					name: "settings.localplugin.item",
-					key: CARD_KEY,
+					name: "plugins.bundle.config",
+					key: PKG,
 					locale: NS,
 					inject: cardInjected
-				}, TaskQueueCard);
+				}, TaskQueueCardWithEntry);
 			});
-
-			// 2b) 同一张卡的 summary 兄弟槽 (key 必须与 item 相同): 只提供折叠标题行
-			//     (图标 / 标题 / 「本地插件」徽标 / 实时摘要 —— 容器不再画任何文案, 契约 §1/§5.4)
-			//     槽不可用或注册失败 ⇒ 静默: 容器检测不到该 key 的 summary 时走 .dsh-lp-flat 降级 (零破坏, 契约 §6)
-			try {
-				ctx.slots.inject("settings.localplugin.summary", function () {
-					try {
-						return ctx.slots.register({
-							name: "settings.localplugin.summary",
-							key: CARD_KEY,
-							locale: NS,
-							inject: cardInjected
-						}, TaskQueueSummary);
-					} catch (e) { return function () {}; }
-				});
-			} catch (e) { /* summary 槽不可用: 静默 (容器侧自动降级) */ }
 		}
 
 		exports.inject = inject;

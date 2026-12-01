@@ -1,7 +1,7 @@
 {
   "name": "@ericality/dsh-pwa",
-  "version": "0.1.2",
-  "description": "移动端主屏安装：三套图标、实时生成的 PWA 清单与插件页配置卡。",
+  "version": "0.3.5",
+  "description": "移动端主屏安装：提供三套图标、实时生成的 PWA 清单与插件页配置卡。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -35,15 +35,13 @@
     "@deepseek-ai/dsh": "^0.2.2-rc.1",
     "@deepseek-ai/cordis": "~4.1.0",
     "@deepseek-ai/schemastery": "~3.19.0",
-    "react": "^18.2.0"
+    "react": "^18.2.0",
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     }
-  },
-  "dependencies": {
-    "@ericality/dsh-host-compat": "0.1.1"
   },
   "files": [
     "lib",
@@ -51,11 +49,27 @@
     "assets",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
-  "icon": "./assets/dsh-icon-512.png",
-  "license": "BSD-3-Clause",
+  "icon": "./assets/dsh-icon-card-512.png",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-pwa"
+  },
+  "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
+  },
+  "dshCompat": {
+    "host": "^0.2.2-rc.1",
+    "seams": [],
+    "blocked": [],
+    "note": "仅经 seams.channelFace 注册通道（纯函数面，无 §3 服务键）"
   }
 }

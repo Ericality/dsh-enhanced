@@ -1,31 +1,58 @@
 # @ericality/dsh-cost-tree
 
-安装：`dsh plugin --profile web add @ericality/dsh-cost-tree@0.1.1`
+Session tree usage aggregation library for DSH cost plugins.
+会话树用量聚合共享库：按父会话血缘汇总子 agent 的用量与费用，只读零依赖。
 
-
-Read-only session-cost tree aggregation for DSH — 会话树用量聚合纯库（只读不写、零依赖）：血缘索引 + 子树闭包 + projcache 四类 token totals 按会话树求和。
+按会话日志首帧中的血缘信息建立会话树索引，把子 agent 的用量汇总到父会话。库只读取宿主会话数据，不写入任何文件，不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装。
 
 ## 安装
 
 ```sh
-npm i @ericality/dsh-cost-tree
+npm i @ericality/dsh-cost-tree@0.1.2
 ```
 
-> 需 dsh (DeepSeek Harness) 宿主环境；作为宿主插件的读时聚合库加载（纯库，无 apply/inject/钩子/RPC）。
+本包不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装并提供单实例；消费方应使用动态 `import()` 加载并处理失败。
 
 ## 功能
 
-- `readFirstHeaderLine(file)` — 只读会话日志 JSONL 首帧 header（64KB 有界前缀读，截断倍增重试 ≤4MB；缺失/坏文件 → null，不 throw）。
-- `readTreeIndex(opts)` — 扫 `sessionsRoot` 下各 workspace 目录，按首帧 header 建 `parentSession` 血缘索引（TTL 15s 内存缓存，`force` 可重建）。
-- `subtreeIds(sid, opts)` — 子树 id 闭包（含自身、防环；默认只跟随 `origin === "subagent"` 的委托边，`edgeMode: "all"` 可跟随任意边）。
-- `subtreeTotalsFromProjcache(sid, opts)` — 子树四类用量聚合：自身 + 全部后代，返回 `{ totals, ids, children, ownTotals, missing }`；数据源不可读 → null（消费方降级）。
-- `sessionMeta(sid, opts)` / `childLabel(row, sid)` / `projcacheTotalsOf(row)` / `readProjcacheSessions(file)` — 元信息与 projcache 读取辅助。
-- 数据源默认路径（宿主数据目录）可用环境变量覆盖：`DSH_COST_TREE_SESSIONS_ROOT`、`DSH_COST_TREE_PROJCACHE_FILE`。
+### 导出接口
 
-## 依赖
+| 导出 | 说明 |
+|---|---|
+| `DEFAULTS` | 默认数据位置与索引缓存时长 |
+| `readFirstHeaderLine(file)` | 只读会话日志首帧，返回会话头信息或 `null` |
+| `readTreeIndex(opts?)` / `subtreeIds(sid, opts?)` | 建立血缘索引、取子树会话标识（含自身、防环） |
+| `subtreeTotalsFromProjcache(sid, opts?)` | 汇总子树四类 token 用量，返回累计、成员、子节点与缺失列表 |
+| `projcacheTotalsOf(row)` / `readProjcacheSessions(file?)` | 读取单会话与全部会话的用量数据 |
+| `sessionMeta(sid, opts?)` / `childLabel(row, sid)` | 会话元信息与子会话展示名称 |
 
-peer：无（仅 `node:fs` / `node:zlib`）。
+### 最小用法
+
+```js
+const { subtreeTotalsFromProjcache } = await import("@ericality/dsh-cost-tree");
+
+const agg = await subtreeTotalsFromProjcache(sessionId);
+if (agg) {
+  console.log(agg.ids.length, agg.totals.outputTokens);
+}
+```
+
+## 配置
+
+本库不读取插件配置。会话日志根与会话用量缓存位置从宿主数据目录派生，可用 `DSH_SESSIONS_DIR` 与 `DSH_PROJCACHE_FILE` 覆盖。
+
+## 与其他插件的关系
+
+- 依赖：无。
+- 被依赖：`@ericality/dsh-balance`、`@ericality/dsh-cost-guard`、`@ericality/dsh-cost-ledger`、`@ericality/dsh-sessions-cost`。
+- 可选协同：无。
+
+## 兼容性
+
+- DSH 宿主：`^0.2.2-rc.1`。
+- Node.js：`>=24.9.0`。
+- 纯函数只读库，不含客户端 bundle，不注册插件。
 
 ## 许可
 
-MIT
+MIT，见 LICENSE。更新日志见 [CHANGELOG.md](CHANGELOG.md)。

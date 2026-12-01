@@ -1,57 +1,55 @@
 # @ericality/dsh-pwa
 
-安装：`dsh plugin --profile web add @ericality/dsh-pwa@0.1.2`
+Adds home-screen installation for mobile browsers with live-generated icons and a Web App Manifest.
 
-让 iOS Safari 与移动浏览器可以把 dsh 网页「添加到主屏幕」当独立 App 使用。三套图标、清单与主题色都按当前配置实时生成，配置页改完刷新即生效，不需要重启。
+移动端主屏安装：为 iOS Safari 与移动浏览器提供主屏图标、独立窗口与实时生成的 PWA 清单。
+
+在手机上把 DSH 网页添加到主屏幕后，可以像独立应用一样全屏打开。图标、名称、主题色与显示方式都在插件页配置卡中调整，保存后下一次请求即生效，不需要重启。三套主屏图标随包发布，不依赖外部资源。
+
+## 安装
+
+```sh
+dsh plugin --profile web add @ericality/dsh-pwa@0.3.5
+```
+
+需要先安装共享底座 @ericality/dsh-host-compat。
 
 ## 功能
 
-- **三套图标**：`sky`（默认）、`lav`、`mint`，各带 180×180 与 512×512 两档，随包发布在 `assets/`。
-- **实时清单** `/manifest.webmanifest`：`name`、`short_name`、`theme_color`、`background_color`、`display` 与图标列表全部按当前配置生成，模块加载期不缓存任何清单常量。
-- **实时图标**：`/apple-touch-icon.png`（180）与 `/dsh-icon-512.png`（512）按当前图标主题出图，响应带 `no-store`，切换后刷新即变。
-- **页头注入**：`apple-mobile-web-app-capable`、`mobile-web-app-capable`、`theme-color`（取配置）与指向实时图标的 `apple-touch-icon` 链接。
-- **配置页**：插件详情页的 `plugins.bundle.config` 卡（`view=page`），三套图标预览网格 + 五个字段 + 保存；读写走自有 RPC。
-- **RPC**：`/api/pwa/config/get` 与 `/api/pwa/config/set` 经 `@ericality/dsh-host-compat` 的通道面注册，返回 `{ok:true,value}` / `{ok:false,error}`，与配置页共用同一份数据。
+- 添加到主屏幕：在移动浏览器分享菜单选择添加到主屏幕，之后以独立窗口打开。
+- 三套主屏图标：sky、lav、mint 三套配色，各带 180 与 512 两档尺寸。
+- 实时清单：名称、简称、主题色、背景色与显示方式按当前配置生成，改完刷新即变。
+- 插件页配置卡：选择图标、填写名称与简称、挑选主题色与背景色、选择显示方式，保存即生效。
+- 图标同步：插件页卡片与左栏入口图标随所选配色同步更新。
+- 页头注入：自动注入主题色与主屏图标链接，iOS 与主流移动浏览器均可识别。
 
-## 配置项
+## 配置
 
-| 键 | 默认 | 说明 |
+| 键 | 默认值 | 说明 |
 |---|---|---|
-| `icon` | `sky` | 图标主题，可选 `sky` / `lav` / `mint` |
-| `name` | `DeepSeek Harness` | 清单 `name`，主屏图标下方与启动页显示 |
-| `shortName` | `DSH` | 清单 `short_name`，空间不足时使用 |
-| `themeColor` | `#4D6BFE` | 清单 `theme_color` 与页面 `theme-color` |
-| `backgroundColor` | `#101320` | 清单 `background_color`，独立窗口启动底色 |
-| `display` | `standalone` | 清单 `display`，可选 `standalone` / `fullscreen` / `minimal-ui` / `browser` |
+| icon | sky | 主屏图标配色：sky、lav 或 mint |
+| name | DeepSeek Harness | 主屏应用全名，最长 60 字 |
+| shortName | DSH | 主屏图标下方简称，最长 30 字 |
+| themeColor | #4D6BFE | 浏览器与状态栏主题色，需为十六进制颜色 |
+| backgroundColor | #101320 | 启动画面背景色，需为十六进制颜色 |
+| display | standalone | 显示方式：独立窗口、全屏、最小界面或浏览器 |
+| 左栏入口 | 关闭 | 打开后左栏显示「添加到主屏幕」；关闭时收进「更多」菜单 |
 
-配置值走宿主官方 Config（volatile 字段），由宿主校验并写入 profile；页面保存后下一次请求即取新值，无需重启。
+## 与其他插件的关系
 
-## 端点
+- 依赖：@ericality/dsh-host-compat，以 peer 方式引用。
+- 被依赖：无。
+- 可选协同：无。
 
-| 路径 | 说明 |
-|---|---|
-| `GET /manifest.webmanifest` | 按当前配置生成的 PWA 清单 |
-| `GET /apple-touch-icon.png` | 当前主题的 180×180 图标 |
-| `GET /dsh-icon-512.png` | 当前主题的 512×512 图标 |
-| `GET /pwa-icon-<theme>-<size>.png` | 配置页预览用：三套 × 两档，共 6 张 |
-| `POST /api/pwa/config/get` | 读当前配置 |
-| `POST /api/pwa/config/set` | 保存配置（返回保存后的完整配置） |
+## 兼容性
 
-## 安装与生效
-
-```sh
-npm i @ericality/dsh-pwa
-```
-
-> 需 dsh (DeepSeek Harness) 宿主环境；作为宿主插件加载（`inject=["webServer"]`），配置页为客户端 bundle（`dsh.client.platform=web`）。
-
-生效后：Safari 分享菜单 → 添加到主屏幕 → 图标独立全屏打开。改图标或主题色后刷新一次页面即可看到新值，已添加到主屏的图标会随清单 `v` 参数更新。
-
-## 依赖
-
-- `@ericality/dsh-host-compat`：RPC 通道面（`/api/pwa/config/*`）。
-- peer：`@deepseek-ai/dsh`、`@deepseek-ai/cordis`、`@deepseek-ai/schemastery`、`react`。
+- DSH 宿主：`^0.2.2-rc.1`。
+- @ericality/dsh-host-compat：>=0.1.1 <0.2.0。
+- Node.js：>= 24.9.0。
+- 客户端 bundle：包含，平台为 web。
 
 ## 许可
 
-BSD-3-Clause
+MIT，见 LICENSE。
+
+更新日志见 [CHANGELOG.md](CHANGELOG.md)。

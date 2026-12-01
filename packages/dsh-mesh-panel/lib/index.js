@@ -24,7 +24,7 @@ const PLUGIN_ID = "dsh-mesh-panel";
 const VERSION = "0.5.6";
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
-const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen"];
+const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set"];
 // 件19：DSH_HOME 缺失时兜底到 os.homedir()/.dsh（Windows 桌面常不注入 DSH_HOME）；
 // 兜底仍不可写时由 saveState/probeWritable 如实报错，不再静默假保存。
 const DSH_HOME_ENV = String(process.env.DSH_HOME || "").trim();
@@ -32,6 +32,23 @@ const DSH_HOME = DSH_HOME_ENV || join(os.homedir(), ".dsh");
 const HOME_SOURCE = DSH_HOME_ENV ? "env" : "homedir-fallback";
 const DATA_DIR = join(DSH_HOME, "mesh-panel");
 const STATE_FILE = join(DATA_DIR, "state.json");
+
+/** 左栏入口等界面偏好（计划书 d.3）：独立 ui.json，只写本插件自有数据。 */
+const UI_FILE = process.env.DSH_MESH_UI_FILE || join(DATA_DIR, "ui.json");
+const UI_DEFAULTS = Object.freeze({ sidebarEntry: true });
+function normalizeUi(raw) { return { sidebarEntry: typeof raw?.sidebarEntry === "boolean" ? raw.sidebarEntry : UI_DEFAULTS.sidebarEntry }; }
+function readUiPrefs() { try { return normalizeUi(JSON.parse(readFileSync(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; } }
+function writeUiPrefsSync(patch) {
+	const next = normalizeUi({ ...readUiPrefs(), ...(patch || {}) });
+	try {
+		mkdirSync(dirname(UI_FILE), { recursive: true });
+		const tmp = `${UI_FILE}.tmp`;
+		writeFileSync(tmp, JSON.stringify(next, null, 2));
+		renameSync(tmp, UI_FILE);
+		return { ok: true, ui: next };
+	} catch (err) { return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } }; }
+}
+
 const PEER_STATE_FILE = join(DATA_DIR, "peer-state.json");
 const SECRET_FILE = join(DATA_DIR, "secret.key");
 const TLS_KEY_FILE = join(DATA_DIR, "tls-key.pem");
@@ -2340,6 +2357,26 @@ async function handler(endpoint, payload) {
 		else if (endpoint === "trust-cert") result = await trustCert(payload?.nodeId);
 		else if (endpoint === "logs") result = await peerLogs(payload?.nodeId, payload);
 		else if (endpoint === "retry-listen") result = await retryListen();
+		else if (endpoint === "ui.get") result = { ok: true, ui: readUiPrefs() };
+		else if (endpoint === "ui.set") {
+			const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+			if (!raw || typeof raw !== "object") result = { ok: false, status: 400, error: { code: "bad-request", message: "缺少 ui 对象" } };
+			else {
+				const patch = {};
+				let bad = "";
+				for (const [k, v] of Object.entries(raw)) {
+					if (k !== "sidebarEntry") { bad = "未知字段 ui." + k; break; }
+					if (typeof v !== "boolean") { bad = "ui.sidebarEntry 必须是布尔值"; break; }
+					patch.sidebarEntry = v;
+				}
+				if (bad) result = { ok: false, status: 400, error: { code: "bad-request", message: bad } };
+				else if (!Object.keys(patch).length) result = { ok: false, status: 400, error: { code: "bad-request", message: "ui 没有可保存的字段" } };
+				else {
+					const w = writeUiPrefsSync(patch);
+					result = w.ok ? { ok: true, ui: w.ui } : w;
+				}
+			}
+		}
 		else result = { ok: false, status: 404, error: { code: "unknown-endpoint", message: "unknown endpoint" } };
 	} catch (err) {
 		result = { ok: false, status: 500, error: { code: "exception", message: redact(err?.message ?? err) } };

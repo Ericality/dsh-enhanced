@@ -1,32 +1,52 @@
 # @ericality/dsh-notice-banner
 
-安装：`dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.7`
+Renders cost, queue, notification and ledger events as foldable banner cards inside conversations.
 
+通知横幅：把费用、队列、通知、账本、重启与错误等事件渲染成可折叠的会话横幅卡。
 
-安装：`dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.7`
-
-
-Banner UI for DSH — 通知横幅（host + 浏览器 client 混合插件）：注册 `notice/banner` 会话事件类型，并把服务端注入的横幅事件渲染为带主题色的聊天卡（cost / queue / ledger / restart 等家族）。
+其他插件把要展示的结果写成会话事件，本包负责注册事件类型并在会话中按家族配色渲染成卡片；卡片折叠后只保留一行关键事实，展开可看明细与交互面板。横幅事件不进入模型上下文、不消耗 token，适合在自然对话中补充状态信息。
 
 ## 安装
 
 ```sh
-npm i @ericality/dsh-notice-banner
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.60
 ```
 
-> 需 dsh (DeepSeek Harness) 宿主环境；作为宿主插件加载（服务端 `apply` + client bundle 注入）。
+本包以 peer 方式依赖共享底座与横幅工具库，profile 顶层需显式安装并保持单实例：先安装 @ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，再安装本包。
 
 ## 功能
 
-- host half（`lib/index.js`）：把 `notice/banner` 与 `notice/banner-replace` 注册进宿主的 `KNOWN_SESSION_EVENT_TYPES`，使持久化读取路径接受这些自定义会话事件类型（`Set.add` 幂等）。
-- client（`lib/client.js`，`exports["./client"]`）：把横幅事件渲染为会话中的横幅卡，按 kind 分家族配色（费用 / 任务完成 / 队列入队 / 余额 / 错误 / 会话账本 / 多会话费用 / 状态迷你行 / 优雅重启），含队列面板、账本委托树等交互组件。
-- 事件由宿主内其他插件注入（dsh-cost-guard / dsh-notify / dsh-taskqueue / dsh-balance / dsh-sessions-cost / dsh-cost-ledger 等），本包只负责类型注册与渲染，无跨包 npm 依赖。
+- 横幅卡：回合结束后在会话中显示受主题配色的横幅卡，折叠为一行摘要，展开看明细。
+- 多家族渲染：费用提醒、任务完成、队列入队、余额、会话账本、多会话费用、优雅重启、适配状态与错误各有配色与版式。
+- 交互面板：队列卡可在卡内刷新与切换列表；账本卡可展开委托树与账本历史。
+- 自动补滚：新卡落地后被输入框或快捷条遮挡时，自动补滚到完整可见处，用户上翻时不抢滚动。
+- 历史横幅：早期横幅以只读方式归档，可在卡片详情中回看。
+- 折叠回合保留：可在设置中让队列、重启与错误卡在回合折叠后仍然显示。
+- 适配状态卡：共享底座判定整层降级时显示状态卡，列出受影响插件。
+- 入口开关：插件页配置段与左栏「横幅卡片渲染」入口，入口开关默认关闭，关闭时收进「更多」菜单。
 
-## 依赖
+## 配置
 
-peer：`@deepseek-ai/dsh-session`（宿主，服务端）；`react`（浏览器端，由宿主 client 运行时提供）。
-client 注入（`dsh.client.inject`，web 平台）：由宿主提供 `@deepseek-ai/dsh-client-locale` / `@deepseek-ai/dsh-client-ui-conversation`（bundle 本身仅 `require("react")`）。
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| foldKeep | false | 回合折叠后仍显示队列、重启与错误卡 |
+| 左栏入口 | 关闭 | 打开后左栏显示「横幅卡片渲染」，关闭时收进「更多」菜单 |
+
+## 与其他插件的关系
+
+- 依赖：@ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，均以 peer 方式引用。
+- 被依赖：费用、队列、通知、重启与适配状态等插件写入的横幅事件由本包渲染。
+- 可选协同：与 @ericality/dsh-notify 配合时，通知摘要可写入会话横幅（默认关闭）。
+
+## 兼容性
+
+- DSH 宿主：^0.2.2-rc.1。
+- @ericality/dsh-host-compat：>=0.1.1 <0.2.0。
+- Node.js：>= 24.9.0。
+- 客户端 bundle：包含，平台为 web。
 
 ## 许可
 
-MIT
+MIT，见 LICENSE。
+
+更新日志见 [CHANGELOG.md](CHANGELOG.md)。

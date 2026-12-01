@@ -11,13 +11,30 @@
  * 浏览器侧 bundle 在 ./client.js (exports["./client"]), 由 client-modules 注册表
  * 扫描并 serve /plugins/@deepseek-ai/dsh-notice-banner/client.js, 渲染横幅。
  */
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join as joinPath } from "node:path";
+import { dirname, join as joinPath } from "node:path";
 
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/notice-banner/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
 const PLUGIN_DATA = joinPath(DSH_HOME, "plugin-data", "notice-banner");
+/** 左栏入口等界面偏好（2026-11-27 插件统一优化 d.3）：独立 ui.json，只写本插件自有数据。 */
+const NB_UI_FILE = process.env.DSH_NOTICE_BANNER_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
+const NB_UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
+const UI_GET_ENDPOINT = "notice-ui/get";
+const UI_SET_ENDPOINT = "notice-ui/set";
+function nbNormalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
+function nbReadUiPrefs() { try { return nbNormalizeUi(JSON.parse(readFileSync(NB_UI_FILE, "utf8"))); } catch { return { ...NB_UI_DEFAULTS }; } }
+function nbWriteUiPrefs(patch) {
+	const next = nbNormalizeUi({ ...nbReadUiPrefs(), ...(patch || {}) });
+	try {
+		mkdirSync(dirname(NB_UI_FILE), { recursive: true });
+		const tmp = `${NB_UI_FILE}.tmp`;
+		writeFileSync(tmp, JSON.stringify(next, null, 2));
+		renameSync(tmp, NB_UI_FILE);
+		return next;
+	} catch (err) { throw new Error(`ui 写盘失败: ${String(err?.message ?? err)}`); }
+}
 const COMPAT_DIR = process.env.DSH_COMPAT_DIR || joinPath(DSH_HOME, "plugin-data", "host-compat");
 const LOG_DIR = joinPath(DSH_HOME, "logs", "notice-banner");
 // 自有数据面（P1-1：横幅数据归本插件；host-compat **不持有**业务数据 —— ENV 红线 7 ③）
@@ -156,7 +173,10 @@ function makeRenderReportHandler(ctxRef, loggerRef) {
 			//   `unplacedRenderable`（＝客户端"可渲染未定位张数"，**上屏唯一口径**）必须在这一跳逐字段透传 ——
 			//   否则客户端发了、store 也收了，但**端点侧白名单把它丢掉**（静默丢键 ⇒ 汇总卡又退回老口径）。
 			//   该键**只落 ① 的 `RENDER` 记录**：不进 `result`、不改 `unplaced`（对齐口径留作 B 侧对账）。
-			const r = state.recordRender({ sessionId: sid, expect: p.expect, actual: p.actual, unplaced: p.unplaced, unplacedRenderable: p.unplacedRenderable, window: p.window, cards: p.cards, cardsPanel: p.cardsPanel, visible: p.visible, counters: p.counters, kindPanel: p.kindPanel, kindFolded: p.kindFolded, kindUnshown: p.kindUnshown });
+			// ★★ 0.11.23（P3e 遥测；**同批补链**，承上两条教训）：客户端新增的 `bottom`（底部浮层/spacer/补滚快照）
+			//   **必须在这一跳也逐字段透传** —— 否则客户端发了、store 也收了，但**端点侧白名单把它丢掉**（静默丢键）。
+			//   该键**只落 ① 的 `RENDER` 记录**：不进 `result`、不上屏、不降级；客户端 debug 位关 ⇒ 不发/不写键。
+			const r = state.recordRender({ sessionId: sid, expect: p.expect, actual: p.actual, unplaced: p.unplaced, unplacedRenderable: p.unplacedRenderable, window: p.window, cards: p.cards, cardsPanel: p.cardsPanel, visible: p.visible, counters: p.counters, kindPanel: p.kindPanel, kindFolded: p.kindFolded, kindUnshown: p.kindUnshown, bottom: p.bottom });
 			if (r && typeof r.then === "function") return degraded("noticeState-async"); // 同步形状（同读通道）
 			if (!r || r.ok !== true) return degraded(String(r?.reason ?? "store"));
 			return { ok: true, degraded: false, seq: r.seq, result: r.result };
@@ -173,10 +193,11 @@ function makeSeamStateHandler(onSeamState, loggerRef) {
 		let p = null;
 		try { p = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null; } catch { p = null; }
 		if (!p) return bad("bad-request");
-		const st = p.state === "ok" ? "ok" : (p.state === "missing" ? "missing" : null);
+		// 契约 r8：idle = 宿主面无滚动容器且当前无待滚卡（非降级）；ok = 恢复；missing = 真缺失/挂载异常
+		const st = p.state === "ok" ? "ok" : (p.state === "missing" ? "missing" : (p.state === "idle" ? "idle" : null));
 		if (st === null) return bad("bad-request:state");
 		try {
-			if (typeof onSeamState === "function") onSeamState(st === "missing", typeof p.reason === "string" ? p.reason : "", { service: typeof p.service === "string" ? p.service : null, host: typeof p.host === "string" ? p.host : null });
+			if (typeof onSeamState === "function") onSeamState(st, typeof p.reason === "string" ? p.reason : "", { service: typeof p.service === "string" ? p.service : null, host: typeof p.host === "string" ? p.host : null });
 		} catch (err) {
 			return { ok: false, degraded: true, reason: `seam-state-report-threw:${String(err?.message ?? err)}` };
 		}
@@ -431,6 +452,26 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 			} catch (err) {
 				warnOnce(`总线端点 ${RENDER_ENDPOINT} 注册异常（${String(err?.message ?? err)}）⇒ 渲染回报不可用`);
 			}
+			// 2026-11-27 插件统一优化 d.3：左栏入口开关的已认证读/写端点（compatBus 通用端点，中间件零改动）
+			try {
+				const ug = bus.registerEndpoint(UI_GET_ENDPOINT, function () { return { ui: nbReadUiPrefs() }; });
+				if (!ug || ug.ok !== true) warnOnce(`总线端点 ${UI_GET_ENDPOINT} 注册失败（${String(ug?.reason ?? "unknown")}）⇒ 左栏开关状态读不到`);
+			} catch (err) { warnOnce(`总线端点 ${UI_GET_ENDPOINT} 注册异常（${String(err?.message ?? err)}）`); }
+			try {
+				const us = bus.registerEndpoint(UI_SET_ENDPOINT, function (payload) {
+					const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+					if (!raw || typeof raw !== "object") throw new Error("缺少 ui 对象");
+					const patch = {};
+					for (const [k, v] of Object.entries(raw)) {
+						if (k !== "sidebarEntry") throw new Error("未知字段 ui." + k);
+						if (typeof v !== "boolean") throw new Error("ui.sidebarEntry 必须是布尔值");
+						patch.sidebarEntry = v;
+					}
+					if (!Object.keys(patch).length) throw new Error("ui 没有可保存的字段");
+					return { ui: nbWriteUiPrefs(patch) };
+				});
+				if (!us || us.ok !== true) warnOnce(`总线端点 ${UI_SET_ENDPOINT} 注册失败（${String(us?.reason ?? "unknown")}）⇒ 左栏开关写不了`);
+			} catch (err) { warnOnce(`总线端点 ${UI_SET_ENDPOINT} 注册异常（${String(err?.message ?? err)}）`); }
 			// W7（2026-11-12）：**best-effort** 注册历史条幅读通道（失败只 warn，不影响 `notice/list`；
 			//   失败时客户端如实降级为「归档不可用」提示 —— `ENV §一.6②` 禁「报 OK 而功能坏」）
 			try {
@@ -570,13 +611,15 @@ export const apply = async (ctx) => {
 	//   来源 = 本插件 client 半经**既有** `/host-compat` 路由的**自有**端点 `notice/seam-state` 回传（`§一.7①` 合规）。
 	//   缺失 ⇒ `state:"DEGRADED"` ＋ `note` 点名"补滚停用"；恢复 ⇒ 回到 §3 探测出的 `state`（**不留假红**）。
 	let seamMissing = false;
-	const reportSeamState = (isMissing, reason, levels) => {
-		seamMissing = isMissing === true;
+	// 契约 r8：kind ∈ ok / idle / missing；idle 与 ok 都不抬 DEGRADED，只有 missing（真缺失/挂载异常/有卡却无宿主面）才降级
+	const reportSeamState = (kindOrMissing, reason, levels) => {
+		const kind = kindOrMissing === true ? "missing" : (kindOrMissing === false ? "ok" : String(kindOrMissing));
+		seamMissing = kind === "missing";
 		const lv = levels || null;
-		const seamNote = seamMissing
+		const seamNote = kind === "missing"
 			? `补滚停用：hostScroll **服务=${String((lv && lv.service) || "?")}／宿主面=${String((lv && lv.host) || "?")}**（${reason || "unknown"}）⇒ 卡片照常渲染, 仅丢补滚`
-			: "";
-		const entry = { id: PLUGIN_ID, version: PLUGIN_VERSION, state: seamMissing ? "DEGRADED" : state, missing: capMissing, blocked: capBlocked, note: [finalNote2, seamNote].filter(Boolean).join(" ｜ ") };
+			: (kind === "idle" ? "补滚待会话页打开（当前无待滚卡；no-scroll-host）⇒ 卡片照常渲染, 不计降级" : "");
+		const entry = { id: PLUGIN_ID, version: PLUGIN_VERSION, state: kind === "missing" ? "DEGRADED" : state, missing: capMissing, blocked: capBlocked, note: [finalNote2, seamNote].filter(Boolean).join(" ｜ ") };
 		try { if (reporter) reporter.report(entry); else writeShard(ctx, entry); } catch (err) {
 			ctx.logger?.warn?.(`${PLUGIN_ID}: 补滚降级分片上报失败 (仅内存态): ${String(err?.message ?? err)}`);
 		}

@@ -2,7 +2,6 @@
  "v": 1,
  "version": "0.2.2-rc.1",
  "source": "@deepseek-ai/dsh-session/lib/types/known-event-types.js",
- "sourceFile": "/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-session/lib/types/known-event-types.js",
  "sourceSha256": "f2adf39f26ecf7cc84bceaef1dcf8210395a13aa02e16828df1038a27a404edd",
  "generatedAt": "2026-11-18T23:50:28.466Z",
  "count": 62,

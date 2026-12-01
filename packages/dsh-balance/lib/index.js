@@ -10,7 +10,9 @@ const PLUGIN_DATA = joinPath(DSH_HOME, "plugin-data", "balance");
 // ---------- 插件配置（/api/balance/config，落 plugin-data/balance/settings.json，schemaVersion 1） ----------
 const SETTINGS_FILE = process.env.DSH_BALANCE_SETTINGS_FILE || joinPath(PLUGIN_DATA, "settings.json");
 const SETTINGS_SCHEMA = 1;
-const SETTINGS_DEFAULTS = Object.freeze({ alertThresholdYuan: 0, pricingCacheMinutes: 30, includeSubagents: true });
+/** 左栏常驻入口等界面状态：ui.sidebarEntry（默认隐藏，计划书 d.3）。 */
+const SETTINGS_UI_DEFAULT = Object.freeze({ sidebarEntry: false });
+const SETTINGS_DEFAULTS = Object.freeze({ alertThresholdYuan: 0, pricingCacheMinutes: 30, includeSubagents: true, ui: SETTINGS_UI_DEFAULT });
 const SETTINGS_NUMBERS = Object.freeze({ alertThresholdYuan: [0, 1000000], pricingCacheMinutes: [1, 1440] });
 const SETTINGS_BOOLS = Object.freeze(["includeSubagents"]);
 const settingsState = { mtimeMs: -1, value: { ...SETTINGS_DEFAULTS } };
@@ -24,6 +26,9 @@ function cleanSettings(input) {
 		if (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max) out[key] = v;
 	}
 	for (const key of SETTINGS_BOOLS) if (typeof src[key] === "boolean") out[key] = src[key];
+	// ui 子对象按已知键容错归一：缺键/坏值回默认，不保留未知键
+	const srcUi = src.ui && typeof src.ui === "object" ? src.ui : {};
+	out.ui = { sidebarEntry: typeof srcUi.sidebarEntry === "boolean" ? srcUi.sidebarEntry : SETTINGS_UI_DEFAULT.sidebarEntry };
 	return out;
 }
 
@@ -44,7 +49,10 @@ async function readSettings() {
 
 /** 落盘（合并后写全量，schemaVersion 1）。 */
 async function writeSettings(patch) {
-	const next = cleanSettings({ ...(await readSettings()), ...(patch || {}) });
+	const current = await readSettings();
+	const merged = { ...current, ...(patch || {}) };
+	if (patch && patch.ui && typeof patch.ui === "object") merged.ui = { ...current.ui, ...patch.ui };
+	const next = cleanSettings(merged);
 	try {
 		mkdirSync(PLUGIN_DATA, { recursive: true });
 		await writeFile(SETTINGS_FILE, JSON.stringify({ schemaVersion: SETTINGS_SCHEMA, settings: next }, null, 2), "utf8");
@@ -69,6 +77,16 @@ function validateSettings(payload) {
 		} else if (SETTINGS_BOOLS.includes(key)) {
 			if (typeof value !== "boolean") return { ok: false, message: `${key} 必须是布尔值` };
 			patch[key] = value;
+		} else if (key === "ui") {
+			if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, message: "ui 必须是对象" };
+			const ui = {};
+			for (const [uk, uv] of Object.entries(value)) {
+				if (uk !== "sidebarEntry") return { ok: false, message: `未知字段 ui.${uk}` };
+				if (typeof uv !== "boolean") return { ok: false, message: "ui.sidebarEntry 必须是布尔值" };
+				ui.sidebarEntry = uv;
+			}
+			if (!Object.keys(ui).length) return { ok: false, message: "ui 没有可保存的字段" };
+			patch.ui = ui;
 		} else {
 			return { ok: false, message: `未知字段 ${key}` };
 		}
@@ -578,6 +596,38 @@ async function loadBannerKit() {
 }
 
 export async function apply(ctx) {
+	// ---- host-compat 适配申报（2026-11-29 依赖收敛统一批；本插件仅经 seams.channelFace 注册通道，§3 服务键为空集）----
+	// 契约 r8/§2.3：host-compat 可用 ⇒ report()；不可用 ⇒ 自写分片兜底（禁静默）；永不 throw、不影响主通道。
+	void (async () => {
+		const HC_ID = "dsh-balance";
+		const HC_VERSION = "0.2.5";
+		try {
+			const hcSeams = await import("@ericality/dsh-host-compat/seams").catch(() => null);
+			const hcCompat = await import("@ericality/dsh-host-compat").catch(() => null);
+			const prober = (typeof hcSeams?.probe === "function") ? hcSeams : ((typeof hcCompat?.probe === "function") ? hcCompat : null);
+			const reporter = (typeof hcCompat?.report === "function") ? hcCompat : ((typeof hcSeams?.report === "function") ? hcSeams : null);
+			const hasFace = typeof hcSeams?.channelFace === "function";
+			let hcState = hasFace ? "OK" : "DEGRADED";
+			let hcNote = hasFace ? "仅经 seams.channelFace 注册通道（§3 服务键为空集）" : "host-compat 未提供 channelFace ⇒ 通道回落旧 RPC（如实降级）";
+			try {
+				const r = prober ? prober.probe([], HC_ID, HC_VERSION, ctx) : null;
+				if (r && typeof r.state === "string" && hasFace) hcState = r.state;
+				if (r && typeof r.notes === "string" && r.notes) hcNote = r.notes;
+			} catch { /* 探测失败保留本地判据 */ }
+			const entry = { id: HC_ID, version: HC_VERSION, state: hcState, missing: [], blocked: [], note: hcNote };
+			if (reporter && typeof reporter.report === "function") reporter.report(entry);
+			else {
+				const fs = await import("node:fs");
+				const path = await import("node:path");
+				const os = await import("node:os");
+				const base = process.env.DSH_COMPAT_DIR || path.join(process.env.DSH_HOME || path.join(os.homedir(), ".dsh"), "plugin-data", "host-compat");
+				fs.mkdirSync(path.join(base, "compat-status.d"), { recursive: true });
+				fs.writeFileSync(path.join(base, "compat-status.d", `${HC_ID}.json`), JSON.stringify({ schema: 1, ...entry, probedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
+			}
+		} catch (err) {
+			try { ctx?.logger?.warn?.(`${HC_ID}: host-compat 适配上报失败（仅内存态）: ${String(err?.message ?? err)}`); } catch { /* 忽略 */ }
+		}
+	})();
 	registerConfigApi(ctx);
 	// 插件告警出口 (RD-43/RD-44 降级必须可观测, §2.3 禁止静默)
 	logWarn = (m) => { try { ctx.logger?.warn?.(m); } catch { /* noop */ } };

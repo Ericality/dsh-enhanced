@@ -1,7 +1,7 @@
 {
   "name": "@ericality/dsh-taskqueue",
-  "version": "0.12.1",
-  "description": "Client-level task queue for DSH: park non-urgent prompts, then auto-dispatch them during off-peak (cheap) windows, at a scheduled time, or right after a host restart; includes the editable queue panel RPC, the off-peak travel mode, the step-boundary pause gate, and configurable dispatch prefix/suffix templates.",
+  "version": "0.14.6",
+  "description": "客户端任务队列：暂存非紧急指令，在低谷时段、指定时间或宿主重启后自动派发。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -38,7 +38,10 @@
     "@deepseek-ai/cordis": "~4.1.0",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
     "@deepseek-ai/dsh-llm": "0.2.2-rc.1",
-    "react": "^18.2.0"
+    "react": "^18.2.0",
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0",
+    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
+    "@ericality/dsh-cost-tier": ">=0.1.0 <0.2.0"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -46,7 +49,7 @@
     }
   },
   "dshCompat": {
-    "host": "^0.1.2-rc.1 || ^0.2.2-rc.1",
+    "host": "^0.2.2-rc.1",
     "seams": [
       "sessionEvents",
       "sessionAppend",
@@ -61,16 +64,12 @@
       "agents"
     ]
   },
-  "dependencies": {
-    "@ericality/dsh-banner-kit": "0.1.0",
-    "@ericality/dsh-cost-tier": "0.1.0",
-    "@ericality/dsh-host-compat": "0.1.2"
-  },
   "files": [
     "lib",
     "cordis.patch.yml",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "icon.svg"
   ],
@@ -78,9 +77,13 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Ericality/dsh-enhanced.git"
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-taskqueue"
   },
   "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
   }

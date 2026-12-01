@@ -1,5 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { homedir } from "node:os";
 import { join as joinPath } from "node:path";
 
@@ -31,6 +32,23 @@ import { existsSync, renameSync } from "node:fs";
 
 /** 配置状态文件（仅用于旧版迁移，迁移后改名 .bak）。 */
 const STATE_FILE = process.env.DSH_QUICK_INSERT_STATE_FILE || joinPath(PLUGIN_DATA, "quick-insert.json");
+
+/** 左栏入口等界面偏好（计划书 d.3）：独立 ui.json，只写本插件自有数据。 */
+const UI_FILE = process.env.DSH_QUICK_INSERT_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
+const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
+function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
+async function readUiPrefs() { try { return normalizeUi(JSON.parse(await readFile(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; } }
+async function writeUiPrefs(patch) {
+	const next = normalizeUi({ ...(await readUiPrefs()), ...(patch || {}) });
+	try {
+		mkdirSync(dirname(UI_FILE), { recursive: true });
+		const tmp = `${UI_FILE}.tmp`;
+		await writeFile(tmp, JSON.stringify(next, null, 2));
+		await rename(tmp, UI_FILE);
+		return { ok: true, ui: next };
+	} catch (err) { return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } }; }
+}
+
 
 /** 内置默认按钮（可被配置覆盖；重置回到这里）。 */
 const DEFAULT_BUTTONS = [
@@ -99,6 +117,38 @@ async function migrateLegacy(ctx) {
  * @param config - 宿主官方 Config（volatile 字段现读）。
  */
 export async function apply(ctx, config) {
+	// ---- host-compat 适配申报（2026-11-29 依赖收敛统一批；本插件仅经 seams.channelFace 注册通道，§3 服务键为空集）----
+	// 契约 r8/§2.3：host-compat 可用 ⇒ report()；不可用 ⇒ 自写分片兜底（禁静默）；永不 throw、不影响主通道。
+	void (async () => {
+		const HC_ID = "dsh-quick-insert";
+		const HC_VERSION = "0.1.10";
+		try {
+			const hcSeams = await import("@ericality/dsh-host-compat/seams").catch(() => null);
+			const hcCompat = await import("@ericality/dsh-host-compat").catch(() => null);
+			const prober = (typeof hcSeams?.probe === "function") ? hcSeams : ((typeof hcCompat?.probe === "function") ? hcCompat : null);
+			const reporter = (typeof hcCompat?.report === "function") ? hcCompat : ((typeof hcSeams?.report === "function") ? hcSeams : null);
+			const hasFace = typeof hcSeams?.channelFace === "function";
+			let hcState = hasFace ? "OK" : "DEGRADED";
+			let hcNote = hasFace ? "仅经 seams.channelFace 注册通道（§3 服务键为空集）" : "host-compat 未提供 channelFace ⇒ 通道回落旧 RPC（如实降级）";
+			try {
+				const r = prober ? prober.probe([], HC_ID, HC_VERSION, ctx) : null;
+				if (r && typeof r.state === "string" && hasFace) hcState = r.state;
+				if (r && typeof r.notes === "string" && r.notes) hcNote = r.notes;
+			} catch { /* 探测失败保留本地判据 */ }
+			const entry = { id: HC_ID, version: HC_VERSION, state: hcState, missing: [], blocked: [], note: hcNote };
+			if (reporter && typeof reporter.report === "function") reporter.report(entry);
+			else {
+				const fs = await import("node:fs");
+				const path = await import("node:path");
+				const os = await import("node:os");
+				const base = process.env.DSH_COMPAT_DIR || path.join(process.env.DSH_HOME || path.join(os.homedir(), ".dsh"), "plugin-data", "host-compat");
+				fs.mkdirSync(path.join(base, "compat-status.d"), { recursive: true });
+				fs.writeFileSync(path.join(base, "compat-status.d", `${HC_ID}.json`), JSON.stringify({ schema: 1, ...entry, probedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
+			}
+		} catch (err) {
+			try { ctx?.logger?.warn?.(`${HC_ID}: host-compat 适配上报失败（仅内存态）: ${String(err?.message ?? err)}`); } catch { /* 忽略 */ }
+		}
+	})();
 	try {
 		ctx.inject(["settings"], (child) => { Promise.resolve().then(() => migrateLegacy(child)).catch(() => {}); });
 	} catch { Promise.resolve().then(() => migrateLegacy(ctx)).catch(() => {}); }
@@ -118,6 +168,22 @@ export async function apply(ctx, config) {
 			case "reset":
 				await settingsOf(ctx)?.update("quick-insert", { buttons: DEFAULT_BUTTONS });
 				return { ok: true, value: { buttons: readButtons(config) } };
+			case "ui.get":
+				return { ok: true, value: { ui: await readUiPrefs() } };
+			case "ui.set": {
+				const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+				if (!raw || typeof raw !== "object") return { ok: false, error: { code: "bad-request", message: "缺少 ui 对象" } };
+				const patch = {};
+				for (const [k, v] of Object.entries(raw)) {
+					if (k !== "sidebarEntry") return { ok: false, error: { code: "bad-request", message: `未知字段 ui.${k}` } };
+					if (typeof v !== "boolean") return { ok: false, error: { code: "bad-request", message: "ui.sidebarEntry 必须是布尔值" } };
+					patch.sidebarEntry = v;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "ui 没有可保存的字段" } };
+				const w = await writeUiPrefs(patch);
+				if (!w.ok) return w;
+				return { ok: true, value: { ui: w.ui } };
+			}
 			default:
 				return { ok: false, error: { code: "bad-request", message: `未知端点 ${endpoint}` } };
 			}
@@ -127,7 +193,7 @@ export async function apply(ctx, config) {
 		}
 	};
 
-	const _eps = ["get", "set", "reset"];
+	const _eps = ["get", "set", "reset", "ui.get", "ui.set"];
 	const _qiLegacy = () => { try { ctx.get?.("connection")?.rpc?.handle?.("/quick-insert", handler); } catch (err) { ctx.logger?.warn?.(`dsh-quick-insert: 旧通道注册失败（预期，0.2.2）${String(err?.message ?? err)}`); } };
 	import("@ericality/dsh-host-compat/seams").then((seams) => {
 		if (typeof seams?.channelFace !== "function") { _qiLegacy(); return; }

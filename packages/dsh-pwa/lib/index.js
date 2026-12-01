@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
@@ -31,6 +33,29 @@ const ICON_FILES = {
 	mint: { 180: "dsh-icon-mint-180.png", 512: "dsh-icon-mint-512.png" }
 };
 const SIZES = [180, 512];
+/** 包根 icon 指向的卡片图标：宿主插件页卡片每请求读它；由配置选中色同步写入（计划书 d.2）。 */
+const CARD_ICON_FILE = "dsh-icon-card-512.png";
+
+/** 左栏入口等界面偏好：独立 plugin-data/pwa/ui.json（官方 Config 行配置属启动配置面，不放界面偏好）。 */
+const UI_FILE = process.env.DSH_PWA_UI_FILE || joinPath(process.env.DSH_HOME || joinPath(homedir(), ".dsh"), "plugin-data", "pwa", "ui.json");
+const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
+function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
+async function readUiPrefs() {
+	try { return normalizeUi(JSON.parse(readFileSync(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; }
+}
+async function writeUiPrefs(patch) {
+	const cur = await readUiPrefs();
+	const next = normalizeUi({ ...cur, ...(patch || {}) });
+	try {
+		mkdirSync(dirname(UI_FILE), { recursive: true });
+		const tmp = `${UI_FILE}.tmp`;
+		writeFileSync(tmp, JSON.stringify(next, null, 2));
+		renameSync(tmp, UI_FILE);
+		return { ok: true, ui: next };
+	} catch (err) {
+		return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } };
+	}
+}
 const DISPLAYS = ["standalone", "fullscreen", "minimal-ui", "browser"];
 const DEFAULTS = {
 	icon: "sky",
@@ -171,6 +196,36 @@ function versionTag(buf) {
 	return createHash("sha1").update(buf).digest("hex").slice(0, 10);
 }
 
+/**
+ * 卡片图标与选中色同步：把选中主题的 512 图标字节原子写入本包 assets/dsh-icon-card-512.png。
+ *
+ * 宿主插件页卡片由 pluginPackages.metaOf 每请求读包根 icon（P0 快验：换字节后重载即变），
+ * 因此写这一个文件即可让卡片、左栏入口与配置选色一致。只在字节不同时写（幂等）；
+ * 失败只降级为上一色并如实回传，不阻断配置保存（经签例外 S2：只写本包资产）。
+ * @param theme - 三套图标之一。
+ * @param ctx - 插件上下文（仅用于降级日志）。
+ * @returns {{applied: boolean, unchanged?: boolean, reason?: string}}
+ */
+function syncCardIcon(theme, ctx) {
+	const target = assetUrl(CARD_ICON_FILE);
+	const next = readAsset(ICON_FILES[theme][512]);
+	if (!next) return { applied: false, reason: `源图标缺失：${ICON_FILES[theme][512]}` };
+	try {
+		if (readFileSync(target).equals(next)) return { applied: true, unchanged: true };
+	} catch { /* 目标尚不存在：继续原子写 */ }
+	const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
+	try {
+		writeFileSync(tmp, next);
+		renameSync(tmp, target);
+		fileCache.delete(target);
+		return { applied: true };
+	} catch (err) {
+		try { renameSync(tmp, target); fileCache.delete(target); return { applied: true }; } catch { /* 见下 */ }
+		ctx?.logger?.warn?.(`dsh-pwa: 卡片图标写入失败（保留上一色）：${String(err?.message ?? err)}`);
+		return { applied: false, reason: String(err?.message ?? err) };
+	}
+}
+
 /** 清单按当前配置生成（请求期调用，不缓存）。 */
 function buildManifest(cfg, config) {
 	const big = iconBytes(cfg.icon, 512, config);
@@ -210,6 +265,38 @@ function sendPng(res, buf) {
  * @param config - 宿主官方 Config（volatile 字段现读）。
  */
 export async function apply(ctx, config) {
+	// ---- host-compat 适配申报（2026-11-29 依赖收敛统一批；本插件仅经 seams.channelFace 注册通道，§3 服务键为空集）----
+	// 契约 r8/§2.3：host-compat 可用 ⇒ report()；不可用 ⇒ 自写分片兜底（禁静默）；永不 throw、不影响主通道。
+	void (async () => {
+		const HC_ID = "dsh-pwa";
+		const HC_VERSION = "0.3.5";
+		try {
+			const hcSeams = await import("@ericality/dsh-host-compat/seams").catch(() => null);
+			const hcCompat = await import("@ericality/dsh-host-compat").catch(() => null);
+			const prober = (typeof hcSeams?.probe === "function") ? hcSeams : ((typeof hcCompat?.probe === "function") ? hcCompat : null);
+			const reporter = (typeof hcCompat?.report === "function") ? hcCompat : ((typeof hcSeams?.report === "function") ? hcSeams : null);
+			const hasFace = typeof hcSeams?.channelFace === "function";
+			let hcState = hasFace ? "OK" : "DEGRADED";
+			let hcNote = hasFace ? "仅经 seams.channelFace 注册通道（§3 服务键为空集）" : "host-compat 未提供 channelFace ⇒ 通道回落旧 RPC（如实降级）";
+			try {
+				const r = prober ? prober.probe([], HC_ID, HC_VERSION, ctx) : null;
+				if (r && typeof r.state === "string" && hasFace) hcState = r.state;
+				if (r && typeof r.notes === "string" && r.notes) hcNote = r.notes;
+			} catch { /* 探测失败保留本地判据 */ }
+			const entry = { id: HC_ID, version: HC_VERSION, state: hcState, missing: [], blocked: [], note: hcNote };
+			if (reporter && typeof reporter.report === "function") reporter.report(entry);
+			else {
+				const fs = await import("node:fs");
+				const path = await import("node:path");
+				const os = await import("node:os");
+				const base = process.env.DSH_COMPAT_DIR || path.join(process.env.DSH_HOME || path.join(os.homedir(), ".dsh"), "plugin-data", "host-compat");
+				fs.mkdirSync(path.join(base, "compat-status.d"), { recursive: true });
+				fs.writeFileSync(path.join(base, "compat-status.d", `${HC_ID}.json`), JSON.stringify({ schema: 1, ...entry, probedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
+			}
+		} catch (err) {
+			try { ctx?.logger?.warn?.(`${HC_ID}: host-compat 适配上报失败（仅内存态）: ${String(err?.message ?? err)}`); } catch { /* 忽略 */ }
+		}
+	})();
 	// 180 apple-touch-icon：按当前配置的图标主题实时出图
 	ctx.effect(() => ctx.webServer.register({
 		kind: "exact",
@@ -223,6 +310,14 @@ export async function apply(ctx, config) {
 		path: "/dsh-icon-512.png",
 		handler: (req, res) => sendPng(res, iconBytes(current(config).icon, 512, config))
 	}));
+
+	// 启动期同步一次包根卡片图标：升级重装会把包内资产重置为默认天空蓝，按当前配置改回（幂等）
+	try {
+		const started = syncCardIcon(current(config).icon, ctx);
+		if (!started.applied) ctx.logger?.warn?.(`dsh-pwa: 启动期卡片图标未同步（${started.reason ?? "unknown"}）`);
+	} catch (err) {
+		ctx.logger?.warn?.(`dsh-pwa: 启动期卡片图标同步异常：${String(err?.message ?? err)}`);
+	}
 
 	// 三套 × 两尺寸的预览图（配置页图标网格用，与当前选中项无关）
 	for (const theme of THEMES) {
@@ -270,7 +365,7 @@ export async function apply(ctx, config) {
 		try {
 			switch (endpoint) {
 			case "get":
-				return { ok: true, value: { config: current(config) } };
+				return { ok: true, value: { config: current(config), ui: await readUiPrefs() } };
 			case "set": {
 				const input = payload && typeof payload === "object" && payload.config && typeof payload.config === "object" ? payload.config : payload;
 				if (!input || typeof input !== "object") return { ok: false, error: { code: "bad-request", message: "缺少配置对象" } };
@@ -301,7 +396,25 @@ export async function apply(ctx, config) {
 					return { ok: false, error: { code: "unavailable", message: "settings 服务不可用，配置未保存" } };
 				}
 				await settings.update("pwa", next);
-				return { ok: true, value: { config: current(config) } };
+				// 卡片图标跟随选中色：只写本包 assets 内那一个文件；失败降级为上一色并如实回传
+				const iconSync = next.icon === undefined ? undefined : syncCardIcon(current(config).icon, ctx);
+				return { ok: true, value: { config: current(config), ui: await readUiPrefs(), ...(iconSync === undefined ? {} : { iconSync }) } };
+			}
+			case "ui.get":
+				return { ok: true, value: { ui: await readUiPrefs() } };
+			case "ui.set": {
+				const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
+				if (!raw || typeof raw !== "object") return { ok: false, error: { code: "bad-request", message: "缺少 ui 对象" } };
+				const patch = {};
+				for (const [k, v] of Object.entries(raw)) {
+					if (k !== "sidebarEntry") return { ok: false, error: { code: "bad-request", message: `未知字段 ui.${k}` } };
+					if (typeof v !== "boolean") return { ok: false, error: { code: "bad-request", message: "ui.sidebarEntry 必须是布尔值" } };
+					patch.sidebarEntry = v;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "ui 没有可保存的字段" } };
+				const w = await writeUiPrefs(patch);
+				if (!w.ok) return w;
+				return { ok: true, value: { ui: w.ui } };
 			}
 			default:
 				return { ok: false, error: { code: "bad-request", message: `未知端点 ${endpoint}` } };
@@ -312,7 +425,7 @@ export async function apply(ctx, config) {
 		}
 	};
 
-	const endpoints = ["get", "set"];
+	const endpoints = ["get", "set", "ui.get", "ui.set"];
 	import("@ericality/dsh-host-compat/seams").then((seams) => {
 		if (typeof seams?.channelFace !== "function") {
 			ctx.logger?.warn?.("dsh-pwa: host-compat 未提供 channelFace，/api/pwa/config 不可用");

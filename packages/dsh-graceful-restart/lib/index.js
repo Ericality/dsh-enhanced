@@ -15,7 +15,9 @@ const PLUGIN_DATA = join(DSH_HOME, "plugin-data", "graceful-restart");
 const SETTINGS_FILE = process.env.DSH_GR_SETTINGS_FILE || join(PLUGIN_DATA, "settings.json");
 const SETTINGS_SCHEMA = 1;
 // 默认值 = 改造前常量（QUIET_WINDOW_MS=10s、TIMEOUT_MS=15min、允许模型工具触发）
-const SETTINGS_DEFAULTS = Object.freeze({ quietWindowSec: 10, timeoutMin: 15, allowAgentTrigger: true });
+/** 左栏常驻入口等界面状态：ui.sidebarEntry（默认隐藏，计划书 d.3）。 */
+const SETTINGS_UI_DEFAULT = Object.freeze({ sidebarEntry: false });
+const SETTINGS_DEFAULTS = Object.freeze({ quietWindowSec: 10, timeoutMin: 15, allowAgentTrigger: true , ui: SETTINGS_UI_DEFAULT });
 const SETTINGS_NUMBERS = Object.freeze({ quietWindowSec: [3, 120], timeoutMin: [1, 120] });
 const SETTINGS_BOOLS = Object.freeze(["allowAgentTrigger"]);
 const settingsState = { mtimeMs: -1, value: { ...SETTINGS_DEFAULTS } };
@@ -29,6 +31,9 @@ function cleanSettings(input) {
 		if (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max) out[key] = v;
 	}
 	for (const key of SETTINGS_BOOLS) if (typeof src[key] === "boolean") out[key] = src[key];
+	// ui 子对象按已知键容错归一：缺键/坏值回默认，不保留未知键
+	const srcUi = src.ui && typeof src.ui === "object" ? src.ui : {};
+	out.ui = { sidebarEntry: typeof srcUi.sidebarEntry === "boolean" ? srcUi.sidebarEntry : SETTINGS_UI_DEFAULT.sidebarEntry };
 	return out;
 }
 
@@ -49,7 +54,10 @@ async function readSettings() {
 
 /** 落盘（合并后写全量，schemaVersion 1）。 */
 async function writeSettings(patch) {
-	const next = cleanSettings({ ...(await readSettings()), ...(patch || {}) });
+	const current = await readSettings();
+	const merged = { ...current, ...(patch || {}) };
+	if (patch && patch.ui && typeof patch.ui === "object") merged.ui = { ...current.ui, ...patch.ui };
+	const next = cleanSettings(merged);
 	try {
 		mkdirSync(PLUGIN_DATA, { recursive: true });
 		await writeFile(SETTINGS_FILE, JSON.stringify({ schemaVersion: SETTINGS_SCHEMA, settings: next }, null, 2), "utf8");
@@ -74,6 +82,16 @@ function validateSettings(payload) {
 		} else if (SETTINGS_BOOLS.includes(key)) {
 			if (typeof value !== "boolean") return { ok: false, message: `${key} 必须是布尔值` };
 			patch[key] = value;
+		} else if (key === "ui") {
+			if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, message: "ui 必须是对象" };
+			const ui = {};
+			for (const [uk, uv] of Object.entries(value)) {
+				if (uk !== "sidebarEntry") return { ok: false, message: `未知字段 ui.${uk}` };
+				if (typeof uv !== "boolean") return { ok: false, message: "ui.sidebarEntry 必须是布尔值" };
+				ui.sidebarEntry = uv;
+			}
+			if (!Object.keys(ui).length) return { ok: false, message: "ui 没有可保存的字段" };
+			patch.ui = ui;
 		} else {
 			return { ok: false, message: `未知字段 ${key}` };
 		}

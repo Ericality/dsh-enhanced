@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-reconcile",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "对账共享库：把回合结束变成可重放的对账，重启后不丢记账、提醒与通知。",
   "type": "module",
   "main": "lib/index.js",
@@ -24,10 +24,26 @@
     "lib",
     "locale",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
-  "license": "BSD-3-Clause",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-reconcile"
+  },
+  "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
   "publishConfig": {
     "access": "public"
+  },
+  "dshCompat": {
+    "host": "^0.2.2-rc.1",
+    "seams": [],
+    "blocked": [],
+    "note": "纯函数库：不接触宿主面（无 ctx/无 seam 调用）"
   }
 }

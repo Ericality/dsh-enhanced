@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
 
 		// ═══════════════════════════════════════════════════════════════════
 		//  「费用提醒」设置卡 (设计方案 §11, 2026-09-06 预览区块 13 确认落地)
-		//  设置 > 本地插件 > 费用提醒 (settings.localplugin.item key=cost-guard)。
+		//  插件页本插件配置段 (plugins.bundle.config key=@ericality/dsh-cost-guard；旧 settings.localplugin 列已退役)。
 		//  卡 = 唯一配置入口: 配置经 /costguard-cfg RPC 读写服务端
 		//  值由宿主官方 Config 保存（volatile），所有浏览器统一。
 		//  读取链 内置默认 ← patch config ← 卡内覆盖, 改后即时生效无需重启。

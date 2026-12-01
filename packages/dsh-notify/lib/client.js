@@ -188,7 +188,7 @@ window.__ModuleLoader__.load({
 			{ id: "critical", label: "critical（关键）" }
 		];
 		const BARK_LEVEL_LABEL = { active: "active", timeSensitive: "timeSensitive", passive: "passive", critical: "critical" };
-		/** v0.9.0: Bark 通知图标默认值（与服务端 `DEFAULT_BARK_ICON` 同源）：DSH 大肥鱼。 */
+		/** v0.9.0: Bark 通知图标默认值（与服务端 `DEFAULT_BARK_ICON` 同源）。v0.11.0 现读：为空 ⇒ 默认不带 icon 字段（历史沿革见服务端 DEFAULT_BARK_ICON 注释）。 */
 		const DEFAULT_BARK_ICON_FALLBACK = "";
 		function tplMetaOf(data) {
 			var m = data && data.tplMeta && typeof data.tplMeta === "object" ? data.tplMeta : null;
@@ -735,6 +735,9 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				".nt-ph-key{font-family:ui-monospace,'SF Mono',Consolas,monospace;font-size:11.5px;color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4176e6) 72%,var(--dsw-alias-label-primary));white-space:nowrap}",
 				".nt-ph-label{font-size:12.5px;color:var(--dsw-alias-label-primary);align-self:center;font-weight:600}",
 				".nt-ph-desc{grid-column:1/-1;font-size:11.5px;line-height:17px;color:var(--dsw-alias-label-secondary)}",
+				// v0.11.0：占位符面板「映射到通知哪一部分 + 具体例子」两行（用户：不是加“实例”二字，要写具体例子并说明映射部位）
+				".nt-ph-maps{grid-column:1/-1;font-size:11.5px;line-height:17px;color:color-mix(in srgb,var(--dsw-alias-label-secondary) 88%,transparent)}",
+				".nt-ph-sample{grid-column:1/-1;font-size:11.5px;line-height:17px;color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent);border-radius:6px;padding:4px 7px;white-space:pre-wrap;word-break:break-all;max-height:86px;overflow:auto}",
 				".nt-ph-msg{color:var(--dsw-alias-state-success-primary,#22c55e)}",
 				"@media (max-width:520px){.nt-ph-panel{padding:6px}.nt-ph-list{max-height:46vh}.nt-ph-search{flex:1 1 100%}}",
 				".nt-tpl{flex-basis:100%;display:flex;flex-direction:column;gap:10px;border:1px solid var(--dsw-alias-border-l2);border-left:3px solid color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 50%,transparent);padding:11px 12px;border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 30%,transparent);backdrop-filter:blur(10px) saturate(1.15);-webkit-backdrop-filter:blur(10px) saturate(1.15)}",
@@ -899,6 +902,8 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 			return (Array.isArray(list) ? list : []).map(function (p) {
 				return {
 					key: String(p.key || ""), label: String(p.label || p.key || ""), desc: String(p.desc || ""),
+					// v0.11.0：服务端 tplMeta.placeholders 增 maps（映射到通知哪一部分）+ sample（具体例子）
+					maps: String(p.maps || ""), sample: String(p.sample == null ? "" : p.sample),
 					group: p.group || phGroupOf(String(p.key || "")),
 					common: p.common !== undefined ? !!p.common : PH_COMMON_KEYS.indexOf(String(p.key || "")) >= 0
 				};
@@ -917,7 +922,7 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				if (group === "common" && !p.common) return false;
 				if (group !== "all" && group !== "common" && p.group !== group) return false;
 				if (!q) return true;
-				return (p.key + " " + p.label + " " + p.desc).toLowerCase().indexOf(q) >= 0;
+				return (p.key + " " + p.label + " " + p.desc + " " + p.maps + " " + p.sample).toLowerCase().indexOf(q) >= 0;
 			});
 			function insert(p) {
 				if (typeof props.onInsert === "function") props.onInsert(p.key, target);
@@ -954,7 +959,11 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 						}, [
 							h("code", { className: "nt-ph-key", key: "k" }, "{{" + p.key + "}}"),
 							h("span", { className: "nt-ph-label", key: "l" }, p.label),
-							h("span", { className: "nt-ph-desc", key: "d" }, p.desc || "（无说明）")
+							h("span", { className: "nt-ph-desc", key: "d" }, p.desc || "（无说明）"),
+							// v0.11.0：把「这个占位符会出现在通知的哪一部分」写清楚（用户：我之前都不知道）
+							p.maps ? h("span", { className: "nt-ph-maps", key: "m", "data-ph-maps": p.key }, "→ " + p.maps) : null,
+							// v0.11.0：具体例子（不是“实例”二字；预览/测试推送用的是同一套例子）
+							p.sample ? h("span", { className: "nt-ph-sample", key: "s", "data-ph-sample": p.key }, "例：" + p.sample) : null
 						]);
 					}) : h("div", { className: "nt-hint" }, "没有匹配的占位符")),
 					msg ? h("div", { className: "nt-hint nt-ph-msg", key: "msg", "data-ph-msg": "1" }, msg) : null
@@ -1176,7 +1185,7 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					name: dev.name || dev.id, kind: dev.kind || "bark", url: "",
 					// v0.9.1: 设备选择的模板（空 ⇒ 按渠道内置默认）
 					templateId: (dev.tpl && dev.tpl.templateId) || "",
-					// v0.9.0: Bark 渠道参数（默认空 ⇒ 按 type 冻结表；图标空 ⇒ 服务端默认 DSH 大肥鱼）
+					// v0.9.0: Bark 渠道参数（默认空 ⇒ 按 type 冻结表；v0.11.0 现读：图标空 ⇒ 不带 icon 字段）
 					barkGroup: b.group || "", barkLevel: b.level || "", barkSound: b.sound || "", barkIcon: b.icon || "",
 					barkIsArchive: b.isArchive === 0 ? 0 : 1
 				} });
@@ -1548,9 +1557,9 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 							h("input", { className: "nt-input", value: f.barkSound, disabled: busy, placeholder: "如 alarm / bell", onChange: function (e) { patchEdit({ barkSound: e.target.value }); } })
 						]),
 						h("label", { className: "nt-field", key: "bi" }, [
-							h("span", { className: "nt-flabel" }, "通知图标 URL", h("code", null, "默认 DSH 大肥鱼")),
-							h("input", { className: "nt-input", value: f.barkIcon, disabled: busy, placeholder: tplMeta.defaultBarkIcon, onChange: function (e) { patchEdit({ barkIcon: e.target.value }); } }),
-							h("span", { className: "nt-hint" }, "留空 ⇒ 默认 DSH 图标；填 none 或 - ⇒ 不带图标；也可填自己的 http(s) 图片 URL")
+							h("span", { className: "nt-flabel" }, "通知图标 URL", h("code", null, "可选")),
+							h("input", { className: "nt-input", value: f.barkIcon, disabled: busy, placeholder: "留空 = 不发送 icon 字段", onChange: function (e) { patchEdit({ barkIcon: e.target.value }); } }),
+							h("span", { className: "nt-hint" }, "v0.11.0 现读：留空 ⇒ 不带 icon 字段（默认无图）；填 http(s) 图片 URL 自定义；填 none 或 - 同不带图标。手机通知栏图标本轮为遗留项，未改")
 						]),
 						// v0.9.6：两个开关收进一个「开关组」，标签左、开关右，不再像两段裸文字
 						h("div", { className: "nt-switchlist", key: "sw" }, [
@@ -1597,6 +1606,9 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					segs[m.key] = v && v.value === false ? false : true;
 					if (v && v.configured) anySegCustom = true;
 				});
+				// v0.11.0：第 4 态「关闭」（服务端 dev.payloadOff／payloadMode 透出；旧 host 无该键 ⇒ 不出现）。
+				//   关闭 = 不插入任何分隔符/内容段/👀💡 标签，{{body}} 为空，模板里写什么就发什么（预览=发送）。
+				if (dev.payloadOff === true || dev.payloadMode === "off") return { mode: "off", specs: specs, segs: segs };
 				// ★件C-补（用户裁定「简介和默认 自定义是并列的」）：三态并列 —— 默认｜简洁｜自定义
 				//   「简洁」＝三开关值**恰为** 标题开／问题关／回答关（值等价判定 ⇒ 手改到该组合也如实显示「简洁」）
 				return { mode: (anyCustom || anySegCustom) ? (segIsSimple(segs) ? "simple" : "custom") : "default", specs: specs, segs: segs };
@@ -1606,8 +1618,10 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				return !!(segs && segs.segTitle !== false && segs.segQuestion === false && segs.segAnswer === false);
 			}
 			function segStateTxt(cur) {
+				if (cur.mode === "off") return "内容段：不参与（载荷已关闭 · 不插入任何符号）";
 				return "内容段：" + segMeta.map(function (m) { return m.label + "＝" + (cur.segs[m.key] === false ? "关" : "开"); }).join("／")
-					+ (cur.mode === "default" ? "（默认＝现状 · 三开关锁定为「开」；切「自定义」后可逐台单独设置）" : "（本设备自定义）");
+					+ (cur.mode === "default" ? "（默认＝现状 · 三开关锁定为「开」；切「自定义」后可逐台单独设置）"
+						: (cur.mode === "simple" ? "（简洁 · 只发标题＋状态）" : "（本设备自定义）"));
 			}
 			/** 扳动一个开关（**只改草稿，不写盘**；默认态锁定 ⇒ 直接返回，零副作用）。 */
 			function toggleSeg(dev, key, on) {
@@ -1623,11 +1637,12 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				setPayDraft(Object.assign({}, payDraft, { [dev.id]: next }));
 			}
 			function setPayNote(id, msgs) { setPayNotes(Object.assign({}, payNotes, { [id]: msgs })); }
-			/** 三态并列开关之一（默认｜简洁｜自定义）。**「简洁」选中即自动写盘**（不需点「保存载荷」）。 */
+			/** 四态并列开关（默认｜简洁｜自定义｜关闭）。**「简洁」「关闭」选中即自动写盘**（不需点「保存载荷」）。 */
 			function paySegEl(dev, v, text, cur) {
 				var tip = v === "simple" ? "简洁（＝只发标题＋状态）：选中即**自动写盘**（扁平三键 标题开／问题关／回答关）；已是简洁态时再点仍会写一次（幂等，不静默跳过）"
 					: (v === "default" ? "默认（＝现状）：删本设备 7 项分隔符 ＋ 内容段三开关（范围严格限本设备）"
-						: "自定义：展开 3 个内容段开关 ＋ 7 项分隔符，改完点「保存载荷」生效");
+						: (v === "off" ? "关闭：**不插入任何分隔符 / 内容段 / 👀💡 标签**，{{body}} 为空；模板预览＝最终发送样式（选中即自动写盘）"
+							: "自定义：展开 3 个内容段开关 ＋ 7 项分隔符，改完点「保存载荷」生效"));
 				return h("button", {
 					type: "button", key: v, id: dev.id + "-paystate-" + v, "data-v": v, "data-pay": dev.id,
 					"data-on": cur.mode === v ? "true" : "false", disabled: busy, title: tip,
@@ -1639,6 +1654,13 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 							setPay(dev, { mode: "simple", segs: next });
 							setPayNote(dev.id, []);
 							savePayload(dev, { mode: "simple" });
+							return;
+						}
+						if (v === "off") {
+							// v0.11.0：关闭态＝不插入任何符号（服务端落 payloadOff:true；分隔符/内容段配置保留，重开即恢复）
+							setPay(dev, { mode: "off" });
+							setPayNote(dev.id, []);
+							savePayload(dev, { mode: "off" });
 							return;
 						}
 						setPay(dev, { mode: v });
@@ -1664,20 +1686,21 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 						on ? "开（该段会出现在输出里）" : "关（该段与其相邻分隔符一并省略；本类型若本就无该段 ⇒ 输出逐字不变）")
 				]);
 			}
-			/** 非自定义态（默认／简洁）的三开关：**灰显锁定**（只读回显，不挂 onClick ⇒ 无写盘可能）。 */
+			/** 非自定义态（默认／简洁／关闭）的三开关：**灰显锁定**（只读回显，不挂 onClick ⇒ 无写盘可能）。 */
 			function segLockedEl(dev, cur) {
 				var isSimple = cur.mode === "simple";
+				var isOff = cur.mode === "off";
 				return h("span", { className: "nt-seglock", "data-seg-locked-row": dev.id, "data-lock-mode": cur.mode }, [
-					h("span", { className: "nt-hint" }, isSimple ? "内容段（简洁态）" : "内容段（默认＝现状）"),
+					h("span", { className: "nt-hint" }, isOff ? "内容段（载荷已关闭）" : (isSimple ? "内容段（简洁态）" : "内容段（默认＝现状）")),
 					segMeta.map(function (m) {
 						var on = cur.segs[m.key] !== false;
 						return h("button", {
 							type: "button", className: "nt-switch", key: m.key, "data-seg": m.key, "data-dev": dev.id,
 							"data-on": on ? "true" : "false", "data-locked": "true", disabled: true, tabIndex: -1,
-							title: (isSimple ? "简洁态锁定：" : "默认态锁定：") + "本设备「" + m.label + "」＝" + (on ? "开" : "关") + "；切「自定义」后可单独设置"
+							title: (isOff ? "载荷关闭：" : (isSimple ? "简洁态锁定：" : "默认态锁定：")) + "本设备「" + m.label + "」＝" + (on ? "开" : "关") + "；切「自定义」后可单独设置"
 						});
 					}),
-					h("span", { className: "nt-hint" }, isSimple ? "锁定为：标题开／问题关／回答关（只发标题＋状态）" : "锁定为全开（＝现状）")
+					h("span", { className: "nt-hint" }, isOff ? "载荷关闭：不插入任何符号，三开关不参与组稿（{{body}} 为空）" : (isSimple ? "锁定为：标题开／问题关／回答关（只发标题＋状态）" : "锁定为全开（＝现状）"))
 				]);
 			}
 			function payloadRowEl(dev) {
@@ -1686,11 +1709,13 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				var n = dev.lastSend && dev.lastSend.pages ? dev.lastSend.pages : null;
 				var effTxt = cur.mode === "default"
 					? "默认 ＝ 逐字现状（7 项均走内置默认）"
-					: "自定义：" + sepMeta.map(function (m) { return sepParse(cur.specs[m.key], m.def).spec; }).join(" · ");
+					: (cur.mode === "off" ? "关闭 ＝ 不插入任何符号（{{body}} 为空；模板写什么就是最终发送样式）"
+						: (cur.mode === "simple" ? "简洁 ＝ 只发标题＋状态（问题/回答段关闭）"
+							: "自定义：" + sepMeta.map(function (m) { return sepParse(cur.specs[m.key], m.def).spec; }).join(" · ")));
 				return h("div", { className: "nt-row nt-pay", key: dev.id + "-pay" }, [
 					h("div", { className: "nt-pay-h" }, [
-						h("span", { className: "nt-flabel" }, "载荷（分隔符）"),
-						h("code", { className: "nt-id" }, "7 项 · 按出现位置"),
+						h("span", { className: "nt-flabel" }, "载荷（分隔符 / 内容段）"),
+						h("code", { className: "nt-id" }, "默认｜简洁｜自定义｜关闭"),
 						h("span", { className: "nt-hint nt-pay-eff", "data-pay-eff": dev.id }, [
 							"生效面：对话（回合级）四项；其余类型不受影响",
 							"｜" + segStateTxt(cur),
@@ -1702,7 +1727,7 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 						]),
 						h("span", { className: "nt-acts" }, [
 							h("button", { type: "button", className: "nt-btn", id: dev.id + "-pay-reset", "data-pay-reset": dev.id, disabled: busy, title: "把本设备 7 项分隔符 ＋ 内容段三开关恢复为默认（范围严格限本设备）", onClick: function () { setPayNote(dev.id, []); savePayload(dev, { mode: "reset" }); } }, "恢复默认（本设备）"),
-							h("span", { className: "nt-seg", "data-seg-states": dev.id }, [paySegEl(dev, "default", "默认", cur), paySegEl(dev, "simple", "简洁", cur), paySegEl(dev, "custom", "自定义", cur)])
+							h("span", { className: "nt-seg", "data-seg-states": dev.id }, [paySegEl(dev, "default", "默认", cur), paySegEl(dev, "simple", "简洁", cur), paySegEl(dev, "custom", "自定义", cur), paySegEl(dev, "off", "关闭", cur)])
 						])
 					]),
 					cur.mode !== "custom" ? segLockedEl(dev, cur) : null,
@@ -1746,12 +1771,14 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				var cur = payOf(dev);
 				var mode = opt && opt.mode ? opt.mode : cur.mode;
 				var payload = { id: dev.id, name: dev.name || dev.id, kind: dev.kind || "bark" };
+				// v0.11.0：四态互斥 —— 「关闭」落 payloadOff:true；其余三态显式 payloadOff:false（清关闭键）。
+				payload.payloadOff = (mode === "off");
 				if (mode === "default" || mode === "reset") payload.sepReset = true;
 				else if (mode === "simple") {
 					// ★件C-补：简洁态载荷 ＝ **扁平三键**（segTitle:true／segQuestion:false／segAnswer:false）
 					//   **不带** 7 项 sep 键、**不带** sepReset（不新增键、不改 saveDevice 契约；不引入 segs 嵌套）
 					segMeta.forEach(function (m) { payload[m.key] = SEG_PRESET_SIMPLE[m.key] === false ? false : true; });
-				} else {
+				} else if (mode !== "off") {
 					sepMeta.forEach(function (m) { payload[m.key] = String(cur.specs[m.key] == null ? "" : cur.specs[m.key]).trim() || m.def; });
 					// ★件C: 三开关随同一次保存下发（开 ⇒ 服务端不建键；关 ⇒ 落盘 false）
 					segMeta.forEach(function (m) { payload[m.key] = cur.segs[m.key] === false ? false : true; });
@@ -1763,11 +1790,13 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					if (res && res.ok) {
 						var info = (res.value && Array.isArray(res.value.sepInfo)) ? res.value.sepInfo : [];
 						var sinfo = (res.value && Array.isArray(res.value.segInfo)) ? res.value.segInfo : [];
+						var pinfo = (res.value && Array.isArray(res.value.payloadInfo)) ? res.value.payloadInfo : [];
 						// ★件C-补：成功／降级都上屏（降级＝服务端回包里的 note，逐条列出；不静默）
 						var msgs = [];
-						if (mode === "simple") msgs.push("✓ 已写盘「简洁」＝只发标题＋状态（会话标题 开／问题 关／回答 关；页脚随「回答」一并省略）");
+						if (mode === "off") msgs.push("✓ 已写盘「关闭」＝不再插入任何分隔符/内容段/👀💡 标签；{{body}} 为空，模板预览＝最终发送样式（已存的分隔符配置保留，切回即恢复）");
+						else if (mode === "simple") msgs.push("✓ 已写盘「简洁」＝只发标题＋状态（会话标题 开／问题 关／回答 关；页脚随「回答」一并省略）");
 						else if (mode === "default" || mode === "reset") msgs.push("✓ 已恢复本设备的 7 项分隔符 ＋ 内容段三开关（全开）默认（范围严格限本设备）");
-						msgs = msgs.concat(info.concat(sinfo).filter(function (x) { return x && x.note; }).map(function (x) { return (x.label || x.key) + "：" + x.note; }));
+						msgs = msgs.concat(info.concat(sinfo).concat(pinfo).filter(function (x) { return x && x.note; }).map(function (x) { return (x.label || x.key) + "：" + x.note; }));
 						if (!msgs.length) msgs = ["✓ 已保存（服务端未报降级）"];
 						setPayNote(dev.id, msgs);
 						flashSaved(false);
@@ -1931,14 +1960,14 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 			function previewTplEdit() {
 				if (!tplEdit || !tplEdit.id) { setTplEditNotes(["新增模板先保存，再预览（预览读服务端已保存的模板）"]); return; }
 				setTplEditPrev({ pending: true });
-				props.preview({ templateId: tplEdit.id, type: "task.done" }).then(function (res) {
+				props.preview({ deviceId: previewDeviceIdArg(), templateId: tplEdit.id, type: "task.done" }).then(function (res) {
 					if (res && res.ok && res.value) setTplEditPrev(res.value);
 					else setTplEditPrev({ error: errText(res, "预览失败") });
 				}, function () { setTplEditPrev({ error: "预览失败（请求被拒/断链）" }); });
 			}
 			function previewTplById(t) {
 				setTplLibPrev({ pending: true });
-				props.preview({ templateId: t.id, type: "task.done" }).then(function (res) {
+				props.preview({ deviceId: previewDeviceIdArg(), templateId: t.id, type: "task.done" }).then(function (res) {
 					if (res && res.ok && res.value) setTplLibPrev(res.value);
 					else setTplLibPrev({ error: errText(res, "预览失败") });
 				}, function () { setTplLibPrev({ error: "预览失败（请求被拒/断链）" }); });
@@ -2025,6 +2054,11 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 			function previewDeviceOf() {
 				return devices.find(function (d) { return d.id === prevDeviceId; }) || devices[0] || { id: "preview", name: "（无设备）", kind: "bark", seps: {}, segs: {}, bark: null };
 			}
+			/** v0.11.0：请求服务端 preview 时只传**真实设备 id**（无设备 ⇒ undefined；避免把占位 id "preview" 传过去报 not-found）。 */
+			function previewDeviceIdArg() {
+				var d = previewDeviceOf();
+				return d && d.id && d.id !== "preview" ? d.id : undefined;
+			}
 			function sepTextOf(dev, m) {
 				var s = dev && dev.seps && dev.seps[m.key];
 				if (s && typeof s.text === "string") return s.text;
@@ -2035,7 +2069,9 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				var st = (tplMeta.typeStatus && tplMeta.typeStatus[type]) || (TYPE_STATUS_FALLBACK[type] ? { emoji: TYPE_STATUS_FALLBACK[type][0], status: TYPE_STATUS_FALLBACK[type][1] } : { emoji: "", status: trec.label });
 				var now = new Date();
 				var seps = {};
-				sepMeta.forEach(function (m) { seps[m.key] = sepTextOf(dev, m); });
+				// v0.11.0：载荷「关闭」⇒ 分隔符占位符一律空串（不插入任何符号；与服务端 buildTemplateVars 同口径）
+				var off = dev && (dev.payloadOff === true || dev.payloadMode === "off");
+				sepMeta.forEach(function (m) { seps[m.key] = off ? "" : sepTextOf(dev, m); });
 				var pad = function (n) { return String(n).padStart(2, "0"); };
 				return Object.assign({
 					// v0.9.5：{{prefix}} = 标题前缀（Bark 且该设备 titlePrefix 开 ⇒ "[DSH] "）
@@ -2079,13 +2115,49 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					h("span", { className: "nt-hint" }, "设备名/时间/类型/emoji/分隔符为真实值；标题/正文/问答为空（发送时才有）")
 				]);
 			}
-			/** 示例内容（真实运行时标题/正文/问答都是空的 ⇒ 预览框会全空，看不出排版；用户可关掉） */
-			var SAMPLE_VARS = { title: "通知 UI 整改 布局确认", titleFull: "通知 UI 整改 布局确认", body: "（回合结束）用时 4 分 12 秒 · 3 条改动已落盘", question: "要我把预览落成 client.js 吗？", answer: "好，按这个来", summary: "3 条改动、1 个测试待跑", reason: "重启", session: "通知UI整改接手确认现状", turn: "12", elapsed: "4m12s" };
+			/** 预览/测试推送共用的示例内容（v0.11.0 用户口径：「示例和通知测试的文案好好写 我之前都不知道」）——
+			 *  与服务端 TPL_EXAMPLE/TPL_SAMPLE_VARS **同一套故事**（标题=模板标题、正文=回复、页脚=回合信息），
+			 *  让「用示例内容预览」直接看到成品长什么样，而不是一句空泛的测试消息。 */
+			var SAMPLE_VARS = {
+				title: "修复通知插件的模板与图标",
+				titleFull: "✅ 任务完成 · 修复通知插件的模板与图标",
+				body: "==================================\n✅ 任务完成 · 修复通知插件的模板与图标\n──────────────────────────────\n👀 问题\n通知模板现在长什么样？\n\n💡 回复\n标题来自标题模板，正文来自正文模板里的占位符；这条就是按你当前配置渲染出来的。\n\n回合 #7 完成 (用时 2分18秒) · 原因: done · 会话 a1b2c3d4\n==================================",
+				question: "通知模板现在长什么样？",
+				answer: "标题来自标题模板，正文来自正文模板里的占位符；这条就是按你当前配置渲染出来的。",
+				summary: "本次改动：载荷关闭态、占位符例子、家族图标。",
+				reason: "done",
+				session: "修复通知插件的模板与图标",
+				sid: "a1b2c3d4",
+				turn: "7",
+				elapsed: "2分18秒",
+				elapsedMs: "138000",
+				footer: "回合 #7 完成 (用时 2分18秒) · 原因: done · 会话 a1b2c3d4"
+			};
+			/** 服务端 tplMeta.placeholders 的 sample（占位符面板上展示的具体例子）——预览优先用它，
+			 *  保证「面板上的例子 = 预览里渲染出来的那段」。旧 host 无该字段 ⇒ 回落 SAMPLE_VARS。 */
+			function placeholderSamples() {
+				var out = {};
+				(tplMeta && Array.isArray(tplMeta.placeholders) ? tplMeta.placeholders : []).forEach(function (p) {
+					if (p && p.key && p.sample != null && String(p.sample) !== "") out[String(p.key)] = String(p.sample);
+				});
+				return out;
+			}
 			/** 实时预览：标题/正文两个独立预览框（群晖标题不发送，仅作模板参考）。sample=true ⇒ 填示例内容 */
 			function livePreviewEl(tpl, dev, label, sample) {
 				var kind = dev.kind || "bark";
 				var vars = buildLiveVars(dev, prevType, tpl.emoji || "");
-				if (sample) Object.assign(vars, SAMPLE_VARS);
+				if (sample) {
+					// v0.11.0：用占位符面板同一套「具体例子」填空白值（设备名/时间/分隔符等真实值保留）
+					var phs = placeholderSamples();
+					Object.keys(phs).forEach(function (k) {
+						if (vars[k] === "" || vars[k] == null) vars[k] = phs[k];
+					});
+					Object.keys(SAMPLE_VARS).forEach(function (k) {
+						if (vars[k] === "" || vars[k] == null) vars[k] = SAMPLE_VARS[k];
+					});
+					// {{body}} 是旧版整段，需要完整的示例；{{legacyBody}} 不在本版（body 语义未改）
+					if (!vars.body) vars.body = SAMPLE_VARS.body;
+				}
 				var tr = renderTplLocal(tpl.title, vars);
 				var br = renderTplLocal(tpl.body, vars);
 				var typeRec = types.find(function (t) { return t.type === prevType; });
@@ -2093,12 +2165,13 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				var autoPrefix = "";
 				var titleText = kind === "bark" ? (autoPrefix + tr.text) : tr.text;
 				var used = Array.from(new Set(tr.used.concat(br.used)));
-				var unavailable = (tplMeta.unavailablePreview || []).filter(function (k) { return used.indexOf(k) >= 0; });
+				var unavailable = sample ? [] : (tplMeta.unavailablePreview || []).filter(function (k) { return used.indexOf(k) >= 0; });
 				var unknown = Array.from(new Set(tr.unknown.concat(br.unknown)));
 				var notes = [];
 				if (unavailable.length) notes.push("预览无真实值、按空串渲染：" + unavailable.map(function (k) { return "{{" + k + "}}"; }).join("、") + "（真实发送时才有）");
 				if (unknown.length) notes.push("未知占位符：" + unknown.map(function (k) { return "{{" + k + "}}"; }).join("、") + "（原样保留）");
 				if (kind !== "bark") notes.push("群晖 Chat 没有独立标题字段：标题框仅作模板参考，实际不发送");
+				if (dev && (dev.payloadOff === true || dev.payloadMode === "off")) notes.push("载荷已关闭：不插入任何分隔符/内容段/👀💡 标签，{{body}} 与 {{sep*}} 为空；模板写什么就是最终发送样式");
 				return h("div", { className: "nt-live", "data-live-preview": label }, [
 					h("div", { className: "nt-live-h", key: "h" }, [
 						h("span", { className: "nt-flabel" }, "实时预览"),
@@ -2220,9 +2293,8 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 							h("button", {
 								type: "button", className: "nt-btn nt-btn-solid", disabled: busy, "data-tpl-lib-preview": "1",
 								onClick: function () {
-									var dev = previewDeviceOf();
 									setTplLibPrev({ pending: true });
-									props.preview({ deviceId: dev ? dev.id : undefined, templateId: pick ? pick.id : undefined, type: "task.done" }).then(function (res) {
+									props.preview({ deviceId: previewDeviceIdArg(), templateId: pick ? pick.id : undefined, type: "task.done" }).then(function (res) {
 										if (res && res.ok && res.value) setTplLibPrev(res.value); else setTplLibPrev({ error: errText(res, "预览失败") });
 									}, function () { setTplLibPrev({ error: "预览失败（请求被拒/断链）" }); });
 								}
@@ -2756,7 +2828,7 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					"密钥不会出现在这里 —— 设备只显示尾号。"
 				]),
 				h("div", { className: "nt-defs", key: "d", "data-defaults-view": "1" }, [
-					h("div", null, ["Bark 默认图标：", h("code", null, String((defaultsView.bark && defaultsView.bark.icon) || tplMeta.defaultBarkIcon))]),
+					h("div", null, ["Bark 默认图标：", h("code", null, String((defaultsView.bark && defaultsView.bark.icon) || tplMeta.defaultBarkIcon) || "（空 = 不带 icon 字段；设备级可填自定义 URL）")]),
 					h("div", null, ["Bark 默认：前缀 ", h("code", null, String((defaultsView.bark && defaultsView.bark.titlePrefix) || "[DSH] ")), " · isArchive ", h("code", null, String((defaultsView.bark && defaultsView.bark.isArchive) ?? 1))]),
 					h("div", null, ["超时/重试/并发：Bark ", h("code", null, String((defaultsView.delivery && defaultsView.delivery.barkTimeoutMs) || "?") + "ms / " + String((defaultsView.delivery && defaultsView.delivery.barkRetries) ?? "?") + " / " + String((defaultsView.delivery && defaultsView.delivery.barkConcurrency) ?? "?")), " · 群晖 ", h("code", null, String((defaultsView.delivery && defaultsView.delivery.synologyTimeoutMs) || "?") + "ms / " + String((defaultsView.delivery && defaultsView.delivery.synologyRetries) ?? "?") + " / " + String((defaultsView.delivery && defaultsView.delivery.synologyConcurrency) ?? "?"))]),
 					h("div", null, ["群晖分页：", h("code", null, String((defaultsView.delivery && defaultsView.delivery.synologyPageLimit) || 2000)), " 字符/条 · 页间隔 ", h("code", null, String((defaultsView.delivery && defaultsView.delivery.synologyPageIntervalMs) || 1500)), "ms"]),
@@ -3077,25 +3149,23 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 		}
 
 		// ---------- v0.9.0：左栏「通知」页（sidebar.panellist + main 成对注册） ----------
-		// 用户 2026-11-22：「这个插件要能接入到左侧面板配置」＋「通知最好像 MFA 一样带一个 DSH 的图标」。
-		// 图标默认用站内 `/dsh-icon-512.png`（DSH 大肥鱼；dsh-pwa 提供）；取不到 ⇒ 回落 🔔（不空白）。
+		// v0.11.0（用户 2026-11-27「通知的图标不对 应该是 project icon family 里面的那个专属图标 注意几个位置都要替换」）：
+		//   图标改用现成资产 projects/deepseek-icon/family/notify.svg（鲸鱼 + 对话气泡，双 path currentColor），
+		//   **侧栏 / 通知页页头 / 侧栏摘要**三处共用本组件（同一函数），包根 icon.svg（插件列表卡片）同源；
+		//   不再用 /dsh-icon-512.png（与默认 DSH logo 相同、非通知专属），也不再需要 <img> 加载失败兜底。
+		const FAMILY_ICON_D = "M95.94 18.65C96.89 17.94 97.77 17.15 98.78 16.53C100.26 15.63 102.06 15.03 103.78 14.85C105.1 14.71 106.45 14.86 107.77 14.7C109.17 14.53 110.56 13.73 111.62 12.85C112.44 12.17 114.71 8.6 116.39 10.53C117.44 11.74 116.8 14.26 116.61 15.35C115.47 22.03 111.62 27.76 105.22 30.36C104.32 30.73 103.39 31.02 102.45 31.26C101.35 31.53 98.63 31.14 98.57 32.96C98.53 34.19 98.73 35.43 98.6 36.66C98.4 38.56 98.02 40.44 97.61 42.3C96.09 49.22 93.71 55.68 89.71 61.56C87.44 64.9 85.27 66.81 82.6 70.15C82.53 70.23 82.62 70.39 82.7 70.46C82.94 70.68 83.21 70.86 83.51 70.98C84.85 71.54 86.25 71.93 87.58 72.49C89.17 73.16 94.4 74.12 93.14 77.27C93.02 77.57 92.87 77.87 92.64 78.1C92.02 78.73 91.16 79.08 90.31 79.25C86.16 80.07 82.27 80.06 78.08 79.26C76.67 78.99 75.35 77.7 73.95 78.03C72.1 78.47 70.92 80.34 69.31 81.35C66.59 83.06 63.77 84.35 60.68 85.22C52 87.67 42.07 87.51 33.54 84.54C22.88 80.82 13.64 72.76 8.26 62.88C5.64 58.07 4.04 52.72 3.37 47.3C2.88 43.31 2.84 40.01 3.46 36.03C4.92 26.66 10.36 17.8 18.44 12.74C20.82 11.25 23.64 9.93 26.41 9.36C30.85 8.45 33.73 8.05 38.3 8.24C40.52 8.33 42.74 9.27 44.94 8.93C64.65 5.93 48.74 6.18 57.78 5.2C59.84 4.98 61.01 5.03 62.99 5.59C63.34 5.69 63.87 6.06 63.89 6.5C63.92 7.21 62.77 7.39 62.19 7.81C60.53 9.02 59.28 10.99 59.81 13.08C60.71 16.63 66.75 19.54 68.21 20.85C72.07 24.33 75.19 28.65 79.38 31.72C80.63 32.64 81.92 33.51 83.25 34.31C83.68 34.57 85.48 35.69 86.45 35.44C86.64 35.39 86.77 35.2 86.86 35.03C87.09 34.57 87.21 34.06 87.37 33.57C87.61 32.84 89 30.34 87.87 29.34C84.92 26.73 83.8 26.51 81.85 23.32C79.06 18.75 78.34 13.34 79.46 8.15C79.78 6.68 80.47 4.52 81.57 3.4C82.11 2.85 83.21 2.94 83.55 3.7C84.94 6.81 84.28 7.28 86.36 9.38C87.5 10.53 90.93 11.92 91.68 12.38C93.16 13.3 94.25 14.47 95.01 16.03C95.42 16.86 95.63 17.78 95.94 18.65ZM72.3 77.02C67.93 73.54 66.83 73.01 63.28 68.99C58.07 63.11 54.3 56.18 49.4 50.07C42.53 41.5 32.84 35.65 22.1 33.51C21.07 33.3 20.02 33.13 18.97 33.04C16.45 32.82 14.46 33.01 11.94 33.58C11.61 33.65 11.3 33.85 11.06 34.09C10.52 34.64 10.48 35.5 10.52 36.2C10.74 40.02 11.23 43.37 12.33 47.12C12.99 49.36 13.82 51.56 14.78 53.69C16.51 57.54 18.93 61.76 21.95 64.84C23.43 66.35 24.94 67.82 26.56 69.18C27.8 70.23 29.14 71.16 30.51 72.04C31.47 72.66 32.48 73.21 33.53 73.68C34.49 74.11 36.39 74.56 37.48 74.67C38 74.72 38.52 74.73 39.04 74.69C39.5 74.65 39.97 74.6 40.4 74.43C40.94 74.22 41.45 73.91 41.92 73.56C43.58 72.32 40.44 68.27 40.32 67.99C40.1 67.49 40.01 66.94 39.93 66.4C39.88 66.03 39.87 65.64 39.92 65.27C40.22 62.9 43.7 64.58 44.66 65.05C46.98 66.18 50.46 68.6 52.35 69.97C56.54 73.01 59.71 76.34 64.91 77.07C67.48 77.43 68.42 77.43 70.8 77.31C72.15 77.24 71.82 77.5 72.3 77.02ZM62.25 39.14C62.62 39.39 62.93 39.76 63.36 39.89C66.31 40.8 65.76 39.65 67.63 41.32C69.09 42.63 68.21 45.21 68.22 46.66C68.23 47.79 68.89 49.02 69.71 49.77C70.95 50.9 72.65 52.19 74.48 52.01C75.39 51.92 76.28 51.66 77.16 51.39C77.49 51.29 78.43 50.83 78.6 50.39C79.12 49.06 78.38 47.96 77.69 46.79C75.45 42.99 74.51 41.83 71.46 38.89C70.8 38.25 69.57 37.38 68.68 37.01C68.14 36.78 67.57 36.61 67 36.48C65.43 36.13 62.82 36.23 62.16 38.08C62.04 38.41 62.22 38.79 62.25 39.14ZM62.84 43.55a1.36 1.36 0 1 0 2.72 0a1.36 1.36 0 1 0 -2.72 0Z";
+		const FAMILY_ICON_GLYPH = "M3.2 0.2h6.2a3 3 0 0 1 3 3v3.2a3 3 0 0 1-3 3H6.1L3.2 12.3a.56.56 0 0 1-.9-.46V9.6A3 3 0 0 1 0.2 6.6V3.2A3 3 0 0 1 3.2 0.2z";
 		function NotifyPanelIcon(props) {
 			var size = props && props.size ? props.size : 18;
-			// 不用 hooks（icon 可能被宿主以函数形式直接调用）⇒ 取不到 DSH 图标时就地切 🔔，不空白
-			return react.createElement("span", { style: { display: "inline-flex", alignItems: "center", justifyContent: "center" } }, [
-				react.createElement("img", {
-					key: "i", src: "/dsh-icon-512.png", alt: "通知", width: size, height: size,
-					style: { width: size, height: size, borderRadius: "50%", objectFit: "cover", display: "block" },
-					onError: function (e) {
-						try {
-							e.currentTarget.style.display = "none";
-							var fb = e.currentTarget.nextSibling;
-							if (fb && fb.style) fb.style.display = "inline";
-						} catch (err) { /* 图标失败不影响面板 */ }
-					}
-				}),
-				react.createElement("span", { key: "b", style: { display: "none", fontSize: size, lineHeight: 1 }, "aria-hidden": "true" }, "🔔")
-			]);
+			return react.createElement("span", { style: { display: "inline-flex", alignItems: "center", justifyContent: "center" } },
+				react.createElement("svg", {
+					key: "i", width: size, height: size, viewBox: "0 0 24 24", fill: "currentColor", color: "light-dark(#038250,#09a96a)",
+					role: "img", "aria-label": "通知", style: { display: "block" }
+				}, [
+					react.createElement("path", { key: "whale", transform: "translate(0.46 12.05) scale(0.13158)", fillRule: "evenodd", d: FAMILY_ICON_D }),
+					react.createElement("path", { key: "glyph", transform: "translate(11.35 1.15) scale(0.88)", fillRule: "evenodd", d: FAMILY_ICON_GLYPH })
+				])
+			);
 		}
 		function NotifyPage(props) {
 			var state = props.useNotifyHub(function (s) { return s; });
@@ -3109,7 +3179,7 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					react.createElement("span", { className: "nt-page-ico", key: "i" }, react.createElement(NotifyPanelIcon, { size: 22 })),
 					react.createElement("div", { className: "nt-page-t", key: "t" }, [
 						react.createElement("div", { className: "nt-page-title", key: "title" }, "通知中心"),
-						react.createElement("div", { className: "nt-page-sub", key: "sub" }, "渠道 / 模板库 / 路由 / 高级 · Bark + 群晖 Chat · 与「设置 › 本地插件」同一份数据")
+						react.createElement("div", { className: "nt-page-sub", key: "sub" }, "渠道 / 模板库 / 路由 / 高级 · Bark + 群晖 Chat · 与插件页本插件配置段同一份数据")
 					]),
 					react.createElement("span", { className: "nt-badge", key: "b" }, "本地插件"),
 					react.createElement("span", { className: "nt-page-stat", key: "s" }, devices.length + " 台设备 · " + enabled + " 台启用")
@@ -3119,7 +3189,178 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 		}
 
 		// ---------- 注册 ----------
-		var inject = ["slots", "locale", "connection"];
+		// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3 契约；自持 ui 状态） ──
+		var ppr = (typeof react !== "undefined" ? react : React);
+		var pph = ppr.createElement;
+		var PP_PANEL_ID = "notify";
+		var PP_PANEL_ORDER = 30;
+		var PANEL_NS = "ui-notify-panel";
+		var PANEL_DICT = {
+			zh: { "page.title": "通知", "page.sub": "通知中枢（既有左栏页）", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段或本页重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "通知" },
+			en: { "page.title": "Notifications", "page.sub": "Notification hub (existing sidebar page)", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section or this page. Hidden entries move into the sidebar More menu", "entry.menu": "Notifications" }
+		};
+		var PP_CSS = [
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
+			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-headtext{min-width:0}",
+			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
+			".dsh-pp-sub{color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-body{margin-top:16px;min-width:0}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
+			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:background .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+		].join("");
+		function injectPageCss() {
+			try {
+				if (!document.getElementById("dsh-pp-css-notify")) {
+					var st = document.createElement("style");
+					st.id = "dsh-pp-css-notify";
+					st.textContent = PP_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式注入失败不影响功能 */ }
+		}
+
+		/** 入口状态 runtime：只走本插件自有 channel 的 ui.get/ui.set（不耦合各包 store）。 */
+		function createEntryRuntime(ctx, tPage) {
+			var state = { ui: { sidebarEntry: true } };
+			var subs = new Set();
+			function emit() { subs.forEach(function (fn) { try { fn(state); } catch (e) {} }); }
+			function setUi(ui) { state = { ui: ui }; emit(); }
+			function call(method, payload) {
+				var conn = null;
+				try { conn = ctx.get("connection"); } catch (e) { conn = null; }
+				var rpc = conn && conn.rpc;
+				if (!rpc || typeof rpc.call !== "function") return Promise.resolve({ ok: false, error: { code: "unavailable" } });
+				var callApi = function () { return rpc.call("/api", "notify-hub" + "/" + method, payload || {}); };
+				var callLegacy = function () { return rpc.call("/notify-hub", method, payload || {}); };
+				return Promise.resolve().then(callApi).catch(function () { return callLegacy(); }).then(function (res) {
+					return res && typeof res === "object" ? res : { ok: false, error: { code: "bad-response" } };
+				}).catch(function (err) { return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } }; });
+			}
+			var runtime = {
+				t: tPage,
+				get: function () { return state; },
+				subscribe: function (fn) { subs.add(fn); return function () { subs.delete(fn); }; },
+				save: function (patch) {
+					return call("ui.set", { ui: patch || {} }).then(function (res) {
+						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						return res;
+					});
+				},
+				refresh: function () {
+					return call("ui.get", {}).then(function (res) {
+						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						return res;
+					});
+				}
+			};
+			runtime.refresh();
+			return runtime;
+		}
+		function makeEntrySwitch(runtime) {
+			return function EntrySwitch() {
+				var uiS = ppr.useState(runtime.get().ui.sidebarEntry === true);
+				var on = uiS[0], setOn = uiS[1];
+				var busyS = ppr.useState(false);
+				var busy = busyS[0], setBusy = busyS[1];
+				ppr.useEffect(function () { return runtime.subscribe(function (state) { setOn(state.ui.sidebarEntry === true); }); }, []);
+				var t = runtime.t;
+				function toggle() {
+					if (busy) return;
+					setBusy(true);
+					Promise.resolve(runtime.save({ sidebarEntry: !on })).then(function () { setBusy(false); }, function () { setBusy(false); });
+				}
+				return pph("div", { className: "dsh-pp-entry", "data-pp-entry": "@ericality/dsh-notify", "data-on": on ? "1" : "0" }, [
+					pph("div", { className: "dsh-pp-entry-main", key: "m" }, [
+						pph("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
+						pph("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
+					]),
+					pph("button", { key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": t("entry.label"), className: "dsh-pp-sw", "data-pp-switch": "sidebar-entry", disabled: busy, onClick: toggle })
+				]);
+			};
+		}
+		function makeSwitchWrap(Comp, SwitchComp) {
+			return function SwitchWrapped(props) { return [pph(SwitchComp, { key: "entry" }), pph(Comp, Object.assign({}, props, { key: "body" }))]; };
+		}
+		function makeEntryCard(runtime, Card, SwitchComp) {
+			return function EntryCard(props) { return [pph(SwitchComp, { key: "entry" }), pph(Card, Object.assign({}, props, { key: "card" }))]; };
+		}
+		function makePanelPage(runtime, EntryCard, Icon) {
+			return function PanelPage(props) {
+				var t = runtime.t;
+				return pph("div", { className: "dsh-pp-page", "data-pp-page": "@ericality/dsh-notify" }, [
+					pph("div", { className: "dsh-pp-inner", key: "in" }, [
+						pph("div", { className: "dsh-pp-head", key: "hh" }, [
+							pph("span", { className: "dsh-pp-ico", key: "i" }, pph(Icon, { size: 22 })),
+							pph("div", { className: "dsh-pp-headtext", key: "tx" }, [
+								pph("div", { className: "dsh-pp-title", key: "tt" }, t("page.title")),
+								pph("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
+							])
+						]),
+						pph("div", { className: "dsh-pp-body", key: "b" }, pph(EntryCard, props))
+					])
+				]);
+			};
+		}
+		/** 入口显隐同步：开 ⇒ panellist 行；关 ⇒ 注销侧栏行并在「更多」菜单注入一行（main 常驻）。 */
+		function syncSidebarEntry(ctx, runtime, opts) {
+			var offPanel = null, offMenu = null;
+			function apply() {
+				var on = runtime.get().ui.sidebarEntry === true;
+				if (on && !offPanel) {
+					offPanel = ctx.slots.inject("sidebar.panellist", function () {
+						return ctx.slots.register({ name: "sidebar.panellist", id: opts.id, order: opts.order, locale: opts.ns, label: function () { return runtime.t("page.title"); } }, opts.icon);
+					});
+				} else if (!on && offPanel) { offPanel(); offPanel = null; }
+				if (!on && !offMenu) {
+					offMenu = ctx.slots.inject("sidebar.panellist.actions", function () {
+						return ctx.slots.register({ name: "sidebar.panellist.actions", id: opts.id, order: (opts.order || 0) - 100, locale: opts.ns, inject: function () { return { panelId: opts.id }; } }, opts.menuRow);
+					});
+				} else if (on && offMenu) { offMenu(); offMenu = null; }
+			}
+			apply();
+			ctx.effect(function () { return runtime.subscribe(apply); }, "ui-notify: sidebar entry sync");
+		}
+		/** 「更多」菜单行：点开 ⇒ onOpen(panelId)。 */
+				/** 隐藏入口收起在「更多」菜单时，宿主的 sidebar.onOpen 只认已注册 panellist 的 id（未注册 ⇒ 静默无操作）⇒ 直接走 layout 服务切换 main 面板。 */
+		function openPanelViaLayout(ctx, id) {
+			if (!id) return false;
+			try {
+				var layout = ctx && ctx.layout;
+				if (!layout && ctx && typeof ctx.get === "function") { try { layout = ctx.get("layout", false); } catch (e) { layout = null; } }
+				if (layout && typeof layout.selectPanel === "function") { layout.selectPanel(id); return true; }
+			} catch (e) { /* 回落宿主 onOpen */ }
+			return false;
+		}
+		function makeEntryMenuRow(IconComp, ctx) {
+			return function EntryMenuRow(props) {
+				var t = props.t;
+				var primitives = null;
+				try { primitives = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { primitives = null; }
+				if (primitives && primitives.MenuItemButton) {
+					return pph(primitives.MenuItemButton, {
+						icon: pph(IconComp, { size: 16 }),
+						onSelect: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} }
+					}, t("entry.menu"));
+				}
+				return pph("button", { type: "button", className: "dsh-pp-menu-row", onClick: function () { try { props.onDismiss && props.onDismiss(); } catch (e) {} if (openPanelViaLayout(ctx, props.panelId)) return; try { props.onOpen && props.onOpen(props.panelId); } catch (e) {} } }, [
+					pph("span", { key: "i", className: "dsh-pp-ico" }, pph(IconComp, { size: 16 })),
+					pph("span", { key: "l" }, t("entry.menu"))
+				]);
+			};
+		}
+		// ── 左栏常驻入口与统一页壳结束 ──
+		var inject = ["slots", "locale", "connection", "layout"];
 		// 中文卡 (zh 即 en, 免英文回退缺失)
 		var dict = {};
 		/** 控制器实例 (apply 内赋值; 两个槽的 inject 共用)。 */
@@ -3148,6 +3389,13 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 			injectCss();
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: dict, en: dict }); }, "ui-notify: settings card dictionaries");
 			controller = createController(ctx.get("connection"));
+			injectPageCss();
+			ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-notify: panel dictionaries");
+			var entryRuntime = createEntryRuntime(ctx, function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } });
+			var NotifyEntrySwitch = makeEntrySwitch(entryRuntime);
+			var NotifyCardWrapped = makeSwitchWrap(NotifyCard, NotifyEntrySwitch);
+			var NotifyPageWrapped = makeSwitchWrap(NotifyPage, NotifyEntrySwitch);
+			syncSidebarEntry(ctx, entryRuntime, { id: PP_PANEL_ID, order: PP_PANEL_ORDER, ns: PANEL_NS, icon: NotifyPanelIcon, menuRow: makeEntryMenuRow(NotifyPanelIcon, ctx) });
 
 			// 配置卡迁到插件详情页（plugins.bundle.config，key = 包名）；旧「设置 > 本地插件」列已退役
 			ctx.slots.inject("plugins.bundle.config", function () {
@@ -3156,24 +3404,17 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					key: "@ericality/dsh-notify",
 					locale: NS,
 					inject: cardInjected
-				}, NotifyCard);
+				}, NotifyCardWrapped);
 			});
 
 			// v0.9.0: 左栏「通知」页（成对注册：main 的 key ≡ panellist 的 id）。
 			// 槽不存在（旧宿主 / 无 layout）⇒ 静默降级：设置卡仍可用，不影响任何通知发送。
 			try {
 				ctx.slots.inject("main", function () {
-					return ctx.slots.register({ name: "main", key: PANEL_ID, inject: cardInjected }, NotifyPage);
+					return ctx.slots.register({ name: "main", key: PP_PANEL_ID, inject: cardInjected }, NotifyPageWrapped);
 				});
 			} catch (e) { /* 左栏页不可用: 静默降级 */ }
-			try {
-				ctx.slots.inject("sidebar.panellist", function () {
-					return ctx.slots.register({
-						name: "sidebar.panellist", id: PANEL_ID, order: 30,
-						label: function () { return "通知"; }
-					}, NotifyPanelIcon);
-				});
-			} catch (e) { /* panellist 不可用: 静默降级 */ }
+			// panellist 注册改由 syncSidebarEntry 按 ui.sidebarEntry 运行期注册/注销（2026-11-27 插件统一优化）
 		}
 
 		exports.inject = inject;

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "文件服务",
+    "description": "只读文件服务：登录查看工作区文件、免登录公开区，以及给用户生成文件链接的 agent 工具。",
+    "detail": "README.md"
+  }
+}
