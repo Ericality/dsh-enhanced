@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-ledger",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "会话账本：回合结束自动记账并生成可折叠明细卡，历史按会话独立保存，支持峰谷分段计价。",
   "type": "module",
   "main": "lib/index.js",
@@ -34,10 +34,7 @@
   "peerDependencies": {
     "@deepseek-ai/dsh": "^0.2.2-rc.1",
     "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
-    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0",
-    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
-    "@ericality/dsh-cost-pricing": ">=0.1.0 <0.2.0"
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1"
   },
   "dshCompat": {
     "host": "^0.2.2-rc.1",
@@ -54,8 +51,11 @@
     ]
   },
   "dependencies": {
-    "@ericality/dsh-cost-tree": "0.1.2",
-    "@ericality/dsh-reconcile": "0.1.2"
+    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
+    "@ericality/dsh-cost-pricing": ">=0.1.0 <0.2.0",
+    "@ericality/dsh-cost-tree": ">=0.1.0 <0.2.0",
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0",
+    "@ericality/dsh-reconcile": ">=0.1.0 <0.2.0"
   },
   "files": [
     "lib",

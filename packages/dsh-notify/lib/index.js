@@ -3212,9 +3212,18 @@ export async function apply(ctx, config) {
 	}
 	// RD-20 ④: probe 可用 ⇒ 逐字采信其 state/blocked; 不可用 ⇒ 本地按同一清单兜底 (口径一致)
 	const capBlocked = capBlockedProbe ?? capMissing.filter((k) => BLOCKING.includes(k));
-	const capState = capStateProbe ?? (capBlocked.length ? "BLOCKED" : (capMissing.length ? "DEGRADED" : "OK"));
+	// v0.11.8（2026-12-01 独立性修复）：`agentTeams` 服务只在装了官方 agent-team 组合包的 profile 里才有；
+	// 缺它只停"团队成员判定"（已回退 subagent.done），属**可选接入**而非能力故障 ⇒ 不计 missing、不判降级，
+	// note 如实注明；装了组合包并重启后自动恢复（本判定只在 apply 期做一次，与宿主组合一致）。
+	let agentTeamsOptional = false;
+	if (capMissing.length === 1 && capMissing[0] === "agentTeams" && capBlocked.length === 0) {
+		agentTeamsOptional = true;
+		capMissing = [];
+		capStateProbe = "OK";
+	}
+	let capState = capStateProbe ?? (capBlocked.length ? "BLOCKED" : (capMissing.length ? "DEGRADED" : "OK"));
 	const capNote = capState === "OK" ? "" : "缺 eventTypeRegistry ⇒ 总结横幅停用(写未注册类型会让会话无法加载) · 缺 sessionAppend ⇒ 横幅不注入(外部推送照发) · 缺 rpcHandle ⇒ /notify-hub 设置卡停用(推送按已存配置继续) · 缺 commands ⇒ /notify-test 不可用 · 缺 sessionEvents ⇒ 会话标题/提问读取面停用(标题如实降级为会话短 id，不静默)";
-	const finalNote = (capBlocked.length ? `${capNote}${capNote ? " ｜ " : ""}路径级阻断(仅停该能力对应路径): ${capBlocked.join(", ")}` : capNote) + (readySubState !== "absent" ? `${capNote ? " ｜ " : ""}就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}` : ""); // 阻断清单＋就绪订阅状态并入面板文案
+	const finalNote = (capBlocked.length ? `${capNote}${capNote ? " ｜ " : ""}路径级阻断(仅停该能力对应路径): ${capBlocked.join(", ")}` : capNote) + (agentTeamsOptional ? `${capBlocked.length || capNote ? " ｜ " : ""}Agent Teams 服务未接入（可选）：团队成员判定回退 subagent.done，外部推送与横幅不受影响` : "") + (readySubState !== "absent" ? `${capNote || agentTeamsOptional ? " ｜ " : ""}就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}` : ""); // 阻断清单＋可选接入＋就绪订阅状态并入面板文案
 	if (capState !== "OK") ctx.logger?.warn?.(`dsh-notify: 适配状态 ${capState} — 缺能力 [${capMissing.join(", ")}] 阻断 [${capBlocked.join(", ")}]; ${finalNote}`);
 	const capEntry = { id: PLUGIN_ID, version: PLUGIN_VERSION, state: capState, missing: capMissing, blocked: capBlocked, note: finalNote };
 	const reporter = typeof compat?.report === "function" ? compat : (typeof seams?.report === "function" ? seams : null);

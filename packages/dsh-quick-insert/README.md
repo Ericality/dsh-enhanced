@@ -33,7 +33,7 @@ dsh plugin --profile web add @ericality/dsh-quick-insert@0.1.10
 
 ## 与其他插件的关系
 
-- 依赖：@ericality/dsh-host-compat，以 peer 方式引用。
+- 依赖：@ericality/dsh-host-compat，随装自动带入（profile 顶层复用单实例）。
 - 被依赖：无。
 - 可选协同：默认按钮覆盖费用、余额、收尾、交接与队列等常用命令，可与对应插件配合使用。
 

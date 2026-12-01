@@ -503,9 +503,21 @@ async function readState() {
 	}
 }
 
+/** 确保插件数据目录存在（v0.15.0 独立性修正）：全新 profile/首次安装时 PLUGIN_DATA 不存在，
+ *  writeState/writeMode/writeDispatchSettings 的原子写会因 ENOENT 静默失败 ⇒ 命令回"已入队"但
+ *  实际不落盘、重启即丢、/queue list 恒空。所有写盘入口先建目录（幂等）。 */
+async function ensurePluginDataDir() {
+	try {
+		await mkdir(joinPath(PLUGIN_DATA), { recursive: true });
+		return true;
+	} catch {
+		return false;
+	}
+}
 let stateFileMeta = null; // 首次写入时记住 STATE_FILE 原属主/权限 (供原子写保留)
 async function writeState(state) {
 	try {
+		await ensurePluginDataDir();
 		// 原子写 (tmp + rename): 避免写一半崩溃/并发截断产生 0 字节 taskqueue.json
 		// —— readState 遇解析失败会回退到空表, 那等于丢整个队列历史 (2026-09-10 加固)。
 		const tmp = `${STATE_FILE}.tmp`;
@@ -582,6 +594,7 @@ export async function readModeStrict() {
 
 async function writeMode(mode) {
 	try {
+		await ensurePluginDataDir();
 		// 原子写 (tmp + rename): 与 taskqueue.json 同纪律, 避免写一半留下残缺 JSON
 		const tmp = `${MODE_FILE}.tmp`;
 		await writeFile(tmp, JSON.stringify(mode, null, 2), "utf8");
@@ -611,6 +624,7 @@ async function writeDispatchSettings(patch) {
 		const v = validateDispatchTemplates(next);
 		if (!v.ok) return { ok: false, error: { code: "bad-request", message: v.errors.join("；") } };
 		try {
+			await ensurePluginDataDir();
 			const tmp = `${DISPATCH_SETTINGS_FILE}.tmp`;
 			await writeFile(tmp, JSON.stringify(next, null, 2), { encoding: "utf8", mode: 0o600 });
 			try { await chmod(tmp, 0o600); } catch { /* 非 root/无权限 ⇒ 忽略（mode 已在 writeFile 生效） */ }
@@ -753,6 +767,32 @@ function isTaskLocked(state, task) {
 /** 列表一行显示用: 压缩连续空白为单空格并去首尾 */
 function oneLine(s) {
 	return String(s ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** 队列任务行文本（v0.15.0 独立性修正）：命令/工具**自带列表**，不依赖横幅渲染器。
+ *  背景：原 `/queue list` 与 `queue_list` 工具只回计数、详情全塞给 notice/banner 横幅
+ *  ⇒ 未装 dsh-notice-banner 时用户"什么都看不到"。横幅仍保留为增强（点行可操作）。
+ *  @param tasks 任务数组；@param opt.limit 最多列几条（默认 20，超出给一行提示）。 */
+function queueTaskLines(tasks, opt = {}) {
+	if (!Array.isArray(tasks) || tasks.length === 0) return ["(队列为空)"];
+	const limit = Number.isInteger(opt.limit) && opt.limit > 0 ? opt.limit : 20;
+	const out = tasks.slice(0, limit).map((t) => {
+		const stateText =
+			t.status === "pending"
+				? t.trigger === "restart"
+					? "待发·重启后"
+					: t.scheduledAt
+						? `待发·定时 ${beijingNowString(new Date(t.scheduledAt)).slice(5, 16)}`
+						: "待发·等低谷"
+				: t.status === "dispatched"
+					? "已派发未执行"
+					: String(t.status ?? "未知");
+		const content = oneLine(t.content);
+		const sess = t.sessionId ? ` · 会话 ${shortSession(t.sessionId)}` : "";
+		return `- #${t.id} [${stateText}] ${content.slice(0, 40)}${content.length > 40 ? "…" : ""}${sess}`;
+	});
+	if (tasks.length > limit) out.push(`…另有 ${tasks.length - limit} 个未列出（完整列表见「任务队列」页）`);
+	return out;
 }
 
 /** 解析 --at 参数: "HH:mm"(下一次) 或 "YYYY-MM-DD HH:mm" */
@@ -2544,6 +2584,11 @@ export async function apply(ctx, config) {
 				const windowsNow = await resolveWindows();
 				const modeNow = await readMode();
 				const peak = effectivePeak(modeNow, windowsNow);
+				const textLines = [
+					`任务队列: ${queueN} 排队中 / ${rest2.length} 历史 · 时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}`,
+					...queueTaskLines([...pending, ...queued]),
+					...(rest2.length ? ["最近历史:", ...queueTaskLines(rest2.slice(-10).reverse())] : [])
+				];
 				// v0.4.3: 横幅文字精简 (历史移到面板底部), openPanel=true 出现即展开手风琴
 				appendQueueBanner(invocation?.agent?.session, {
 					// ★(乙) T18 键1（2026-09-20 用户已签）：带上**宿主发放的同源标识** `commandId`
@@ -2563,7 +2608,7 @@ export async function apply(ctx, config) {
 						"任务列表见下方面板: 点行展开可 编辑/取消/立即派发 (已派发未执行的也可取消)"
 					]
 				});
-				return { kind: "success", text: withCardLine(`任务队列: ${queueN} 排队中 / ${rest2.length} 历史 (详情见横幅面板)`, null, "队列列表") };
+				return { kind: "success", text: withCardLine(textLines.join("\n"), null, "队列列表") };
 			}
 			case "cancel": {
 				const id = parseInt(rest, 10);
@@ -2791,6 +2836,11 @@ export async function apply(ctx, config) {
 			const queued = state.tasks.filter((t) => isQueuedSending(t)); // v0.5.0
 			const done = state.tasks.filter((t) => t.status !== "pending" && !isQueuedSending(t));
 			const queueN = pending.length + queued.length;
+			const textLines = [
+				`任务队列: ${queueN} 排队中 / ${done.length} 历史 · 时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}`,
+				...queueTaskLines([...pending, ...queued]),
+				...(done.length ? ["最近历史:", ...queueTaskLines(done.slice(-10).reverse())] : [])
+			];
 			// v0.4.3: 横幅文字精简 (历史移到面板底部), openPanel=true 出现即展开手风琴
 			appendQueueBanner(exec?.agent?.session, {
 				anchorSeq: anchorSeqFor(exec?.agent?.session),
@@ -2804,7 +2854,7 @@ export async function apply(ctx, config) {
 					"任务列表见下方面板: 点行展开可 编辑/取消/立即派发 (已派发未执行的也可取消)"
 				]
 			});
-			return { text: withCardLine(`任务队列: ${queueN} 排队中 / ${done.length} 历史 (时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}, 详情见横幅面板)`, null, "队列列表") };
+			return { text: withCardLine(textLines.join("\n"), null, "队列列表") };
 		},
 		presentCall: () => ({ card: "generic", title: "查看任务队列", kind: "other" })
 	}));

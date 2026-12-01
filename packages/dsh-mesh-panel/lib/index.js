@@ -21,7 +21,7 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.5.19";
+const VERSION = "0.5.20";
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
 const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set"];

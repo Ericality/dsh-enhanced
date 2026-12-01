@@ -11,7 +11,7 @@ Turn-end cost guard for DSH sessions.
 dsh plugin --profile web add @ericality/dsh-cost-guard@0.3.5
 ```
 
-前置：profile 顶层需已提供 `@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit` 与 `@ericality/dsh-cost-pricing`（单实例）；`@ericality/dsh-cost-tree` 与 `@ericality/dsh-reconcile` 为运行时依赖，随安装自动解决。横幅卡片由 `@ericality/dsh-notice-banner` 渲染。
+依赖自动安装：本包依赖的共享库与运行期库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例。横幅卡片由 `@ericality/dsh-notice-banner` 渲染。
 
 ## 功能
 
@@ -43,7 +43,7 @@ dsh plugin --profile web add @ericality/dsh-cost-guard@0.3.5
 
 ## 与其他插件的关系
 
-- 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-pricing`（profile 顶层单实例）；`@ericality/dsh-cost-tree`、`@ericality/dsh-reconcile`（随包依赖）。
+- 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-pricing`（随装自动带入；顶层复用单实例）；`@ericality/dsh-cost-tree`、`@ericality/dsh-reconcile`（随包依赖）。
 - 被依赖：无。
 - 可选协同：`@ericality/dsh-notice-banner`（渲染横幅卡片；不可用时命令以文本返回结果）。
 

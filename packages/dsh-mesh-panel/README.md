@@ -42,7 +42,7 @@ dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.19
 
 ## 与其他插件的关系
 
-- 依赖：@ericality/dsh-host-compat，以 peer 方式引用。
+- 依赖：@ericality/dsh-host-compat，随装自动带入（profile 顶层复用单实例）。
 - 被依赖：无。
 - 可选协同：无。
 

@@ -1151,6 +1151,15 @@ export async function apply(ctx, config) {
 		} catch (err) { LOG(`probe() 失败 → 退回本地探测: ${String(err?.message ?? err)}`); }
 	}
 	const capBlocked = capBlockedProbe ?? capMissing.filter((k) => BLOCKING.includes(k));
+	// v0.3.6（2026-12-01 独立性修复）：projcache 是宿主投影缓存，全新实例在"还没跑过回合"前本就不存在，
+	// 属"尚未生成"而非能力缺失 ⇒ 不计 missing、不判降级，note 如实说明；缓存出现后自动恢复。
+	// 若首回合后仍取不到（定时重探仍读不到），照旧按真实缺失上报，不静默。
+	let projcachePending = false;
+	if (capMissing.length === 1 && capMissing[0] === "projcache" && capBlocked.length === 0) {
+		projcachePending = true;
+		capMissing = [];
+		capStateProbe = "OK";
+	}
 	let capState = capStateProbe ?? (capBlocked.length ? "BLOCKED" : (capMissing.length ? "DEGRADED" : "OK"));
 	/** 能力缺失的后果文案 (§3 末: 由插件提供 ⇒ 面板"影响哪条功能") + 运行期共享库降级 (§2.3) */
 	const capNoteText = () => {
@@ -1163,6 +1172,7 @@ export async function apply(ctx, config) {
 		if (miss.has("rpcHandle")) consequence.push("缺 rpcHandle ⇒ /costguard-cfg 通道不注册(设置卡读取失败)");
 		if (miss.has("commands")) consequence.push("缺 commands ⇒ /costguard-test 与 /costguard-stats 命令消失");
 		const parts = [];
+		if (projcachePending) parts.push("projcache 尚未生成（宿主投影缓存需首个回合后才有）⇒ 暂不判降级，出现后自动接入");
 		if (consequence.length) parts.push(consequence.join(" · "));
 		if (runtimeDegraded.size) parts.push(`运行期降级(共享库缺失) [${[...runtimeDegraded].join("/")}]: banner-kit 缺 ⇒ 横幅注入停用 · cost-pricing 缺 ⇒ 取价用内联常量(时段按高峰价保守估算) + 投影缓存读取停用(计入 missing.projcache, RD-47) · reconcile 缺 ⇒ 补账路径停用`);
 		// ★ 批 4 件②：**就绪订阅接入状态如实进分片 note**（`#A98` 补充约束②：耗尽不得只 warn 了事）
@@ -1178,6 +1188,22 @@ export async function apply(ctx, config) {
 		writeShard(ctx, entry);
 	}
 	republishCap();
+	// v0.3.6：projcache 生成后自动恢复（5s 轮询重探，成功即重报 OK；插件 dispose 时清）
+	if (projcachePending) {
+		const iv = setInterval(() => {
+			try {
+				if (!projcachePending) { clearInterval(iv); return; }
+				if (!projcacheReadable()) return;
+				projcachePending = false;
+				capMissing = capMissing.filter((k) => k !== "projcache");
+				if (capState === "DEGRADED" && capMissing.length === 0 && !runtimeDegraded.size) capState = "OK";
+				LOG("projcache 已生成 → 适配状态恢复");
+				republishCap();
+			} catch { /* 重探失败不影响主流程 */ }
+		}, 5000);
+		iv.unref?.();
+		ctx.effect(() => () => { try { clearInterval(iv); } catch { /* ignore */ } }, "dsh-cost-guard: projcache 重探清理");
+	}
 	reportDegraded = (reason) => {
 		runtimeDegraded.add(String(reason));
 		// RD-47: 缺 cost-pricing ⇒ 投影缓存读取停用 = §3 `projcache` **真实能力缺失** ⇒ 计入 missing

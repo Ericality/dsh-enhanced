@@ -1467,13 +1467,40 @@ export async function apply(ctx) {
 	}
 	// RD-20 ④: probe 可用 ⇒ 逐字采信其 state/blocked; 不可用 ⇒ 本地按同一清单兜底 (口径一致)
 	const capBlocked = capBlockedProbe ?? capMissing.filter((k) => BLOCKING.includes(k));
-	const capState = capStateProbe ?? (capBlocked.length ? "BLOCKED" : (capMissing.length ? "DEGRADED" : "OK"));
+	// v0.6.5（2026-12-01 独立性修复）：projcache 是宿主投影缓存，全新实例在"还没跑过回合"前本就不存在，
+	// 属"尚未生成"而非能力缺失 ⇒ 不计 missing、不判降级，note 如实说明；缓存出现后自动恢复（定时重探）。
+	let projcachePending = false;
+	if (capMissing.length === 1 && capMissing[0] === "projcache" && capBlocked.length === 0) {
+		projcachePending = true;
+		capMissing = [];
+		capStateProbe = "OK";
+	}
+	let capState = capStateProbe ?? (capBlocked.length ? "BLOCKED" : (capMissing.length ? "DEGRADED" : "OK"));
 	const capNote = capState === "OK" ? "" : "缺 eventTypeRegistry ⇒ 横幅注入停用(写未注册类型会让会话无法加载) · 缺 projcache ⇒ 记账停摆(不写) · 缺 sessionAppend ⇒ 卡片不注入(账本照写) · 缺 rpcHandle ⇒ 卡片实时拉取回退卡内快照";
-	const finalNote = (capBlocked.length ? `${capNote}${capNote ? " ｜ " : ""}路径级阻断(仅停该能力对应路径): ${capBlocked.join(", ")}` : capNote) + (readySubState !== "absent" ? `${capNote ? " ｜ " : ""}就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}` : ""); // 阻断清单＋就绪订阅状态并入面板文案
+	const finalNote = (capBlocked.length ? `${capNote}${capNote ? " ｜ " : ""}路径级阻断(仅停该能力对应路径): ${capBlocked.join(", ")}` : capNote) + (projcachePending ? `${capBlocked.length || capNote ? " ｜ " : ""}projcache 尚未生成（宿主投影缓存需首个回合后才有）⇒ 暂不判降级，出现后自动接入` : "") + (readySubState !== "absent" ? `${capNote || projcachePending ? " ｜ " : ""}就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}` : ""); // 阻断清单＋projcache 待生成＋就绪订阅状态并入面板文案
 	if (capState !== "OK") ctx.logger?.warn?.(`dsh-cost-ledger: 适配状态 ${capState} — 缺能力 [${capMissing.join(", ")}] 阻断 [${capBlocked.join(", ")}]; ${finalNote}`);
 	const capEntry = { id: PLUGIN_ID, version: PLUGIN_VERSION, state: capState, missing: capMissing, blocked: capBlocked, note: finalNote };
 	const reporter = typeof compat?.report === "function" ? compat : (typeof seams?.report === "function" ? seams : null);
 	if (reporter) { try { reporter.report(capEntry); } catch { writeShard(ctx, capEntry); } } else writeShard(ctx, capEntry);
+
+	// v0.6.5：projcache 生成后自动恢复（5s 轮询重探，成功即重报 OK；dispose 时清）
+	if (projcachePending) {
+		const iv = setInterval(() => {
+			try {
+				if (!projcachePending) { clearInterval(iv); return; }
+				if (!projcacheReadable()) return;
+				projcachePending = false;
+				capMissing = capMissing.filter((k) => k !== "projcache");
+				capEntry.missing = capMissing;
+				if (capEntry.state === "DEGRADED" && capMissing.length === 0) capEntry.state = "OK";
+				capEntry.note = `${capEntry.note}${capEntry.note ? " ｜ " : ""}projcache 已生成 → 能力恢复`;
+				if (reporter) { try { reporter.report(capEntry); } catch { writeShard(ctx, capEntry); } } else writeShard(ctx, capEntry);
+				ctx.logger?.info?.("dsh-cost-ledger: projcache 已生成 → 适配状态恢复");
+			} catch { /* 重探失败不影响主流程 */ }
+		}, 5000);
+		iv.unref?.();
+		ctx.effect(() => () => { try { clearInterval(iv); } catch { /* ignore */ } }, "dsh-cost-ledger: projcache 重探清理");
+	}
 
 	/** RD-37/RD-43/RD-26 + **RD-47**(2026-09-13 协调人裁决): 共享库缺失 (晚于 probe 才发现) ⇒ 重报。
 	 *  ⚠️ `missing[]`/`blocked[]`/`state` **只由 §3 能力探测结果决定**(面板 §7 按 §3 语义渲染) ⇒ 共享库名

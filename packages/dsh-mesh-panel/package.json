@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-mesh-panel",
-  "version": "0.5.19",
+  "version": "0.5.20",
   "description": "多端互联面板：双向配对、证书指纹钉住、对端只读日志与地址自动校正。",
   "type": "module",
   "main": "lib/index.js",
@@ -34,8 +34,7 @@
   "peerDependencies": {
     "@deepseek-ai/dsh": "^0.2.2-rc.1",
     "@deepseek-ai/cordis": "~4.1.0",
-    "react": "^18.2.0",
-    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
+    "react": "^18.2.0"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -72,5 +71,8 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
   }
 }

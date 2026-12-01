@@ -3,7 +3,7 @@
 Shared banner event toolkit for DSH plugins.
 横幅共享库：横幅事件类型注册、统一字段校验、替换语义与发送助手，供各插件复用。
 
-把各插件重复的横幅注入逻辑收敛到一处：先幂等注册事件类型，再发送横幅或状态气泡，并提供统一的字段构造、校验、合并与可见性筛选纯函数。库不注册插件、不含客户端 bundle，零第三方依赖，顶层不抛异常；由消费方在 profile 顶层安装。
+把各插件重复的横幅注入逻辑收敛到一处：先幂等注册事件类型，再发送横幅或状态气泡，并提供统一的字段构造、校验、合并与可见性筛选纯函数。库不注册插件、不含客户端 bundle，零第三方依赖，顶层不抛异常；由依赖它的插件随装自动带入（也可在 profile 顶层显式安装以钉版本）。
 
 ## 安装
 
@@ -11,7 +11,7 @@ Shared banner event toolkit for DSH plugins.
 npm i @ericality/dsh-banner-kit@0.1.1
 ```
 
-本包不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装并提供单实例；库经宿主中间件写横幅，消费方应使用动态 `import()` 加载并处理失败。
+本包不注册插件、不含客户端 bundle；随依赖它的插件自动带入，也可在 profile 顶层显式安装以钉版本（保持单实例）；库经宿主中间件写横幅，消费方应使用动态 `import()` 加载并处理失败。
 
 ## 功能
 
@@ -59,7 +59,7 @@ if (!res.ok) console.error(`横幅未发出: ${res.reason}`);
 
 ## 与其他插件的关系
 
-- 依赖：`@ericality/dsh-host-compat`（profile 顶层单实例，动态加载其横幅接口）。
+- 依赖：`@ericality/dsh-host-compat`（随装自动带入；顶层复用单实例，动态加载其横幅接口）。
 - 被依赖：`@ericality/dsh-balance`、`@ericality/dsh-cost-guard`、`@ericality/dsh-cost-ledger`、`@ericality/dsh-sessions-cost` 等发送横幅的插件，以及通知与队列类插件。
 - 可选协同：`@ericality/dsh-notice-banner`（客户端渲染横幅与状态卡片）。
 

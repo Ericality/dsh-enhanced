@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-graceful-restart",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "优雅重启：等所有会话与子 agent 空闲后二次确认再退出，不打断进行中的回合。",
   "type": "module",
   "main": "lib/index.js",
@@ -34,9 +34,7 @@
   "peerDependencies": {
     "@deepseek-ai/dsh": "^0.2.2-rc.1",
     "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
-    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0",
-    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0"
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1"
   },
   "files": [
     "lib",
@@ -67,5 +65,9 @@
       "sessionEvents"
     ],
     "blocked": []
+  },
+  "dependencies": {
+    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
   }
 }

@@ -3,7 +3,7 @@
 Pricing and billing library for DSH cost plugins.
 取价与计费共享库：解析官方定价页、缓存价格并计算费用，零第三方依赖。
 
-为成本族插件提供统一的取价与计费实现，把官方定价页解析、价格缓存、时段判定委托与费用计算收敛到一处。库为纯函数实现，不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装并动态加载。
+为成本族插件提供统一的取价与计费实现，把官方定价页解析、价格缓存、时段判定委托与费用计算收敛到一处。库为纯函数实现，不注册插件、不含客户端 bundle，由依赖它的插件随装自动带入并动态加载（也可在 profile 顶层显式安装以钉版本）。
 
 ## 安装
 
@@ -11,7 +11,7 @@ Pricing and billing library for DSH cost plugins.
 npm i @ericality/dsh-cost-pricing@0.1.2
 ```
 
-本包不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装并提供单实例；消费方应使用动态 `import()` 加载并处理失败。
+本包不注册插件、不含客户端 bundle；随依赖它的插件自动带入，也可在 profile 顶层显式安装以钉版本（保持单实例）；消费方应使用动态 `import()` 加载并处理失败。
 
 ## 功能
 

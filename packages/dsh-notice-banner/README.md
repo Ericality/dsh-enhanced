@@ -12,7 +12,7 @@ Renders cost, queue, notification and ledger events as foldable banner cards ins
 dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.60
 ```
 
-本包以 peer 方式依赖共享底座与横幅工具库，profile 顶层需显式安装并保持单实例：先安装 @ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，再安装本包。
+依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。
 
 ## 功能
 
@@ -34,7 +34,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.60
 
 ## 与其他插件的关系
 
-- 依赖：@ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，均以 peer 方式引用。
+- 依赖：@ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，均随装自动带入（profile 顶层复用单实例）。
 - 被依赖：费用、队列、通知、重启与适配状态等插件写入的横幅事件由本包渲染。
 - 可选协同：与 @ericality/dsh-notify 配合时，通知摘要可写入会话横幅（默认关闭）。
 

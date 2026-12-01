@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-taskqueue",
-  "version": "0.14.6",
+  "version": "0.14.7",
   "description": "客户端任务队列：暂存非紧急指令，在低谷时段、指定时间或宿主重启后自动派发。",
   "type": "module",
   "main": "lib/index.js",
@@ -38,10 +38,7 @@
     "@deepseek-ai/cordis": "~4.1.0",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
     "@deepseek-ai/dsh-llm": "0.2.2-rc.1",
-    "react": "^18.2.0",
-    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0",
-    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
-    "@ericality/dsh-cost-tier": ">=0.1.0 <0.2.0"
+    "react": "^18.2.0"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -86,5 +83,10 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
+    "@ericality/dsh-cost-tier": ">=0.1.0 <0.2.0",
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
   }
 }

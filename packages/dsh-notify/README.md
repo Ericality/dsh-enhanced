@@ -12,7 +12,7 @@ A notification hub that pushes DSH events to Bark devices and Synology Chat with
 dsh plugin --profile web add @ericality/dsh-notify@0.11.7
 ```
 
-本包以 peer 方式依赖共享底座与横幅工具库，profile 顶层需显式安装并保持单实例：先安装 @ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，再安装本包。重启后补推所需的对账库作为普通依赖随包安装，无需单独处理。
+依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。重启后补推所需的对账库作为普通依赖随包安装，无需单独处理。
 
 ## 功能
 
@@ -40,7 +40,7 @@ dsh plugin --profile web add @ericality/dsh-notify@0.11.7
 
 ## 与其他插件的关系
 
-- 依赖：@ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，均以 peer 方式引用；@ericality/dsh-reconcile 作为普通依赖用于重启后补推。
+- 依赖：@ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，均随装自动带入（profile 顶层复用单实例）；@ericality/dsh-reconcile 作为普通依赖用于重启后补推。
 - 被依赖：无。
 - 可选协同：与 @ericality/dsh-notice-banner 配合写入横幅摘要；与登录防护插件配合推送登录一次性码。
 

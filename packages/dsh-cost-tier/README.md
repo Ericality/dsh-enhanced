@@ -3,7 +3,7 @@
 Peak and off-peak pricing rules for DSH cost plugins.
 时段规则共享库：高峰与低谷判定、节假日表与官方定价页锚点解析，纯函数零依赖。
 
-集中提供高峰与低谷时段的唯一判定实现，内置法定节假日表，并解析官方定价页中的时段窗口。库为纯函数实现，不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装。
+集中提供高峰与低谷时段的唯一判定实现，内置法定节假日表，并解析官方定价页中的时段窗口。库为纯函数实现，不注册插件、不含客户端 bundle，由依赖它的插件随装自动带入（也可在 profile 顶层显式安装以钉版本）。
 
 ## 安装
 
@@ -11,7 +11,7 @@ Peak and off-peak pricing rules for DSH cost plugins.
 npm i @ericality/dsh-cost-tier@0.1.1
 ```
 
-本包不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装并提供单实例；消费方应使用动态 `import()` 加载并处理失败。
+本包不注册插件、不含客户端 bundle；随依赖它的插件自动带入，也可在 profile 顶层显式安装以钉版本（保持单实例）；消费方应使用动态 `import()` 加载并处理失败。
 
 ## 功能
 

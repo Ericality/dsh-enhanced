@@ -37,7 +37,7 @@ dsh plugin --profile web add @ericality/dsh-pwa@0.3.5
 
 ## 与其他插件的关系
 
-- 依赖：@ericality/dsh-host-compat，以 peer 方式引用。
+- 依赖：@ericality/dsh-host-compat，随装自动带入（profile 顶层复用单实例）。
 - 被依赖：无。
 - 可选协同：无。
 

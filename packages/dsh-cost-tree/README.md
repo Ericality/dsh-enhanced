@@ -3,7 +3,7 @@
 Session tree usage aggregation library for DSH cost plugins.
 会话树用量聚合共享库：按父会话血缘汇总子 agent 的用量与费用，只读零依赖。
 
-按会话日志首帧中的血缘信息建立会话树索引，把子 agent 的用量汇总到父会话。库只读取宿主会话数据，不写入任何文件，不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装。
+按会话日志首帧中的血缘信息建立会话树索引，把子 agent 的用量汇总到父会话。库只读取宿主会话数据，不写入任何文件，不注册插件、不含客户端 bundle，由依赖它的插件随装自动带入（也可在 profile 顶层显式安装以钉版本）。
 
 ## 安装
 
@@ -11,7 +11,7 @@ Session tree usage aggregation library for DSH cost plugins.
 npm i @ericality/dsh-cost-tree@0.1.2
 ```
 
-本包不注册插件、不含客户端 bundle，由消费方在 profile 顶层安装并提供单实例；消费方应使用动态 `import()` 加载并处理失败。
+本包不注册插件、不含客户端 bundle；随依赖它的插件自动带入，也可在 profile 顶层显式安装以钉版本（保持单实例）；消费方应使用动态 `import()` 加载并处理失败。
 
 ## 功能
 
