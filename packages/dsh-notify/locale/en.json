@@ -3,5 +3,16 @@
     "title": "Notification hub",
     "description": "Pushes turn results, questions and interruptions to your phone and summarizes them in local banners.",
     "detail": "README.md"
+  },
+  "barkPayloadLimit": {
+    "globalLabel": "Bark payload limit per message",
+    "globalUnit": "bytes",
+    "globalHint": "0 = no truncation; default 1800 (Bark rejects the whole message around 2KB in practice); otherwise 512–3900",
+    "deviceLabel": "Payload limit override",
+    "deviceHint": "Leave empty = inherit global; 0 = no truncation for this device; positive integer = override (512–3900)",
+    "truncateMark": "…(truncated)",
+    "truncatedHint": "When over the limit, the body is truncated on UTF-8 code-point boundaries and a marker is appended (title kept first); if the body is emptied and it still overflows, the title is truncated too",
+    "statusColumn": "Last truncated",
+    "healthClass413": "Payload too large"
   }
 }

@@ -5,7 +5,32 @@ window.__ModuleLoader__.load({
 		var exports = module.exports;
 		var React = require("react");
 
-		/* ★0.11.26（P3k）：**客户端版本**（交互卡底部标记与 window 诊断共用一处；只改版本号一处即可）。
+		/* ★0.11.65（2026-12-03，scroll-exact；用户口径「补滚只跟卡片出现绑定，用户自己动了就不补」）：
+		   **把"补滚"收敛为"只补卡片顶出来的那一段"** —— 插件侧不再有"取数落地/尾锚增长"两种主动申报
+		   （它们会让"用户上滚一点点 + 停 2s + 后续 store 落地"重新把位置拉回底）；只保留**卡挂载**与**卡高度增长**
+		   两个来源，判断权全在中间件：中间件按"上一次滚动后的真实 slack ≤1px"决定补不补（host-compat 0.1.11），
+		   插件侧 `intentGateMs`、preSlack 240 预过滤、自建阈值/时间窗全部删除。读者滚回底部由 scroll 监听自然恢复。
+		   行为：卡片出现前读者在底 ⇒ 补一次；读者在卡片出现前后自己动过（哪怕 1px）⇒ 不补、不重试。
+		   0.11.64（历史，2026-12-02，scroll 收敛）：**补滚权收回中间件 hostScroll（契约 §4.11）** —— 本插件 0.11.23 起
+		   自建的整套底部补滚（overlay 留白 + mount/RO/复检 + 近底阈值 + 用户意图窗 + 直接写 scrollTop）整体退役，
+		   与 0.11.19 之前"贴底交中间件"的原始设计合流。插件侧只保留：① 声明式底部空间（只维护自有 spacer）；
+		   ② 唯一申报口 nbRequestFollow(reason)（卡挂载/卡高增长/取数落地/尾锚增长 ⇒ rAF×2 合并一次 ⇒
+		   hostScroll.toBottom({intentGateMs:800,selfSend})）；滚不滚、能不能滚全由中间件 intentBottom 决定
+		   （用户离底持续态 + 惯性突发合并 + selfSend，本插件不再自建判据）。0.11.63 的 240→25 与 away 态补丁
+		   随之删除（其效果由中间件原生提供）。diagnostics: window.__DSH_NOTICE_BOTTOM__（mode:"seam"）。
+		   0.11.63（历史，已被 0.11.64 取代）：**向上滑动总是被拽回底部修复** —— 取数落地补滚（store-landing）
+		   设计口径本是「落地前贴底 ≤25」，0.11.24 起实现误用近底阈值 NB_NEAR_BOTTOM=240，且用户意图窗只有 2s：
+		   用户上滑 100~240px 后停 2s，下一趟 store 落地就写 scrollTop=底（活跃回合 store 落地频繁 ⇒ 总是被拽回）。
+		   修：① store-landing 两处阈值改 NB_STORE_AT_BOTTOM=25（真在底才补）；② 新增持续"用户已离开底部"态
+		   NB_USER_AWAY（意图后按真实 slack 判定，离开期间所有 nudge 一律跳过，直到用户回到底部 slack≤24 或切会话）；
+		   ③ 诊断键 userAway。resize/mount/room 补滚口的 240 阈值与 2s 窗保留，但同样受 away 态阻断。
+		   0.11.62（2026-12-02，P4e-fix）：**队列卡展开任务/编辑框溢出 banner 修复** —— 0.11.46 的固定高度 H3=405
+		   effect 依赖数组引用了在 effect 之后才 var 赋值的 queueTotalNow/historyCount（求值恒 undefined）⇒ 数据到达
+		   不触发重跑 ⇒ 卡根被首帧 405px 锁死，展开单个任务/点「编辑」时手风琴内容与 textarea 溢出卡底（现场 bug）。
+		   修：① effect 移到 pendingCount/historyCount/queueTotalNow 计算之后（依赖取真值，数据到达即重算高度）；
+		   ② 固定高度条件加 expandedId===null（展开手风琴时一律自然高度）；③ 编辑 textarea 补 box-sizing:border-box
+		   （原 content-box 使文字框右越界 +7px）。取数节奏 / 56px 折叠壳 / 家族配色均未动。
+		   0.11.26（P3k）：**客户端版本**（交互卡底部标记与 window 诊断共用一处；只改版本号一处即可）。
 		   0.11.25 的“新卡稳定门”已按仲裁口径整段移除（回到 0.11.24 渲染路径），版本标记能力保留。
 		   0.11.27（P3l）：校准 QueuePanel 固定高度（92→120 / 380→408），见 QueuePanel 高度常量注释。
 		   0.11.28（P3l2）：openPanel（队列列表态）骨架阶段按就绪高度渲染（短常量 +28），修 393→421 台阶。
@@ -77,7 +102,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.11.56";
+		var NB_CLIENT_VER = "0.11.65";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 
 		// =====================================================================
@@ -2172,9 +2197,6 @@ React.useEffect(function () {
 		/** 应用一次取数结果（纯本地、同步、永不 throw） */
 		function applyStoreEntries(entries, sessionId) {
 			var now = Date.now();
-			/* ★0.11.20（P3b ③，P3a 回填）：**取数落地前**记录滚动 slack —— 落地后若"原贴底、新增高度把内容顶下去"
-			   则补滚一次（见 `nbNoteStoreLanded`；只读一行、无副作用）。 */
-			var __nbSlackBefore = nbSlackNow();
 			/* ★`#A65` 修：**版本号必须在本函数末尾（数据真正落库之后）再 +1** ——
 			 *   原来在函数顶部 +1，而本函数有**两次 `notifyStore()`**（第一次在落库前给"锚点重算"用）：
 			 *   第一次通知里订阅者按**旧 storeState** 建了回合级缓存（key=新的 rev）⇒ 第二次通知（数据已落库）
@@ -2221,9 +2243,8 @@ React.useEffect(function () {
 			//   ② 保活订阅复评（锚点订阅数为 0 ⇒ 挂上，保证**取数不停摆**）
 			odPersist();
 			odKeepAliveEnsure();
-			/* ★0.11.20（P3b ③）：**取数落地后**（两次 notifyStore 与 storeRev 均已跑完）→ rAF×2 检查是否补滚。 */
-			nbNoteStoreLanded(__nbSlackBefore, sessionId);
-			/* ★0.11.30（P3n）：取数落地后重算最近交互卡的 room（宿主/数据增长后卡底是否已纳入可滚范围）。 */
+			/* ★0.11.65：取数落地**不再**主动申报补滚 —— 卡片真正挂载/长高时由 RO 走 nbRequestFollow；
+			   这样"用户上滚一点点后，后续 store 落地"不会被当成补滚理由。 */			/* ★0.11.30（P3n）：取数落地后重算最近交互卡的 room（宿主/数据增长后卡底是否已纳入可滚范围）。 */
 			try { nbRoomEnsureLast(); } catch (eRmL) { /* 忽略 */ }
 		}
 		/** 取数（经既有 `/host-compat` → `notice/list`；失败 ⇒ 计数 + 静默，旧快照保留） */
@@ -4188,28 +4209,14 @@ React.useEffect(function () {
 				} catch (eTL) { /* 忽略 */ }
 			}
 
-			/* ★0.11.46（P4e）：**默认 3 条固定高度 H3=405** —— 展开 + openPanel + 当前显示行数 ≤3 时给卡根
-			   height/minHeight=405（border-box）；>3（点“再显示 20 条”）取消固定高度、按内容动态增长；
-			   折叠/卸载时清理。直接操作卡根 inline style（React 卡根 style 不含 height，重渲染不会覆盖）。 */
-			var cardRootRef = React.useRef(null);
-			React.useEffect(function () {
-				try {
-					var el = cardRootRef.current;
-					if (!el || !el.closest) return undefined;
-					var cardEl = el.closest("[data-notice-card-id]");
-					if (!cardEl) return undefined;
-					var rowsShown = Math.min(queueShown, queueTotalNow) + Math.min(histShown, historyCount);
-					if (openPanelMode && rowsShown <= 3) {
-						cardEl.style.height = QUEUE_CARD_H3 + "px";
-						cardEl.style.minHeight = QUEUE_CARD_H3 + "px";
-						cardEl.style.boxSizing = "border-box";
-					} else {
-						cardEl.style.height = "";
-						cardEl.style.minHeight = "";
-					}
-					return function () { try { cardEl.style.height = ""; cardEl.style.minHeight = ""; } catch (eC0) { /* 忽略 */ } };
-				} catch (eH0) { return undefined; }
-			}, [openPanelMode, queueShown, histShown, queueTotalNow, historyCount]);
+			/* ★0.11.62（2026-12-02，P4e-fix）：固定高度 effect 的**原位置**（0.11.46–0.11.61）在
+			   `queueTotalNow` / `historyCount` 的 var 赋值之前，依赖数组求值时两者恒为 undefined
+			   ⇒ 数据到达（行数 0 → N）不触发 effect 重跑：首帧 data=null 时 rowsShown=0 ≤3 写入
+			   cardRoot height/minHeight=405px 后**永不解除**，一旦展开单个任务/点「编辑」，手风琴内容
+			   与编辑 textarea 就溢出 banner 卡片下缘（用户 2026-12-02 现场 bug）。
+			   ⇒ 本 effect 已整体移到下方 `ordered`/pendingCount/historyCount/queueTotalNow 计算之后
+			   （依赖取真值），并加 `expandedId === null` 条件（展开手风琴时一律自然高度）。
+			   旧变量位置保留说明，确保 hot-update 时 debugger 不误命中旧代码。 */
 			/* ★0.11.44（P4b）：**订阅模块级队列 store**（不再在组件内持有单飞 promise/代际守卫 —— 那会静默丢结果）。
 			   首帧先读缓存；无缓存显示骨架；失败（3 次尝试后）所有无数据面板显示错误态。 */
 			var sidRef = React.useRef(queueStoreSid());
@@ -4325,6 +4332,32 @@ React.useEffect(function () {
 			var queueSeen = 0;
 			var histSeen = 0;
 			var queueTotalNow = pendingCount;
+			/* ★0.11.62（2026-12-02，P4e-fix）：**默认 3 条固定高度 H3=405** —— 展开 + openPanel +
+			   当前显示行数 ≤3 **且没有展开中的任务**时给卡根 height/minHeight=405（border-box）；
+			   >3（点二合一展开列表）或任一任务手风琴展开时取消固定高度、按内容动态增长；
+			   折叠/卸载时清理。直接操作卡根 inline style（React 卡根 style 不含 height，重渲染不会覆盖）。
+			   ⚠️ 位置必须在 pendingCount/historyCount/queueTotalNow 赋值之后（0.11.62 修）：
+			   依赖数组里引用的变量若在 effect 调用之后才 var 赋值，求值恒为 undefined ⇒ 数据到达不触发重跑
+			   ⇒ 卡根被首帧 405px 锁死、展开/编辑内容溢出 banner。 */
+			var cardRootRef = React.useRef(null);
+			React.useEffect(function () {
+				try {
+					var el = cardRootRef.current;
+					if (!el || !el.closest) return undefined;
+					var cardEl = el.closest("[data-notice-card-id]");
+					if (!cardEl) return undefined;
+					var rowsShown = Math.min(queueShown, queueTotalNow) + Math.min(histShown, historyCount);
+					if (openPanelMode && expandedId === null && rowsShown <= 3) {
+						cardEl.style.height = QUEUE_CARD_H3 + "px";
+						cardEl.style.minHeight = QUEUE_CARD_H3 + "px";
+						cardEl.style.boxSizing = "border-box";
+					} else {
+						cardEl.style.height = "";
+						cardEl.style.minHeight = "";
+					}
+					return function () { try { cardEl.style.height = ""; cardEl.style.minHeight = ""; } catch (eC0) { /* 忽略 */ } };
+				} catch (eH0) { return undefined; }
+			}, [openPanelMode, queueShown, histShown, queueTotalNow, historyCount, expandedId]);
 			var moreBtnStyle = { marginLeft: "auto", fontSize: 11, padding: "0 8px", lineHeight: "20px", borderRadius: 7, background: "var(--dsh-btn-bg)", border: "1px solid var(--dsh-glass-bd)", color: "var(--dsw-alias-label-primary, #eceff4)", cursor: "pointer", fontWeight: 600, fontFamily: "inherit", flex: "none", transition: "all .2s ease" };
 
 			return React.createElement(
@@ -4490,7 +4523,9 @@ React.useEffect(function () {
 														onChange: function (e) { setDraft(e.target.value); },
 														rows: 3,
 														style: {
-															width: "100%", minHeight: 60, fontSize: 12.5, fontFamily: "inherit", lineHeight: 1.5,
+															/* ★0.11.62（2026-12-02）：补 box-sizing:border-box —— 原 width:100% + padding:6/8 +
+															   border 是 content-box ⇒ 文字框比 .dsh-qcard 内容区宽 18px（实测右越界 +7px），窄屏贴边/溢出。 */
+															boxSizing: "border-box", width: "100%", maxWidth: "100%", minHeight: 60, fontSize: 12.5, fontFamily: "inherit", lineHeight: 1.5,
 															color: "var(--dsw-alias-label-primary, #eceff4)", background: "var(--dsh-code-bg)",
 															border: "1px solid " + p.border, borderRadius: 6, padding: "6px 8px", resize: "vertical"
 														}
@@ -5535,58 +5570,16 @@ React.useEffect(function () {
 	function nsFoldStateKey(sessionId, seq) { try { return String(sessionId == null ? "" : sessionId) + "#" + String(seq == null ? "" : seq); } catch (e) { return ""; } }
 	function nsFoldExpandedGet(k) { try { return nsFoldExpandedMap[String(k)] === true; } catch (e) { return false; } }
 	function nsFoldExpandedSet(k, v) { try { nsFoldExpandedMap[String(k)] = !!v; } catch (e) { /* 忽略 */ } }
-	/* ★notice-scroll 步 2（2026-10-11；用户签字）——**浮层/留白带已删**，贴底改由**中间件补滚**承担：
-	   唯一调用点 = 尾锚**渲染完成后**（`rAF×2`）调一次 `hostScroll.toBottom({source,intentGateMs:800})`。
-	   `hostScroll` 取不到 ⇒ **只丢补滚、卡片照常渲染**（`ENV §一.6②`：如实降级、禁 legacy 直连兜底）。
-	   `NS_SEAM_GATE_MS = 800` 为**契约 §4.11 常数**（非宿主既有值）⇒ 变更须同批改契约本节；
-	   并纳入**回退阶梯＝状态复位**口径（本件**不新增** localStorage 键）。 */
-	var NS_SEAM_GATE_MS = 800;
-	var nsSeamPrevN = {}, nsSeamLog = [], nsSeamReqPending = false;
+	/* ★notice-scroll 步 2（2026-10-11；用户签字）——**浮层/留白带已删**，贴底跟随由**中间件补滚**承担：
+	   0.11.65 起插件侧只保留 card-mount / card-grow 两个申报来源；"是否补"全由中间件按真实 slack 判定
+	   （host-compat 0.1.11），本件不再维护闸门/时间窗/预过滤常数。`hostScroll` 取不到 ⇒ 只丢补滚、
+	   卡片照常渲染（`ENV §一.6②`：如实降级、禁 legacy 直连兜底；不新增 localStorage 键）。 */
+	var nsSeamLog = [];
 	function nsSeamService() { try { var c = pluginCtx; return (c && c.get) ? (c.get("hostScroll", false) || null) : null; } catch (e) { return null; } }
-	function nsSeamLogPush(o) { try { nsSeamLog.push(o); if (nsSeamLog.length > 200) nsSeamLog.shift(); } catch (e) { /* 忽略 */ } }
-	/** 纯函数：**该不该补滚** ＝ 只看"该锚点条目数是否增长"（首见键 `prev=-1` ⇒ 不触发 ＝ 旧语义，不变）。 */
-	function nsSeamShouldFire(prev, n) { try { return (prev >= 0 && n > prev); } catch (e) { return false; } }
-	/** ★修2(b)（2026-10-13；用户裁定「**自身发送 ⇒ 一律跟到底** vs **外来源 ⇒ 仍受闸门保护**」）：
-	 *  旧实现**不能区分**（`source` 只做类型校验、零分支 `hc client.js:634`；闸门只吃 `intentBottom` `:640`）。
-	 *  本件的区分点：**消费方申报 `selfSend`**，取值来自中间件新增的**输入身份面** `inputs()`
-	 *  （层1：输入面**记身份** —— 「提交类输入」＝ `keydown`＋`Enter`，非 `shiftKey`／非 `isComposing`；
-	 *  其后一旦出现**非提交类输入**（`wheel`/`touchstart`/`touchmove`/`pointerdown`/非 Enter 的 `keydown`）
-	 *  ⇒ **自身发送窗口关闭**）。**取不到／形状不合 ⇒ 恒 `false` ＝ 旧行为**（新键缺省值 = 旧行为）。 */
-	function nsSeamSelfSend(svc) {
-		try {
-			if (!svc || typeof svc.inputs !== "function") return false;
-			var r = svc.inputs();
-			return !!(r && r.ok === true && r.selfSend === true);
-		} catch (e) { return false; }
-	}
-	function nsCallScrollSeam(isTail, n, key) {
-		try {
-			/* ★修2(a)（2026-10-13）：**非尾栈也要补滚** —— 旧实现首行 `if (!isTail) return;` ⇒ 插卡落非尾栈
-			   **一次都不补滚**（段1 §A-2 实测：8s 内 4 次卡渲染、前 3 次零补滚、`slack` 722→**1166px**）。
-			   现**取消该早退**：`isTail` 只作**日志字段**（可观测），**不再作闸门**；"该不该滚"由
-			   ① 意图闸门（中间件 `hc:640`，外来源仍受保护）＋ ② 本节"只看增长"共同决定。
-			   ★同一帧内多次增长 ⇒ **合并为一次**（补滚是"到底"，重复无意义；调用面有界、可判据）。 */
-			var svc = nsSeamService();
-			if (!svc || typeof svc.toBottom !== "function") { nsSeamLogPush({ t: Date.now(), skipped: "service-missing", tail: !!isTail, n: n }); return; }
-			try { if (typeof svc.read === "function") svc.read(); } catch (eR) { /* 只读失败不影响后续（read() 只为尽早挂监听） */ }
-			var k = String(key == null ? "" : key);
-			var prev = (nsSeamPrevN[k] === undefined) ? -1 : nsSeamPrevN[k];
-			var grew = nsSeamShouldFire(prev, n);
-			nsSeamPrevN[k] = n;
-			/* ★修2(a)：**早退必写日志**（旧实现两条早退都不写日志 ⇒ `seamN=0` 无法唯一区分是 `!isTail` 还是
-			   `!grew`，见段1 §E-2「未核」）—— 现两条早退各自留痕，`tail` 字段一并记录。 */
-			if (!grew) { nsSeamLogPush({ t: Date.now(), skipped: "no-grow", tail: !!isTail, n: n, prev: prev }); return; }
-			if (nsSeamReqPending) { nsSeamLogPush({ t: Date.now(), skipped: "coalesced", tail: !!isTail, n: n }); return; }
-			nsSeamReqPending = true;
-			requestAnimationFrame(function () { requestAnimationFrame(function () {
-				nsSeamReqPending = false;
-				try { var ss = nsSeamSelfSend(svc); nsSeamLogPush({ t: Date.now(), tail: !!isTail, n: n, selfSend: ss, r: svc.toBottom({ source: "notice-banner", intentGateMs: NS_SEAM_GATE_MS, selfSend: ss }) }); }
-				catch (e2) { nsSeamLogPush({ t: Date.now(), err: String((e2 && e2.message) || e2) }); }
-			}); });
-		} catch (e) { /* 加载期 inert：绝不抛 */ }
-	}
+	/* ★0.11.65：申报口只剩 nbRequestFollow（卡挂载/卡高增长）；原 tail-grow 与 selfSend 判定随
+	   "只补卡片那一小段"口径一并删除，nsSeamState 不再报 gateMs。 */
 	/** 只读自证面（VM 场/J 判据用；**不写宿主、不写 localStorage**） */
-	function nsSeamState() { try { var svc = nsSeamService(); return { hasService: !!svc, shapeOk: nsSeamShapeOk(svc), gateMs: NS_SEAM_GATE_MS, steadyMs: NS_SEAM_STEADY_MS, ticks: nsSeamRep.ticks, lastTickAt: nsSeamRep.lastTickAt, lastReported: nsSeamRep.last, log: nsSeamLog.slice(-40) }; } catch (e) { return { hasService: false, gateMs: NS_SEAM_GATE_MS, log: [] }; } }
+	function nsSeamState() { try { var svc = nsSeamService(); return { hasService: !!svc, shapeOk: nsSeamShapeOk(svc), mode: "card-exact-bottom", steadyMs: NS_SEAM_STEADY_MS, ticks: nsSeamRep.ticks, lastTickAt: nsSeamRep.lastTickAt, lastReported: nsSeamRep.last, log: nsSeamLog.slice(-40) }; } catch (e) { return { hasService: false, mode: "card-exact-bottom", log: [] }; } }
 	try { if (typeof window !== "undefined" && (function () { try { return String(localStorage.getItem("dsh-host-scroll-debug") || "") === "1"; } catch (e) { return false; } })()) window.__nsSeam = nsSeamState; } catch (e) { /* 忽略 */ }   /* ★调试面默认关闭（2026-10-13 #A577 ③） */
 	/* ★`#A581` ①（路线 1 · **应用侧自报**；2026-10-13）：把**客户端面服务** `hostScroll` 的**取用结果**回传给本插件 host 半
 	   ⇒ host 半写**自有分片**（§4.10）⇒ `buildStatus().plugins[notice-banner].state` 与面板**如实**反映"补滚停用"
@@ -5626,7 +5619,7 @@ React.useEffect(function () {
 		return { service: "ok", host: host.ok ? "ok" : "missing", reason: host.ok ? null : host.reason, ok: host.ok };
 	}
 	/** ★F1（2026-10-13 `#A583` ①）：**尾锚无内容也必须挂监听** —— `read()` 是中间件挂监听的**唯一**入口，
-	 *  本函数**不依赖**"卡片有没有内容"（与 `nsCallScrollSeam` 的 `grew`／无内容早退**彻底解耦**）。 */
+	 *  本函数**不依赖**"卡片有没有内容"（与已删除的尾锚 grew 判定彻底解耦）。 */
 	function nsSeamAttach() {
 		try {
 			var svc = nsSeamService();
@@ -5734,50 +5727,27 @@ React.useEffect(function () {
 			style: { display: "flex", flexDirection: "column", cursor: "pointer" }
 		}, edges, body, countSign);
 	}
-	/* ═══ ★0.11.23（P3e，现场截图回填）：**实测全部底部浮层 + 预留底部滚出空间** ─────────────────────────
-	   前因（用户 2026-11-28 截图 08:37/08:38，已强刷 0.11.22）：底部遮挡不止快捷条与输入框，还有一个
-	   "任务 1 进行中 · 5 待处理" 的任务条（taskqueue 浮层），三层叠合约 200px；卡在最后一行时被三层裁掉，
-	   且滚到最底（scrollTop 已最大）时再补滚也被夹住 ⇒ 滑动也露不全，要等布局变化。
-	   ⇒ 本版口径（替换 querySelector 单点测量）：
-	   A. **overlayTop 用 elementFromPoint 扫描**：取滚动容器 rect 中心 x，从 bottom−1 向上每 4px 采样（上限 360px）；
-	      命中容器外元素或容器自身（其下无内容）⇒ 视为遮挡层继续上移；首个命中"滚动容器内容流内元素"处
-	      overlayTop=y+1、overlayH=scrollRect.bottom−overlayTop；超限未命中 ⇒ overlaySrc=fallback、overlayFallback+1。
-	   B. **底部滚出空间补偿**：量滚动内容现有 padding-bottom（nativePad），need=max(0, overlayH−nativePad+16)；
-	      need>0 时在滚动内容流末尾维护 `<div data-notice-bottom-spacer>`（height=need、display block、
-	      pointer-events none、只加在流末、不入卡片）；多时收缩/移除；用 ResizeObserver 观察滚动容器/内容流/
-	      已发现的浮层元素并重算；切会话或最后一张交互卡卸载时移除。目标：滚到底时最后一行（含我们的卡）完整
-	      露在 overlayTop 之上；不改宿主已有结构，只加一个可识别 spacer。
-	   C. 补滚沿用给交互卡：mount/RO/+250ms/+600ms/+1200ms 复检，overlayTop 每次现算；
-	      needScroll=min(600, cardBottom−overlayTop)；近底 slack≤120；写 scrollTop += needScroll；
-	      同卡 500ms 一次；上翻 farSkip 不滚；卡完整即取消剩余复检定时器。
-	   D. 遥测：RENDER 上报 payload 增加 bottom 快照（≤1KB，debug 位开时）；键名见 storeBottomSnapshot。
+	/* ═══ 0.11.64（2026-12-02，scroll 收敛）：**底部补滚权撤回中间件 hostScroll（契约 §4.11）** ────────────
+	   历史：0.11.23（P3e）起本插件自建了整套"底部浮层留白 + 卡底补滚"（overlay 扫描、spacer、mount/RO/复检、
+	   近底阈值、用户意图窗、直接写 scrollTop）；而 0.11.19 之前的设计是「浮层/留白带已删、贴底交中间件」。
+	   两套并存后，0.11.24 抬阈值、0.11.29 加 2s 意图窗、0.11.63 再加 away 态，均属在插件里重建中间件已有的
+	   intentBottom（用户离底持续态 / 惯性突发合并 / selfSend）。⇒ 本版退役自建补滚的写滚动/意图/复检部分，
+	   插件侧只保留两块：
+	   A. **声明式底部空间**（overlay 扫描 + 流末 spacer + 卡底可滚空间）——只维护自有 spacer，**不写 scrollTop、
+	      不听用户输入**，让卡片永远能被手动滚到输入区/快捷条上方；
+	   B. **唯一申报口** nbRequestFollow(reason)：卡挂载 / 卡高度增长 / 取数落地 / 尾锚增长后 rAF×2 合并一次，
+	      调 hostScroll.toBottom({source,intentGateMs:800,selfSend})；**滚不滚由中间件 intentBottom 决定**
+	      （用户上滑离开底部后持久 false，只有用户自己滚回底部或自己发消息才恢复）——插件不再自建判据。
+	   服务缺失 ⇒ 只丢补滚、卡片照常渲染（ENV §一.6②：禁 legacy 直连兜底；面板「滚动补滚：停用」既有口径）。
 	   回滚：localStorage `dsh-notice-bottom-reveal="0"` 关补滚；`dsh-notice-bottom-spacing="1"` 可再开旧间距。 */
 	var NB_BOTTOM_SPACING_KEY = "dsh-notice-bottom-spacing";   /* 缺省关（0.11.23 起由 spacer 承担）；"1"=开旧间距 */
 	var NB_BOTTOM_REVEAL_KEY = "dsh-notice-bottom-reveal";     /* 缺省/其它=开；"0"=关（补滚回滚位） */
-	var NB_BOTTOM_DIAG = { spacingOn: false, revealOn: true, measures: 0, overlayTop: null, overlaySrc: null, overlayH: null, nativePad: null, spacerH: 0, overlayFallback: 0, scrollBottom: null, overlapPx: 0, appliedPx: 0, composerH: 0, nudges: 0, resizeNudges: 0, mountNudges: 0, storeChecks: 0, skipped: 0, farSkip: 0, throttled: 0, merged: 0, revealRetry: 0, userIntent: 0, skipUserN: 0, retryCancelN: 0, lastScrollWriteAt: 0, overlapNudge: 0, lastRetryAt: 0, lastNudgeAt: 0, lastNudge: null, lastReason: null, lastKey: null, lastCardId: null, lastNeed: null, lastBeforeSlack: null, lastAfterSlack: null, ancestorClip: null };
+	var NB_BOTTOM_DIAG = { spacingOn: false, revealOn: true, measures: 0, overlayTop: null, overlaySrc: null, overlayH: null, nativePad: null, spacerH: 0, overlayFallback: 0, scrollBottom: null, overlapPx: 0, appliedPx: 0, composerH: 0, overlapNudge: 0, ancestorClip: null,
+		/* 0.11.64 收敛后：补滚只经中间件（申报/发送/合并/跳过/服务缺失 + 末次中间件回执） */
+		followReq: 0, followSent: 0, followMerged: 0, followSkipped: 0, seamMissing: 0, lastFollowAt: 0, lastReason: null, lastNudge: null, lastSeam: null, lastCardId: null, roomNeeded: null, roomSpacerH: 0, nudges: 0 };
 	try { if (typeof window !== "undefined") window.__DSH_NOTICE_BOTTOM__ = NB_BOTTOM_DIAG; } catch (eNB0) { /* 无 window ⇒ 只留模块态 */ }
-	var NB_REVEAL_PENDING = false;   /* 取数落地合并窗口：同一帧多次触发只排一次 rAF×2 */
-	var NB_STORE_WANT = null;        /* 待处理的取数落地请求 { beforeSlack, sid }（同帧只留首个） */
-	var NB_RS_LAST_AT = 0;           /* resize/mount 面 100ms 节流时间戳 */
-	var NB_RS_TIMER = null;          /* 节流尾随定时器（窗口内请求合并为窗口末一次） */
-	var NB_RS_PENDING = null;        /* 节流尾随待执行 { key, el, tag } */
-	var NB_RS_CARD_AT = {};          /* 卡键 → 上次补滚时间（同一卡 500ms 内最多一次） */
-	var NB_RETRY_DELAYS = [250, 700];   /* 0.11.29（P3m）：复检降为两次（250/700）—— 用户上滑时不再被 1.2s 复检反复拽回 */
-	/* ★0.11.29（P3m，用户验收：卡立刻出现但“滑动不了/滑下去还要等”）——**补滚绝不抢用户滚动**：
-	   在滚动容器上捕获用户滚动意图（wheel/touchstart/touchmove/pointerdown + PageUp/PageDown/ArrowUp/ArrowDown/
-	   Space/Home/End keydown）⇒ 写 NB_USER_INTENT_AT；任何 nudge 前若“卡挂载后有过意图”或距最近意图 <2000ms
-	   ⇒ 跳过并计 skip:user-scroll，同时取消全部待执行复检；写 scrollTop 另有 300ms 写入节流。
-	   同一卡最多补 1 次（补完即取消剩余复检）；无意图时行为与 0.11.24 一致（仍贴底补滚）。 */
-	var NB_USER_INTENT_WINDOW_MS = 2000;   /* 意图后静默窗（ms）：窗内一律不抢滚 */
-	var NB_SCROLL_WRITE_MIN_MS = 300;      /* 两次写 scrollTop 的最小间隔（ms） */
-	var NB_USER_INTENT_AT = 0;             /* 最近一次用户滚动意图时刻（0=无） */
-	var NB_LAST_SCROLL_WRITE_AT = 0;       /* 最近一次写 scrollTop 时刻（写入节流用） */
-	var NB_CARD_MOUNT_AT = {};             /* 卡键 → 挂载时刻（判“卡挂载后是否有过用户意图”） */
-	var NB_INTENT_BOUND_EL = null;         /* 意图监听已绑定的滚动容器（换容器自动重绑） */
-	var NB_INTENT_HANDLER = null;          /* 意图监听函数（卸载/切会话解绑用） */
-	var NB_NEAR_BOTTOM = 240;        /* 0.11.24：距底 ≤240px 视为"接近底部"，卡到达时贴底（用户上翻更远不抢滚） */
-	var NB_SCROLL_NEAR = 4;          /* 已在底（slack≤4）⇒ 无需补滚 */
-	var NB_RETRY_TIMERS = {};        /* 卡键 → [timer ids]（卸载/卡完整/重排时清理） */
+	var NB_FOLLOW_PENDING = false;   /* rAF×2 合并窗口：同一帧多次申报只发一次 toBottom */
+	var NB_CARD_HEIGHT = {};         /* 卡键 → 上次高度（RO 只在"增长"时申报，收缩不补） */
 	var NB_SCAN_STEP = 4;            /* elementFromPoint 扫描步长（px） */
 	var NB_SCAN_MAX = 360;           /* 扫描上限（px）：覆盖三层浮层约 200px + 余量 */
 	var NB_SPACER_EL = null;         /* 底部滚出空间 spacer（流末，data-notice-bottom-spacer） */
@@ -5786,16 +5756,28 @@ React.useEffect(function () {
 	var NB_SPACER_CANDS = [];        /* 已发现遮挡层元素（≤6；RO 观察用） */
 	var NB_SPACER_WIN = null;        /* window resize 监听（无 ResizeObserver 时兜底） */
 	var NB_CARD_MOUNTED = 0;         /* 交互卡挂载计数：归零 ⇒ 移除 spacer */
-	var NB_LAST_CARD_EL = null;      /* 最近一张交互卡根元素（遥测/ancestorClip 用） */
+	var NB_LAST_CARD_EL = null;      /* 最近一张交互卡根元素（遥测/ancestorClip 用） */	var NB_LAST_CARD_EL = null;      /* 最近一张交互卡根元素（遥测/ancestorClip 用） */
 	/** 开关读取：`"0"` ⇒ 假、`"1"` ⇒ 真、其余 ⇒ 缺省（缺省值由调用方给；缺省语义＝回滚位口径）。 */
 	function nbSwitchOn(key, dflt) {
 		try { var v = window.localStorage ? window.localStorage.getItem(key) : null; if (v === "0") return false; if (v === "1") return true; } catch (e) { /* 忽略：无 localStorage ⇒ 用缺省 */ }
 		return dflt;
 	}
-	function nbScrollEl() { try { return document.querySelector("[data-conversation-scroll]"); } catch (e) { return null; } }
-	/** 当前滚动 slack（px）：scrollHeight - scrollTop - clientHeight；取不到 ⇒ null。 */
-	function nbSlackNow(sc) {
-		try { var el = sc || nbScrollEl(); if (!el) return null; return Math.max(0, Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)); } catch (e) { return null; }
+	/** 0.11.64：滚动容器**只读几何**解析 —— 从自有卡节点向上找"确实可滚"的祖先（不查宿主
+	 *  `data-conversation-scroll` 属性；与中间件 hsScroller 同口径）。滚动**写/意图判断**一律走中间件，
+	 *  本函数只服务 spacer 与遮挡几何量取。 */
+	function nbScrollEl() {
+		try {
+			if (typeof document === "undefined" || !document.querySelector) return null;
+			var n = null;
+			try { n = document.querySelector("[data-notice-banner]"); } catch (eS) { n = null; }
+			if (!n) n = NB_LAST_CARD_EL || null;
+			while (n && n.nodeType === 1) {
+				var st = getComputedStyle(n);
+				if (/(auto|scroll)/.test(String(st.overflowY)) && (n.scrollHeight - n.clientHeight) > 1) return n;
+				n = n.parentElement;
+			}
+			return null;
+		} catch (e) { return null; }
 	}
 	function nbRevealOn() { try { NB_BOTTOM_DIAG.revealOn = nbSwitchOn(NB_BOTTOM_REVEAL_KEY, true); } catch (e) { NB_BOTTOM_DIAG.revealOn = true; } return NB_BOTTOM_DIAG.revealOn; }
 	/** 老口径（保留作扫描失败时的抢救量取）：composer 输入卡 / qi-strip 顶。 */
@@ -5998,182 +5980,50 @@ React.useEffect(function () {
 			nbSpacerEnsureObs(nbScrollEl(), nbSpacerFlowEl(nbScrollEl()));
 		} catch (e) { /* 忽略 */ }
 	}
-	function nbRetryCancel(key) {
+	/* ★0.11.65（2026-12-03）：**唯一补滚申报口** —— 只由"卡挂载/卡长高"触发（见下两函数），rAF×2 合并一次；
+	   是否补、补不补由中间件按"上一次滚动后的真实 slack ≤1px"判定（读者不在底 ⇒ did:false，不重试、无时间窗）。 */
+	function nbRequestFollow(reason) {
 		try {
-			var t = NB_RETRY_TIMERS[key];
-			if (t && t.length) { for (var i = 0; i < t.length; i++) { try { clearTimeout(t[i]); } catch (e0) { /* 忽略 */ } } }
-			delete NB_RETRY_TIMERS[key];
+			var why = String(reason || "follow");
+			NB_BOTTOM_DIAG.followReq += 1;
+			NB_BOTTOM_DIAG.lastReason = why;
+			if (!nbRevealOn()) { NB_BOTTOM_DIAG.followSkipped += 1; return; }
+			var svc = (typeof nsSeamService === "function") ? nsSeamService() : null;
+			if (!svc || typeof svc.toBottom !== "function") { NB_BOTTOM_DIAG.seamMissing += 1; NB_BOTTOM_DIAG.lastNudge = "seam-missing"; return; }
+			if (NB_FOLLOW_PENDING) { NB_BOTTOM_DIAG.followMerged += 1; return; }
+			NB_FOLLOW_PENDING = true;
+			requestAnimationFrame(function () {
+				requestAnimationFrame(function () {
+					NB_FOLLOW_PENDING = false;
+					try {
+						var s2 = (typeof nsSeamService === "function") ? nsSeamService() : null;
+						if (!s2 || typeof s2.toBottom !== "function") { NB_BOTTOM_DIAG.seamMissing += 1; NB_BOTTOM_DIAG.lastNudge = "seam-missing"; return; }
+						var r = null;
+						try { r = s2.toBottom({ source: "notice-banner" }); } catch (eT) { r = { ok: false, reason: "host-error" }; }
+						NB_BOTTOM_DIAG.followSent += 1;
+						NB_BOTTOM_DIAG.lastFollowAt = Date.now();
+						NB_BOTTOM_DIAG.lastSeam = r ? { ok: r.ok !== false, did: r.did === true, gated: r.gated || null, reason: r.reason || null, lastSlack: (r && r.lastSlack !== undefined ? r.lastSlack : null) } : null;
+						NB_BOTTOM_DIAG.lastNudge = (r && r.ok === false) ? ("seam-" + String(r.reason || "error")) : ("seam:" + (r && r.did ? "did" : String((r && r.gated) || "no-op")));
+						if (r && r.did) NB_BOTTOM_DIAG.nudges += 1;
+					} catch (e2) { /* 补滚申报失败绝不影响渲染 */ }
+				});
+			});
 		} catch (e) { /* 忽略 */ }
 	}
-	function nbRetryCancelAll() {
-		try { for (var k in NB_RETRY_TIMERS) { if (Object.prototype.hasOwnProperty.call(NB_RETRY_TIMERS, k)) nbRetryCancel(k); } } catch (e) { /* 忽略 */ }
+	/** 卡挂载/高度增长时申报补滚（收缩不补；高度纪录在插件侧，避免每次 RO 都打中间件）。 */
+	function nbNoteCardMounted(key, el) {
+		try { NB_CARD_HEIGHT[String(key || "")] = 0; } catch (e0) { /* 忽略 */ }
+		nbRequestFollow("card-mount");
 	}
-	/** C 面：延时复检（+250/+600/+1200ms）——宿主浮层布局可能晚于卡挂载定格，故定时重扫/重补。 */
-	function nbRetryArm(key, el) {
+	function nbNoteCardResize(key, el) {
 		try {
-			if (!key || !el) return;
-			nbRetryCancel(key);
-			var ids = [];
-			for (var i = 0; i < NB_RETRY_DELAYS.length; i++) {
-				ids.push(setTimeout(function () {
-					try { nbRetryCheck(key, el); } catch (e) { /* 忽略 */ }
-				}, NB_RETRY_DELAYS[i]));
-			}
-			NB_RETRY_TIMERS[key] = ids;
+			if (!el) return;
+			var k = String(key || "");
+			var h = Math.round(Number(el.offsetHeight) || 0);
+			var prev = Number(NB_CARD_HEIGHT[k] || 0);
+			NB_CARD_HEIGHT[k] = h;
+			if (prev > 0 && h > prev + 2) nbRequestFollow("card-grow");
 		} catch (e) { /* 忽略 */ }
-	}
-	function nbRetryCheck(key, el) {
-		try {
-			if (!el || !nbRevealOn()) return;
-			/* ★0.11.29：复检执行前先看用户意图 —— 有过意图 ⇒ 直接取消剩余复检、不再打扰。 */
-			if (nbUserScrollBlocked(key)) { NB_BOTTOM_DIAG.skipUserN += 1; NB_BOTTOM_DIAG.lastNudge = "skip:user-scroll"; nbUserTakeover(); return; }
-			var sc = nbScrollEl();
-			if (!sc) return;
-			var slack = nbSlackNow(sc);
-			if (slack == null) return;
-			NB_BOTTOM_DIAG.lastCardId = String(key || "");
-			NB_BOTTOM_DIAG.lastRetryAt = Date.now();
-			if (slack <= NB_SCROLL_NEAR) { NB_BOTTOM_DIAG.lastNudge = "retry:visible"; nbRetryCancel(key); return; }
-			if (slack > NB_NEAR_BOTTOM) { NB_BOTTOM_DIAG.farSkip += 1; NB_BOTTOM_DIAG.lastNudge = "skip:far:" + slack; return; }
-			var lastAt = Number(NB_RS_CARD_AT[key] || 0);
-			if (Date.now() - lastAt < 500) return;
-			nbScrollToBottom(key, "retry");
-		} catch (e) { /* 忽略 */ }
-	}
-	/** 0.11.24：贴底补滚——直接滚到最底（宿主已为 composer/浮层预留内容底部空间；不再依赖 overlay 量取）。
-	 *  仅当用户接近底部（slack≤NB_NEAR_BOTTOM）时调用；上翻更远由调用方跳过。 */
-	function nbScrollToBottom(key, tag) {
-		try {
-			var sc = nbScrollEl();
-			if (!sc) return false;
-			/* ★0.11.29（P3m）：用户意图优先 —— 命中即跳过并取消剩余复检。 */
-			if (nbUserScrollBlocked(key)) {
-				NB_BOTTOM_DIAG.skipUserN += 1;
-				NB_BOTTOM_DIAG.lastNudge = "skip:user-scroll";
-				NB_BOTTOM_DIAG.lastReason = String(tag || "");
-				nbUserTakeover();
-				return false;
-			}
-			var before = sc.scrollTop;
-			var target = Math.max(0, Math.round(sc.scrollHeight - sc.clientHeight));
-			if (target - before < 1) { NB_BOTTOM_DIAG.lastNudge = "skip:at-bottom"; return false; }
-			/* ★0.11.29（P3m）：写入节流（距上次写 <300ms ⇒ 不写）。 */
-			if (!nbScrollWriteAllowed()) { NB_BOTTOM_DIAG.skipped += 1; NB_BOTTOM_DIAG.lastNudge = "skip:write-throttle"; return false; }
-			sc.scrollTop = target;
-			nbScrollWriteMark();
-			NB_BOTTOM_DIAG.nudges += 1;
-			NB_BOTTOM_DIAG.lastNudgeAt = Date.now();
-			NB_BOTTOM_DIAG.lastReason = tag;
-			NB_BOTTOM_DIAG.lastKey = String(key || "");
-			NB_BOTTOM_DIAG.lastCardId = String(key || "");
-			NB_BOTTOM_DIAG.lastNeed = Math.round(target - before);
-			NB_BOTTOM_DIAG.lastAfterSlack = nbSlackNow(sc);
-			NB_BOTTOM_DIAG.lastNudge = "ok:" + tag + ":" + Math.round(sc.scrollTop - before);
-			if (tag === "mount") NB_BOTTOM_DIAG.mountNudges += 1;
-			else if (tag === "retry") NB_BOTTOM_DIAG.revealRetry += 1;
-			else NB_BOTTOM_DIAG.resizeNudges += 1;
-			NB_RS_CARD_AT[key] = Date.now();
-			/* ★0.11.29：同一卡最多补 1 次 —— 补完即取消剩余复检。 */
-			try {
-				var __c = (NB_RETRY_TIMERS[String(key || "")] || []).length;
-				if (__c > 0) { nbRetryCancel(key); NB_BOTTOM_DIAG.retryCancelN += __c; }
-			} catch (eC0) { /* 忽略 */ }
-			return true;
-		} catch (e) { return false; }
-	}
-	/** 公共补滚：写 scrollTop 一次 + 诊断（tag ∈ resize|mount|retry）。 */
-	function nbRevealApply(key, need, tag) {
-		try {
-			var sc = nbScrollEl();
-			if (!sc) return false;
-			var before = sc.scrollTop;
-			sc.scrollTop = before + need;
-			NB_BOTTOM_DIAG.nudges += 1;
-			NB_BOTTOM_DIAG.lastNudgeAt = Date.now();
-			NB_BOTTOM_DIAG.lastReason = tag;
-			NB_BOTTOM_DIAG.lastKey = String(key || "");
-			NB_BOTTOM_DIAG.lastCardId = String(key || "");
-			NB_BOTTOM_DIAG.lastNeed = Math.round(need);
-			NB_BOTTOM_DIAG.lastAfterSlack = nbSlackNow(sc);
-			NB_BOTTOM_DIAG.lastNudge = "ok:" + tag + ":" + Math.round(sc.scrollTop - before);
-			if (tag === "mount") NB_BOTTOM_DIAG.mountNudges += 1;
-			else if (tag === "retry") NB_BOTTOM_DIAG.revealRetry += 1;
-			else NB_BOTTOM_DIAG.resizeNudges += 1;
-			NB_RS_CARD_AT[key] = Date.now();
-			return true;
-		} catch (e) { return false; }
-	}
-	/* ★0.11.29（P3m）：用户滚动意图监听/判定 —— 补滚与用户抢滚动是“卡住滑不动”的根因，故所有 nudge
-	   一律先过 `nbUserScrollBlocked()`；命中即 skip + 取消全部复检（见 nbUserTakeover）。 */
-	function nbUserIntentNote(kind) {
-		try {
-			NB_USER_INTENT_AT = Date.now();
-			NB_BOTTOM_DIAG.userIntent += 1;
-			NB_BOTTOM_DIAG.lastNudge = "user:" + String(kind || "intent");
-			nbUserTakeover();
-		} catch (e) { /* 意图记录失败绝不影响宿主 */ }
-	}
-	function nbUserTakeover() {
-		try {
-			var n = 0, k;
-			for (k in NB_RETRY_TIMERS) { if (Object.prototype.hasOwnProperty.call(NB_RETRY_TIMERS, k)) n += (NB_RETRY_TIMERS[k] || []).length; }
-			nbRetryCancelAll();
-			NB_BOTTOM_DIAG.retryCancelN += n;
-		} catch (e) { /* 忽略 */ }
-	}
-	/** 该卡此刻是否禁止补滚：无意图 ⇒ false；卡挂载后有过意图，或距最近意图 <2s ⇒ true。 */
-	function nbUserScrollBlocked(key) {
-		try {
-			if (!NB_USER_INTENT_AT) return false;
-			var kk = String(key || "");
-			var mountAt = Number(NB_CARD_MOUNT_AT[kk] || 0);
-			if (mountAt > 0 && NB_USER_INTENT_AT >= mountAt) return true;
-			return (Date.now() - NB_USER_INTENT_AT) < NB_USER_INTENT_WINDOW_MS;
-		} catch (e) { return false; }
-	}
-	/** 写 scrollTop 节流：距上次写入 <300ms ⇒ 不写。 */
-	function nbScrollWriteAllowed() {
-		try { return !(NB_LAST_SCROLL_WRITE_AT > 0 && (Date.now() - NB_LAST_SCROLL_WRITE_AT) < NB_SCROLL_WRITE_MIN_MS); } catch (e) { return true; }
-	}
-	function nbScrollWriteMark() {
-		try {
-			NB_LAST_SCROLL_WRITE_AT = Date.now();
-			NB_BOTTOM_DIAG.lastScrollWriteAt = NB_LAST_SCROLL_WRITE_AT;
-		} catch (e) { /* 忽略 */ }
-	}
-	/** 在滚动容器上绑定用户意图监听（幂等；换容器自动重绑；wheel/touch/pointer 被动监听，keydown 过滤翻页键）。 */
-	function nbUserIntentBind(sc) {
-		try {
-			if (!sc || typeof sc.addEventListener !== "function") return;
-			if (NB_INTENT_BOUND_EL === sc) return;
-			nbUserIntentUnbind();
-			NB_INTENT_BOUND_EL = sc;
-			NB_INTENT_HANDLER = function (ev) {
-				try {
-					var ty = String((ev && ev.type) || "");
-					if (ty === "keydown") {
-						var k = String((ev && ev.key) || "");
-						if (!/^(PageUp|PageDown|ArrowUp|ArrowDown| |Spacebar|Space|Home|End)$/.test(k)) return;
-					}
-					nbUserIntentNote(ty || "intent");
-				} catch (e0) { /* 忽略 */ }
-			};
-			var opts = { passive: true };
-			var evs = ["wheel", "touchstart", "touchmove", "pointerdown"];
-			for (var i = 0; i < evs.length; i++) { try { sc.addEventListener(evs[i], NB_INTENT_HANDLER, opts); } catch (e1) { /* 忽略 */ } }
-			try { sc.addEventListener("keydown", NB_INTENT_HANDLER, false); } catch (e2) { /* 忽略 */ }
-			try { if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", NB_INTENT_HANDLER, false); } catch (e3) { /* 忽略 */ }
-		} catch (e) { /* 绑定失败 ⇒ 退回旧行为（不抢滚判据缺失但绝不崩） */ }
-	}
-	function nbUserIntentUnbind() {
-		try {
-			if (!NB_INTENT_BOUND_EL || !NB_INTENT_HANDLER) { NB_INTENT_BOUND_EL = null; NB_INTENT_HANDLER = null; return; }
-			var sc = NB_INTENT_BOUND_EL, fn = NB_INTENT_HANDLER;
-			var evs = ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"];
-			for (var i = 0; i < evs.length; i++) { try { sc.removeEventListener(evs[i], fn, false); } catch (e0) { /* 忽略 */ } }
-			try { if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("keydown", fn, false); } catch (e1) { /* 忽略 */ }
-		} catch (e) { /* 忽略 */ }
-		NB_INTENT_BOUND_EL = null; NB_INTENT_HANDLER = null;
 	}
 	/* ★0.11.30（P3n）A 类诊断：**卡是否真的可滚到**（用户/VM 复现前只观测、不改滚动逻辑）。
 	   每次卡挂载/数据变化（RO）记录：卡 bottom 是否 > 滚动容器可视底、scrollHeight 是否包含卡底、
@@ -6286,11 +6136,7 @@ React.useEffect(function () {
 					} catch (eA) { /* 忽略 */ }
 					NB_ROOM_DIAG.spacerH = h;
 					try { NB_BOTTOM_DIAG.roomNeeded = m.needed; NB_BOTTOM_DIAG.roomSpacerH = h; } catch (eB) { /* 忽略 */ }
-					/* 同一 rAF 内写一次 scrollTop（用户意图窗口内不写；spacer 仍保留供手动滚）。 */
-					if (!nbUserScrollBlocked(k) && nbScrollWriteAllowed()) {
-						var target = Math.max(0, Math.round(m.sc.scrollHeight - m.sc.clientHeight));
-						if (target - m.sc.scrollTop >= 1) { m.sc.scrollTop = target; nbScrollWriteMark(); }
-					}
+					/* ★0.11.64：**只维护自有 spacer，不写 scrollTop** —— 滚动由中间件 hostScroll 统一负责。 */
 				}
 				if (!rec.needSeenAt) rec.needSeenAt = now;
 			} else {
@@ -6324,33 +6170,29 @@ React.useEffect(function () {
 	function nbRoomEnsureLast() {
 		try { if (NB_LAST_CARD_EL && NB_LAST_CARD_KEY) nbRoomEnsure(NB_LAST_CARD_KEY, NB_LAST_CARD_EL, "store"); } catch (e) { /* 忽略 */ }
 	}
-	/** 交互卡挂载进入/离开（维护 spacer 生命周期与延时复检）。 */
+	/** 交互卡挂载进入/离开（维护 spacer 生命周期 + 补滚申报）。 */
 	function nbCardMountEnter(key, el) {
 		try {
 			NB_CARD_MOUNTED += 1;
 			NB_LAST_CARD_EL = el || NB_LAST_CARD_EL;
 			NB_LAST_CARD_KEY = String(key || "");
-			try { NB_CARD_MOUNT_AT[String(key || "")] = Date.now(); } catch (eM0) { /* 忽略 */ }
-			try { nbUserIntentBind(nbScrollEl()); } catch (eM1) { /* 忽略 */ }
 			try { nbRoomEnsure(key, el, "mount"); } catch (eR1) { /* 忽略 */ }
-			nbResizeReveal(key, el, "mount");
-			nbRetryArm(key, el);
+			try { nbSpacerRefresh(); } catch (eS1) { /* 忽略 */ }
+			nbNoteCardMounted(key, el);
 		} catch (e) { /* 忽略 */ }
 	}
 	function nbCardMountLeave(key) {
 		try {
 			NB_CARD_MOUNTED = Math.max(0, NB_CARD_MOUNTED - 1);
-			try { delete NB_CARD_MOUNT_AT[String(key || "")]; } catch (eL0) { /* 忽略 */ }
-			nbRetryCancel(key);
+			try { delete NB_CARD_HEIGHT[String(key || "")]; } catch (eH) { /* 忽略 */ }
+			try { delete NB_ROOM_PREV[String(key || "")]; } catch (eP) { /* 忽略 */ }
 			try { if (NB_LAST_CARD_KEY === String(key || "")) { NB_LAST_CARD_EL = null; NB_LAST_CARD_KEY = null; } } catch (eL1) { /* 忽略 */ }
 			if (NB_CARD_MOUNTED === 0) nbSpacerRemove();
 		} catch (e) { /* 忽略 */ }
 	}
-	/** 移除 spacer 与观察者（切会话/最后一张交互卡卸载/诊断复位）。 */
+	/** 移除 spacer 与观察者（切会话/最后一张交互卡卸载/诊断复位）。0.11.64 起无自建滚动监听，无需解绑。 */
 	function nbSpacerRemove() {
 		try {
-			nbRetryCancelAll();
-			try { nbUserIntentUnbind(); } catch (eU0) { /* 忽略 */ }
 			try { nbRoomRemove(); } catch (eU1) { /* 忽略 */ }
 			if (NB_SPACER_EL && NB_SPACER_EL.parentElement) { try { NB_SPACER_EL.parentElement.removeChild(NB_SPACER_EL); } catch (e0) { /* 忽略 */ } }
 			NB_SPACER_EL = null;
@@ -6363,108 +6205,6 @@ React.useEffect(function () {
 			}
 			NB_SPACER_WIN = null;
 			NB_BOTTOM_DIAG.spacerH = 0;
-		} catch (e) { /* 忽略 */ }
-	}
-	/** 取数落地合并调度（0.11.20 面）：rAF×2 后统一执行一次。 */
-	function nbRevealSchedule(reason, beforeSlack, sid) {
-		try {
-			if (reason === "store-landing") { if (NB_STORE_WANT === null) NB_STORE_WANT = { beforeSlack: (beforeSlack == null ? null : beforeSlack), sid: sid || null }; }
-			if (NB_REVEAL_PENDING) { NB_BOTTOM_DIAG.merged += 1; return; }
-			NB_REVEAL_PENDING = true;
-			requestAnimationFrame(function () { requestAnimationFrame(function () {
-				NB_REVEAL_PENDING = false;
-				try { nbRevealExecute(); } catch (e) { /* 忽略 */ }
-			}); });
-		} catch (e) { /* 调度失败绝不影响渲染 */ }
-	}
-	/** 执行取数落地补滚（一次）：落地前贴底（≤25）+ 落地后 slack>25 ⇒ 滚到底（scrollTop += slack）。 */
-	function nbRevealExecute() {
-		var storeWant = NB_STORE_WANT; NB_STORE_WANT = null;
-		try {
-			if (!storeWant) return;
-			var sc = nbScrollEl();
-			NB_BOTTOM_DIAG.storeChecks += 1;
-			NB_BOTTOM_DIAG.lastBeforeSlack = storeWant.beforeSlack;
-			if (!sc) { NB_BOTTOM_DIAG.lastNudge = "no-scroll-el"; return; }
-			var after = nbSlackNow(sc);
-			NB_BOTTOM_DIAG.lastAfterSlack = after;
-			/* ★0.11.29（P3m）：store-landing nudge 同样先过用户意图/写入节流。 */
-			var __sid = String(storeWant.sid || "");
-			if (nbUserScrollBlocked(__sid)) {
-				NB_BOTTOM_DIAG.skipUserN += 1;
-				NB_BOTTOM_DIAG.skipped += 1;
-				NB_BOTTOM_DIAG.lastNudge = "skip:user-scroll";
-				nbUserTakeover();
-				return;
-			}
-			if (storeWant.beforeSlack != null && storeWant.beforeSlack <= NB_NEAR_BOTTOM && after != null && after > NB_SCROLL_NEAR) {
-				if (!nbScrollWriteAllowed()) { NB_BOTTOM_DIAG.skipped += 1; NB_BOTTOM_DIAG.lastNudge = "skip:write-throttle"; return; }
-				var before = sc.scrollTop;
-				sc.scrollTop = sc.scrollHeight - sc.clientHeight;
-				nbScrollWriteMark();
-				NB_BOTTOM_DIAG.nudges += 1;
-				NB_BOTTOM_DIAG.lastNudgeAt = Date.now();
-				NB_BOTTOM_DIAG.lastReason = "store-landing";
-				NB_BOTTOM_DIAG.lastKey = String(storeWant.sid || "");
-				NB_BOTTOM_DIAG.lastNudge = "ok:store-landing:" + Math.round(sc.scrollTop - before);
-			} else {
-				NB_BOTTOM_DIAG.skipped += 1;
-				NB_BOTTOM_DIAG.lastNudge = "skip:store:" + (after == null ? "?" : after);
-			}
-		} catch (e) { NB_BOTTOM_DIAG.lastNudge = "exec-fail"; }
-	}
-	/** 取数落地（applyStoreEntries 末尾调用）：落地前贴底才进入补滚调度；用户不在底 ⇒ 绝不滚动。 */
-	function nbNoteStoreLanded(beforeSlack, sid) {
-		try {
-			if (!nbRevealOn()) { NB_BOTTOM_DIAG.skipped += 1; return; }
-			if (beforeSlack == null) return;
-			if (beforeSlack > NB_NEAR_BOTTOM) { NB_BOTTOM_DIAG.skipped += 1; return; }
-			nbRevealSchedule("store-landing", beforeSlack, sid);
-		} catch (e) { /* 忽略 */ }
-	}
-	/** resize/mount 面的一次判定（rAF 后执行）：卡有部分低于内容可视底且用户近底（slack≤120）
-	 *  ⇒ scrollTop += need（上限 600，一次到位）；否则绝不滚动。只写 scrollTop。 */
-	function nbResizeRun(key, el, tag) {
-		try {
-			if (!el || typeof el.getBoundingClientRect !== "function") return;
-			if (!nbRevealOn()) return;
-			if (nbUserScrollBlocked(key)) { NB_BOTTOM_DIAG.skipUserN += 1; NB_BOTTOM_DIAG.lastNudge = "skip:user-scroll"; nbUserTakeover(); return; }
-			var now = Date.now();
-			var lastAt = Number(NB_RS_CARD_AT[key] || 0);
-			if (now - lastAt < 500) { NB_BOTTOM_DIAG.skipped += 1; return; }   /* 同一卡 500ms 内最多一次 */
-			var sc = nbScrollEl();
-			if (!sc) { NB_BOTTOM_DIAG.lastNudge = "no-scroll-el"; return; }
-			var slack = nbSlackNow(sc);
-			if (slack == null) return;
-			NB_BOTTOM_DIAG.lastCardId = String(key || "");
-			if (slack <= NB_SCROLL_NEAR) { NB_BOTTOM_DIAG.lastNudge = "skip:at-bottom"; return; }
-			if (slack > NB_NEAR_BOTTOM) { NB_BOTTOM_DIAG.farSkip += 1; NB_BOTTOM_DIAG.lastNudge = "skip:far:" + slack; return; }   /* 用户上翻较远 ⇒ 绝不滚动 */
-			nbScrollToBottom(key, tag === "mount" ? "mount" : "resize");
-		} catch (e) { /* 判定失败绝不影响渲染 */ }
-	}
-	/** resize/mount 通用入口：100ms 节流（窗口内请求合并为窗口末一次，只留最新卡）+ rAF 一帧后判定。 */
-	function nbResizeReveal(key, el, tag) {
-		try {
-			if (!nbRevealOn()) return;
-			if (!key || !el) return;
-			var now = Date.now();
-			var wait = 100 - (now - NB_RS_LAST_AT);
-			if (wait > 0) {
-				NB_BOTTOM_DIAG.throttled += 1;
-				NB_RS_PENDING = { key: key, el: el, tag: tag };
-				if (NB_RS_TIMER === null) {
-					NB_RS_TIMER = setTimeout(function () {
-						NB_RS_TIMER = null;
-						var p = NB_RS_PENDING; NB_RS_PENDING = null;
-						if (!p) return;
-						NB_RS_LAST_AT = Date.now();
-						try { requestAnimationFrame(function () { nbResizeRun(p.key, p.el, p.tag); }); } catch (e) { /* 忽略 */ }
-					}, wait);
-				}
-				return;
-			}
-			NB_RS_LAST_AT = now;
-			requestAnimationFrame(function () { nbResizeRun(key, el, tag); });
 		} catch (e) { /* 忽略 */ }
 	}
 	/** D 面：ancestorClip 诊断（从卡根向上到滚动容器，找 overflow 非 visible 且未完整包含卡 rect 或
@@ -6514,16 +6254,20 @@ React.useEffect(function () {
 				}
 			}
 			var out = {
-				mode: "scan",
+				mode: "seam",
 				overlayTop: numOrNull(m.overlayTop),
 				overlayH: numOrNull(m.overlayH),
 				nativePad: numOrNull(m.nativePad),
 				spacerH: numOrNull(m.spacerH),
 				nudges: numOrNull(m.nudges),
-				resizeNudges: numOrNull(m.resizeNudges),
-				mountNudges: numOrNull(m.mountNudges),
-				revealRetry: numOrNull(m.revealRetry),
-				lastNeed: numOrNull(m.lastNeed),
+				followReq: numOrNull(m.followReq),
+				followSent: numOrNull(m.followSent),
+				followMerged: numOrNull(m.followMerged),
+				followSkipped: numOrNull(m.followSkipped),
+				seamMissing: numOrNull(m.seamMissing),
+				lastNudge: (m.lastNudge == null ? null : String(m.lastNudge).slice(0, 40)),
+				lastReason: (m.lastReason == null ? null : String(m.lastReason).slice(0, 24)),
+				lastSeam: (m.lastSeam ? { ok: m.lastSeam.ok === true, did: m.lastSeam.did === true, gated: (m.lastSeam.gated == null ? null : String(m.lastSeam.gated).slice(0, 24)) } : null),
 				lastCardId: (m.lastCardId == null ? null : String(m.lastCardId).slice(0, 48)),
 				ancestorClip: ac
 			};
@@ -6796,10 +6540,9 @@ React.useEffect(function () {
 			var storeRing = React.useState(0);
 			/* ★0.11.21（P3c）：交互卡（restart/queue，含子卡）的 DOM 引用 —— ResizeObserver 与挂载首帧判定用。 */
 			var cardDomRef = React.useRef(null);
-			/* ★0.11.21（P3c）：**卡变高/收缩后补滚** —— 卡挂载首帧执行一次判定，并对 restart/queue 卡挂
-			   ResizeObserver：高度变化后 rAF 一帧，若卡有部分低于内容可视底且用户近底（slack≤120）⇒
-			   scrollTop += 需露出高度（上限 600，一次到位）。100ms 节流＋同卡 500ms 一次；默认开、
-			   `dsh-notice-bottom-reveal="0"` 可关；诊断见 window.__DSH_NOTICE_BOTTOM__（resizeNudges/mountNudges/lastReason）。 */
+			/* ★0.11.64（scroll 收敛）：交互卡（restart/queue）挂载 ⇒ 申报补滚一次；RO 只在**卡高增长**时
+			   再申报（收缩不补）。滚不滚由中间件 hostScroll 按"上一次滚动后的真实 slack"决定（读者不在底就不补），
+			   本插件不再自建 mount/RO 复检与阈值；`dsh-notice-bottom-reveal="0"` 可关；诊断 window.__DSH_NOTICE_BOTTOM__。 */
 			React.useEffect(function () {
 				try {
 					var kd = banner && banner.kind;
@@ -6815,7 +6558,7 @@ React.useEffect(function () {
 					if (RO) {
 						try {
 							ro = new RO(function () {
-								try { nbRoomEnsure(key, el, "resize"); nbResizeReveal(key, el, "resize"); nbRetryArm(key, el); } catch (eR0) { /* 忽略 */ }
+								try { nbRoomEnsure(key, el, "resize"); nbNoteCardResize(key, el); } catch (eR0) { /* 忽略 */ }
 							});
 							ro.observe(el);
 						} catch (eRO) { ro = null; }
@@ -7123,15 +6866,7 @@ React.useEffect(function () {
 				})).concat([nsUnplacedBlock, stateCardBlock, pendingHint, degradeHint]);
 				/* ★notice-scroll **步 2**（2026-10-11 用户签字「豁免（附四条硬约束）」）：**浮层与留白带已删**
 				   ⇒ 尾锚与非尾锚**同一 in-flow 结构**；贴底位改由**中间件补滚**在渲染完成后补一次。 */
-				var nsTailGrew = false;
-				try {
-					var kk = String(banner.__storeWatch == null ? "" : banner.__storeWatch);
-					var pv = (nsSeamPrevN[kk] === undefined) ? -1 : nsSeamPrevN[kk];
-					nsTailGrew = isUniverseTail && pv >= 0 && nsCards.length + (nsMerged ? 1 : 0) > pv;
-				} catch (eG) { nsTailGrew = false; }
-				/* ★修2(a)（2026-10-13）：**非尾栈同样触发补滚** —— `isTail` 只作日志字段传入；
-				   旧实现把"是否尾锚"当闸门 ⇒ 插卡落非尾栈时一次都不补滚（段1 §A-2）。 */
-				nsCallScrollSeam(isUniverseTail, stack.length, banner.__storeWatch);   /* ★唯一调用点（契约 §4.11） */
+				/* ★0.11.65：尾锚条目增长**不再主动申报补滚** —— 只由卡挂载/卡长高触发（本条只保留 in-flow 结构）。 */
 				/* ★0.11.20（P3b ③ 骨架）：**尾锚栈底部安全间距**（仅自家渲染层；量不到/开关关 ⇒ 0）。
 				   目的：让底部交互卡可被滚到输入区/快捷条上方（宿主未让位时才补，见 nbMeasureInsets 口径）。 */
 				var __nbPad = isUniverseTail ? nbBottomPad() : 0;
@@ -8352,7 +8087,7 @@ React.useEffect(function () {
 				key: "seam", className: "dsh-nb-fk-hint", "data-notice-scrollseam": (seam && seam.hasService) ? "on" : "missing",
 				style: { display: "block", marginTop: 6 }
 			}, (seam && seam.hasService)
-				? ("滚动补滚：在位（中间件 hostScroll · 闸门 " + ((seam && seam.gateMs) || 800) + "ms）")
+				? "滚动补滚：在位（中间件 hostScroll · 仅卡片出现前读者真在底时补）"
 				: "滚动补滚：**停用**（中间件 hostScroll 未提供 ⇒ 只丢补滚，卡片照常渲染）");
 			var on = onState[0] === true;
 			return React.createElement("div", { className: "dsh-nb-fk" }, [

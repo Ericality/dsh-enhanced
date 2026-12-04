@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-host-compat",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "插件共享底座：宿主能力探测、三态降级声明与 seam 纯函数库，供各插件统一适配宿主。",
   "type": "module",
   "main": "lib/index.js",

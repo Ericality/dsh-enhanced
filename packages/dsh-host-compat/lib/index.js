@@ -49,7 +49,7 @@ export const name = "dsh-host-compat";
 /** 宿主服务依赖：RPC 注册 + 客户端连接（apply 在 connection 就绪后执行，保证 §4.6 注册成功） */
 export const inject = ["connection", "webServer"];
 
-const VERSION = "0.1.10"; // 0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
+const VERSION = "0.1.11"; // 0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
 const CHANNEL = "/host-compat"; // §6
 const BANNER_KIND = "compat"; // §8（RD-7）
 const OWN_ID = "dsh-host-compat";

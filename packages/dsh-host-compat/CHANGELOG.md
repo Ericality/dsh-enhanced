@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-host-compat 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.11] - 2026-12-03
+
+### 修改
+
+- `hostScroll.toBottom` 改为「只补卡片顶出来的那一段」：判据从「输入后 800ms 闸门 + 惯性突发合并 + 25px 近底 + selfSend 例外」改为**记录上一次容器滚动后的真实 slack**，只有 `lastSlack ≤ 1px`（读者在卡片出现前真在底）才写一次 `scrollTop`；读者上滚过（哪怕 2px）⇒ `did:false, gated:"reader-off-bottom"`，不重试、无时间窗、无近底阈值。`intentGateMs` 仍接受但不生效（旧消费方兼容）。`read()` 的 `atBottom` 同步收紧到 1px。诊断面改报 `lastSlack/atBottom`，删 `gateMs/bursts/intentBottom`。
+
 ## [0.1.10] - 2026-11-29
 
 ### 新增

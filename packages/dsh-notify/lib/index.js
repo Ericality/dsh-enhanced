@@ -131,6 +131,19 @@ const HEALTH_WRITE_THROTTLE_MS = 2000;
  *     （设备名/时间/类型/emoji/分隔符），标题/正文/问答等留空并在 notes 点名（不编造示例）。
  *   - `preview` RPC 同步改为真实上下文；客户端本地预览为主。
  *
+ * v0.11.9 (2026-12-02, 用户拍板「Bark 单条载荷上限：做全局默认 + 设备级覆盖」):
+ *   - **根因**：Bark 服务侧单条载荷上限（历史实测 1,967B 成功 / 2,500B HTTP 500 PayloadTooLarge / 4,518B 413）
+ *     ⇒ 超限整条拒收、不截断、重试无效；模板正文引用 `{{answer}}` 等长占位符时，长回合完成通知必被拒。
+ *   - **配置**：全局 options `barkMaxPayloadBytes`（整数；默认 **1800**；0＝不截断；合法域 0／[512,3900]；
+ *     纳入 OPTION_KEYS/optionsDefaults/normalizeOptions/setOptions/交付元信息）；设备级
+ *     `barkMaxPayloadBytes`（Bark 设备键；缺省=继承全局；显式 0=该设备不截断；正整数=覆盖）。
+ *   - **生效点**：`sendBarkDevice` 前按「即将 POST 的 JSON 载荷」的 **UTF-8 字节**计算；超限时按 code point
+ *     边界截断 body（优先保标题）并追加 `…（已截断）`（计入预算）；body 清空仍超限再截标题；
+ *     极限（固定字段已超）仍保证发出。**未超限路径逐字节不变**（硬回归）。
+ *   - **不静默**：截断时 debug 一行；device-health 增 `lastTruncated {at,type,limitBytes,originalBytes,sentBytes}`
+ *     （0600 + 2s 节流 + 原子 rename 语义不变；get.health 自动透出）；`classifySendError` 把
+ *     `PayloadTooLarge`（含无空格写法）与 413 统一归 `http_413`（内容过大），**先于 HTTP 5xx 判定**。
+ *
  * 附带命令 /notify-test 用于验证各通道。
  * 通知发送是 fire-and-forget, 失败只记日志, 不影响任务。
  */
@@ -189,6 +202,25 @@ export const Config = z.object({
 const SEND_TIMEOUT_MS = 10000;
 /** Synology Chat incoming webhook 单条消息硬上限: 超过被拒收 (entry.cgi success:false) */
 export const SYNOLOGY_PAGE_LIMIT = 2000;
+
+// ============================================================================
+// 2026-12-02（v0.11.9）：**Bark 单条载荷上限（字节）与自动截断**
+//   根因（现读）：Bark 服务侧对单条推送载荷有上限 —— 历史实测 1,967B 成功、2,500B 返回
+//   HTTP 500 `push failed: PayloadTooLarge`、4,518B 被中间层 413 ⇒ **整条拒收、不截断、不分页、重试无效**；
+//   模板正文引用 `{{answer}}` 等长占位符时，长回合完成通知必被拒收。
+//   用户 2026-12-02 拍板口径：**全局默认 + 设备级覆盖**；默认 1800 字节（留安全余量），0 = 不截断。
+//   硬回归：**未超限路径的 Bark 请求载荷逐字节不变**；群晖路径与其它发送语义零影响。
+// ============================================================================
+/** 全局默认上限（字节）：1800（历史实测 2500B 起整条拒收，取安全余量）。 */
+export const BARK_MAX_PAYLOAD_BYTES_DEFAULT = 1800;
+/** 合法域 = 0（不截断）或 [512, 3900]（整数）；越界夹取、非法回落默认。 */
+export const BARK_MAX_PAYLOAD_BYTES_MIN = 512;
+export const BARK_MAX_PAYLOAD_BYTES_MAX = 3900;
+/** 截断标记（追加在被截断的正文末尾；**计入上限预算**；…＝U+2026，共 6 个 code point / 18 字节）。 */
+export const BARK_TRUNCATE_MARK = "…（已截断）";
+/** 全局 options 键名 + 设备级覆盖键名（同一套语义：缺省=继承；显式 0=不截断；正整数=覆盖）。 */
+export const BARK_MAX_PAYLOAD_KEY = "barkMaxPayloadBytes";
+
 /** 配置文件路径 (§2.1)。可用 env 覆盖 (仅供测试隔离, 生产走默认值)。 */
 const HUB_FILE = process.env.DSH_NOTIFY_HUB_FILE || joinPath(PLUGIN_DATA, "notify-hub.json");
 
@@ -280,7 +312,7 @@ export function typeSpec(type) {
  *    bark／群晖**各自一份全局**、同类型共享；**默认值 ＝ 逐字现状**（见 `optionsDefaults`）；
  *    ★**白名单三处必须同改**（本处 ＋ `optionsDefaults`/`normalizeOptions` ＋ `setOptions`/回读面 ＋ client `DEFAULT_OPTIONS`），
  *    只改一半 ⇒「写了但读不回」。 */
-export const OPTION_KEYS = ["minTurnMs", "bannerSummary", "reconcile", "barkTimeoutMs", "barkRetries", "barkConcurrency", "synologyTimeoutMs", "synologyRetries", "synologyConcurrency"];
+export const OPTION_KEYS = ["minTurnMs", "bannerSummary", "reconcile", "barkTimeoutMs", "barkRetries", "barkConcurrency", "synologyTimeoutMs", "synologyRetries", "synologyConcurrency", BARK_MAX_PAYLOAD_KEY];
 /** minTurnMs 取值范围 (§3): 0…3600000 ms (0 = 不设门槛)。 */
 export const MIN_TURN_MS_MAX = 3600000;
 /**
@@ -299,8 +331,10 @@ let optionsDefaults = { minTurnMs: 60000, bannerSummary: false, reconcile: true,
 	//     对"配置里已显式写了该键"的运行态 hub **零影响** —— 见 normalizeOptions（显式值优先于默认值）；
 	//     现网 hub 显式 `barkRetries=5`／`barkConcurrency=5` ⇒ 装机后行为逐字不变）。
 	//   ★`synologyConcurrency` 默认 **1 ＝ 逐台串行 ＝ 逐字现状**。
+	//   ★v0.11.9：`barkMaxPayloadBytes` 全局默认 **1800 字节**（0＝不截断；设备级可覆盖）——
+	//     新键对"配置里已显式写了该键"的运行态 hub 原样保留；未写 ⇒ 按本默认生效（本特性即为默认开启）。
 	barkTimeoutMs: 20000, barkRetries: 1, barkConcurrency: 2, synologyTimeoutMs: 10000, synologyRetries: 0,
-	synologyConcurrency: 1 };
+	synologyConcurrency: 1, [BARK_MAX_PAYLOAD_KEY]: BARK_MAX_PAYLOAD_BYTES_DEFAULT };
 /** 当前默认值副本 (供测试/诊断)。 */
 export function optionDefaults() {
 	return { ...optionsDefaults };
@@ -340,6 +374,19 @@ export function clampConcurrency(v, fallback) {
 	return Math.min(BARK_CONCURRENCY_MAX, Math.max(BARK_CONCURRENCY_MIN, Math.round(v)));
 }
 /**
+ * ★v0.11.9：**Bark 单条载荷上限（字节）夹取**（全局 options 与设备级覆盖**同一口径**）。
+ * 合法域 = **0（不截断）或 [512, 3900]** 整数：
+ *  - 非 number / NaN / Infinity ⇒ 用 fallback（默认 1800）；
+ *  - ≤ 0 ⇒ 0（0＝不截断；负数视为越界夹到域下界 0）；
+ *  - 1–511 ⇒ 512（过小上限无意义，夹到边界并如实回读）；> 3900 ⇒ 3900。**不抛错**。
+ */
+export function clampBarkMaxPayloadBytes(v, fallback = BARK_MAX_PAYLOAD_BYTES_DEFAULT) {
+	if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
+	const n = Math.round(v);
+	if (n <= 0) return 0;
+	return Math.min(BARK_MAX_PAYLOAD_BYTES_MAX, Math.max(BARK_MAX_PAYLOAD_BYTES_MIN, n));
+}
+/**
  * 规整 options (§3): 缺失键 ⇒ 用默认值; `minTurnMs` 非整数/越界 ⇒ 夹到 [0, 3600000];
  * 非布尔 ⇒ 用默认值; 未知键一律丢弃。**不抛错** (setOptions 也走这里)。
  */
@@ -355,7 +402,9 @@ export function normalizeOptions(raw, defaults = optionsDefaults) {
 		barkConcurrency: clampConcurrency(base?.barkConcurrency, optionsDefaults.barkConcurrency),
 		synologyTimeoutMs: clampTimeoutMs(base?.synologyTimeoutMs, optionsDefaults.synologyTimeoutMs),
 		synologyRetries: clampRetries(base?.synologyRetries, optionsDefaults.synologyRetries),
-		synologyConcurrency: clampConcurrency(base?.synologyConcurrency, optionsDefaults.synologyConcurrency)
+		synologyConcurrency: clampConcurrency(base?.synologyConcurrency, optionsDefaults.synologyConcurrency),
+		// ★v0.11.9：Bark 单条载荷上限（字节；0＝不截断）；非法回落默认、越界夹取
+		[BARK_MAX_PAYLOAD_KEY]: clampBarkMaxPayloadBytes(base?.[BARK_MAX_PAYLOAD_KEY], optionsDefaults[BARK_MAX_PAYLOAD_KEY])
 	};
 	if (raw && typeof raw === "object") {
 		if (raw.minTurnMs !== undefined) out.minTurnMs = clampMinTurnMs(raw.minTurnMs, out.minTurnMs);
@@ -368,6 +417,8 @@ export function normalizeOptions(raw, defaults = optionsDefaults) {
 		if (raw.synologyTimeoutMs !== undefined) out.synologyTimeoutMs = clampTimeoutMs(raw.synologyTimeoutMs, out.synologyTimeoutMs);
 		if (raw.synologyRetries !== undefined) out.synologyRetries = clampRetries(raw.synologyRetries, out.synologyRetries);
 		if (raw.synologyConcurrency !== undefined) out.synologyConcurrency = clampConcurrency(raw.synologyConcurrency, out.synologyConcurrency);
+		// ★v0.11.9：Bark 单条载荷上限（0／[512,3900] 夹取；未知键仍丢弃）
+		if (raw[BARK_MAX_PAYLOAD_KEY] !== undefined) out[BARK_MAX_PAYLOAD_KEY] = clampBarkMaxPayloadBytes(raw[BARK_MAX_PAYLOAD_KEY], out[BARK_MAX_PAYLOAD_KEY]);
 	}
 	return out;
 }
@@ -490,6 +541,11 @@ export function normalizeHub(raw) {
 			if (k === "barkIsArchive") { if (d[k] === 0 || d[k] === 1) dev[k] = d[k]; continue; }
 			if (k === "barkLevel") { if (BARK_LEVELS.includes(d[k])) dev[k] = d[k]; continue; }
 			if (typeof d[k] === "string" && d[k].trim()) dev[k] = d[k].trim().slice(0, k === "barkIcon" ? 500 : 64);
+		}
+		// ★v0.11.9：Bark 单条载荷上限**设备级覆盖**（additive；只在 bark 设备上、只搬运合法整数 ⇒ 缺省＝继承全局）
+		if (dev.kind === "bark" && d[BARK_MAX_PAYLOAD_KEY] !== undefined) {
+			const lm = clampBarkMaxPayloadBytes(d[BARK_MAX_PAYLOAD_KEY], null);
+			if (lm !== null) dev[BARK_MAX_PAYLOAD_KEY] = lm;
 		}
 		devices.push(dev);
 	}
@@ -661,9 +717,92 @@ export async function saveHub(hub) {
 	return refreshHubFlags(next);
 }
 
+/**
+ * ★v0.11.9：某台 Bark 设备**生效的「单条载荷上限（字节）」**——
+ *   **设备级覆盖（`barkMaxPayloadBytes`，显式 0 ＝ 该设备不截断）→ 全局 options → 内置默认 1800**。
+ * 纯函数（options 缺参时读运行时快照）；非法值按 clampBarkMaxPayloadBytes 口径回落。
+ */
+export function effectiveBarkLimit(device, options = null) {
+	const opts = options ?? currentOptions();
+	const devVal = device?.[BARK_MAX_PAYLOAD_KEY];
+	if (typeof devVal === "number" && Number.isFinite(devVal)) return clampBarkMaxPayloadBytes(devVal, BARK_MAX_PAYLOAD_BYTES_DEFAULT);
+	return clampBarkMaxPayloadBytes(opts?.[BARK_MAX_PAYLOAD_KEY], BARK_MAX_PAYLOAD_BYTES_DEFAULT);
+}
+
+/** 单调判定下的最大可行 code point 数（`fits(n)` 必须随 n 单调；0 不可行 ⇒ 0）。 */
+function maxCodePointsWithin(total, fits) {
+	if (!(total > 0) || !fits(0)) return 0;
+	let lo = 0, hi = total;
+	while (lo < hi) {
+		const mid = Math.ceil((lo + hi) / 2);
+		if (fits(mid)) lo = mid; else hi = mid - 1;
+	}
+	return lo;
+}
+
+/**
+ * ★v0.11.9：Bark 载荷**超限自动截断**（纯函数；**绝不改动入参对象**）。
+ *
+ * 口径（用户 2026-12-02 拍板）：
+ *   ① 优先保标题 ⇒ **先按 UTF-8 code point 边界截 body**，末尾追加 `…（已截断）`（标记**计入预算**）；
+ *   ② body 清空（连标记都放不下）仍超限 ⇒ **再截标题**（同样按 code point 边界、追加标记）；
+ *   ③ 固定字段（device_key/group/level/…）本身已超上限（极限）⇒ 标题也清空后**原样发送**——保证仍能发出，
+ *      且返回 info（debug/health 可见，不静默）。
+ * 字节口径 = **即将 POST 的 JSON 字符串的 UTF-8 字节**（含 JSON 转义放大、device_key/URL 自带 query 等全部字段）。
+ * 未超限（或 limitBytes ≤ 0 ＝不截断）⇒ `{ payload: 入参对象, info: null }` ⇒ **调用方 stringify 结果逐字节不变**。
+ * @returns {{payload:object, info:null|{limitBytes:number, originalBytes:number, sentBytes:number, originalBodyChars:number, sentBodyChars:number, titleTruncated:boolean, bodyTruncated:boolean}}}
+ */
+export function truncateBarkPayload(payload, limitBytes) {
+	const jsonOf = (title, body) => JSON.stringify({ ...payload, title, body });
+	const originalBytes = Buffer.byteLength(jsonOf(payload.title, payload.body), "utf8");
+	const limit = Number.isFinite(limitBytes) ? Math.round(limitBytes) : 0;
+	if (!(limit > 0) || originalBytes <= limit) return { payload, info: null };
+	const bodyChars = Array.from(String(payload.body ?? ""));
+	const titleChars = Array.from(String(payload.title ?? ""));
+	const fitWithin = (title, body) => Buffer.byteLength(jsonOf(title, body), "utf8") <= limit;
+	let title = String(payload.title ?? "");
+	let body = String(payload.body ?? "");
+	let titleTruncated = false, bodyTruncated = false;
+	// ① 先截 body（标记计入预算；code point 边界）
+	const fitBody = (n) => fitWithin(title, bodyChars.slice(0, n).join("") + BARK_TRUNCATE_MARK);
+	if (fitBody(0)) {
+		body = bodyChars.slice(0, maxCodePointsWithin(bodyChars.length, fitBody)).join("") + BARK_TRUNCATE_MARK;
+		bodyTruncated = true;
+	} else {
+		// ② 连标记都放不下 ⇒ body 清空，转截标题（同样追加标记）
+		body = "";
+		bodyTruncated = true;
+		const fitTitle = (n) => fitWithin(titleChars.slice(0, n).join("") + BARK_TRUNCATE_MARK, body);
+		if (fitTitle(0)) {
+			title = titleChars.slice(0, maxCodePointsWithin(titleChars.length, fitTitle)).join("") + BARK_TRUNCATE_MARK;
+			titleTruncated = true;
+		} else {
+			// ③ 固定字段已超限（极限）⇒ 标题清空后原样发送（保证仍能发出；info 如实记）
+			title = "";
+			titleTruncated = true;
+		}
+	}
+	const nextPayload = { ...payload, title, body };
+	const sentBytes = Buffer.byteLength(JSON.stringify(nextPayload), "utf8");
+	return {
+		payload: nextPayload,
+		info: {
+			limitBytes: limit,
+			originalBytes,
+			sentBytes,
+			originalBodyChars: bodyChars.length,
+			sentBodyChars: Array.from(body).length,
+			titleTruncated,
+			bodyTruncated
+		}
+	};
+}
+
 /** 单台 Bark 发送 (§4): POST + device_key; URL 自带 query 参数优先于我们附加的。
- *  v0.9.0: 设备级渠道参数（group/level/sound/icon/isArchive/标题前缀）生效；未配置 ⇒ type 冻结表默认。 */
-async function sendBarkDevice(device, title, body, spec, timeoutMs = SEND_TIMEOUT_MS, params = null) {
+ *  v0.9.0: 设备级渠道参数（group/level/sound/icon/isArchive/标题前缀）生效；未配置 ⇒ type 冻结表默认。
+ *  ★v0.11.9：第 7 参 `limitBytes` = 生效的单条载荷上限（0＝不截断）；超限时截断 body/标题（见 truncateBarkPayload）。
+ *  返回 `{ truncated }`（未截断 ⇒ null）；**未超限路径的 fetch body 逐字节不变**（硬回归）。 */
+async function sendBarkDevice(device, title, body, spec, timeoutMs = SEND_TIMEOUT_MS, params = null, limitBytes = 0) {
 	const { endpoint, key, own } = resolveBark(device.url);
 	if (!key) throw new Error("Bark 设备 URL 未解析出 device_key");
 	const bp = params ?? resolveBarkParams(device, spec?.type ?? "");
@@ -678,10 +817,16 @@ async function sendBarkDevice(device, title, body, spec, timeoutMs = SEND_TIMEOU
 		...(bp.icon ? { icon: bp.icon } : {}),
 		...own // ← URL 自带同名参数最后合并 ⇒ 用户手填 group/level 不被覆盖 (§2.2)
 	};
+	// ★v0.11.9：单条载荷上限（生效值＝设备覆盖 ?? 全局；0＝不截断）。未超限 ⇒ 原对象原样 stringify（逐字节不变）。
+	const trunc = truncateBarkPayload(payload, limitBytes);
+	if (trunc.info) {
+		// 不静默：截断时 debug 一行（原文/上限/截断后字节与 body 字符数；同一信息另落 device-health.lastTruncated）
+		debug(`bark 载荷截断: device=${device.id} type=${spec?.type ?? ""} 原文=${trunc.info.originalBytes}B 上限=${trunc.info.limitBytes}B ⇒ 发送=${trunc.info.sentBytes}B（body ${trunc.info.originalBodyChars}→${trunc.info.sentBodyChars} 字符${trunc.info.titleTruncated ? "；标题亦截断" : ""}）`);
+	}
 	const resp = await fetch(endpoint, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(payload),
+		body: JSON.stringify(trunc.payload),
 		signal: AbortSignal.timeout(timeoutMs)
 	});
 	if (!resp.ok) {
@@ -692,7 +837,7 @@ async function sendBarkDevice(device, title, body, spec, timeoutMs = SEND_TIMEOU
 	}
 	const data = await resp.json().catch(() => null);
 	if (data?.code !== 200) throw new Error(`Bark code ${data?.code}: ${sanitize(data?.message ?? "")}`);
-	return true;
+	return { truncated: trunc.info };
 }
 
 /** 单台 Synology Chat 发送 (§5): form-urlencoded payload; 必须检查 success (入口失败也回 200)。 */
@@ -717,11 +862,12 @@ async function sendSynologyDevice(device, text, timeoutMs = SEND_TIMEOUT_MS) {
  */
 async function withRetry(d, label, fn, retries) {
 	let lastErr = null;
+	let lastValue; // ★v0.11.9：成功/失败都带回最后一次 fn 返回值（Bark 截断 info 需在失败路径也可记录）
 	for (let attempt = 0; attempt <= retries; attempt++) {
 		try {
-			await fn();
+			lastValue = await fn();
 			if (attempt > 0) debug(`send retry ok: ${label} 第 ${attempt + 1} 次尝试成功（已重试 ${attempt} 次）`);
-			return { ok: true, attempts: attempt + 1 };
+			return { ok: true, attempts: attempt + 1, value: lastValue };
 		} catch (err) {
 			lastErr = err;
 			if (attempt < retries) {
@@ -733,7 +879,7 @@ async function withRetry(d, label, fn, retries) {
 			}
 		}
 	}
-	return { ok: false, error: lastErr, attempts: retries + 1 };
+	return { ok: false, error: lastErr, attempts: retries + 1, value: lastValue };
 }
 
 /**
@@ -814,9 +960,11 @@ async function sendToDevices(devices, type, title, pages, compose, varsIn = {}) 
 				lastSendStats.set(d.id, { at: Date.now(), type, pages: devPages.length, bodyLen: body.length, adjusted: built.adjusted, segs: segRes.segs, tpl: built.tpl, tplNotes: built.notes, payloadOff: payloadOffOf(d) });
 				// 「将推 N 条」的实测来源（设置卡显示用）＋ 413 定因所需的请求体长度
 				debug(`send ${type} → ${d.id}(bark): pages=${devPages.length} body=${body.length}B${payloadOffOf(d) ? " [载荷已关闭]" : ""}${deviceHasCustomSeps(d) ? " [自定义分隔符]" : ""}${built.tpl.mode === "custom" ? " [自定义模板]" : ""}`);
+				// ★v0.11.9：本设备生效的「单条载荷上限」（设备覆盖 → 全局 → 默认 1800；0＝不截断）
+				const _barkLimit = effectiveBarkLimit(d, _opts);
 				const _t0 = Date.now();
-				const r = await withRetry(d, `${type} → ${d.id}(bark)`, () => sendBarkDevice(d, built.title, body, typeSpec(type), _opts.barkTimeoutMs, bp), _opts.barkRetries);
-				try { recordDeviceSend(d.id, type, { ok: r.ok, error: r.error, durationMs: Date.now() - _t0, pages: devPages.length }); } catch { /* 记录失败不影响发送 */ }
+				const r = await withRetry(d, `${type} → ${d.id}(bark)`, () => sendBarkDevice(d, built.title, body, typeSpec(type), _opts.barkTimeoutMs, bp, _barkLimit), _opts.barkRetries);
+				try { recordDeviceSend(d.id, type, { ok: r.ok, error: r.error, durationMs: Date.now() - _t0, pages: devPages.length, truncation: r.value?.truncated ?? null }); } catch { /* 记录失败不影响发送 */ }
 				barkOut[i] = r.ok ? { deviceId: d.id, status: "fulfilled" } : { deviceId: d.id, status: "rejected", error: sanitize(r.error?.message ?? r.error) };
 			}
 		};
@@ -1012,11 +1160,14 @@ function publicTpl(d, hub) {
 	};
 }
 
-/** v0.9.0: Bark 渠道参数对外形状（未配置 ⇒ 空串/默认值；`configured` 标明哪些是设备 override）。 */
+/** v0.9.0: Bark 渠道参数对外形状（未配置 ⇒ 空串/默认值；`configured` 标明哪些是设备 override）。
+ *  ★v0.11.9：additive 增 `maxPayloadBytes`（设备级覆盖；null＝继承全局）、
+ *  `maxPayloadBytesInherited`、`effectiveMaxPayloadBytes`（生效值；0＝该设备不截断）。 */
 function publicBark(d) {
 	const configured = {};
 	for (const k of BARK_PARAM_KEYS) configured[k] = d[k] !== undefined;
 	const bp = resolveBarkParams(d, "test");
+	const maxPayloadBytes = Number.isInteger(d[BARK_MAX_PAYLOAD_KEY]) && d[BARK_MAX_PAYLOAD_KEY] >= 0 ? d[BARK_MAX_PAYLOAD_KEY] : null;
 	return {
 		group: typeof d.barkGroup === "string" ? d.barkGroup : "",
 		level: BARK_LEVELS.includes(d.barkLevel) ? d.barkLevel : "",
@@ -1027,6 +1178,10 @@ function publicBark(d) {
 		iconDisabled: bp.iconDisabled,
 		isArchive: d.barkIsArchive === 0 ? 0 : 1,
 		titlePrefix: d.barkTitlePrefix !== false,
+		// ★v0.11.9：Bark 单条载荷上限（设备级覆盖 / 继承 / 生效值；单位字节）
+		maxPayloadBytes,
+		maxPayloadBytesInherited: maxPayloadBytes === null,
+		effectiveMaxPayloadBytes: effectiveBarkLimit(d, currentOptions()),
 		configured
 	};
 }
@@ -1057,14 +1212,17 @@ export function nextDeviceId(hub, kind) {
  *   - 脱敏：错误详情先 sanitize（URL/token 掩码）再截断；hub 路径只回尾段；响应中无明文 URL/key。
  * ========================================================================================== */
 
-/** 错误分类映射（纯函数；供在线记录与离线判据共用）。 */
+/** 错误分类映射（纯函数；供在线记录与离线判据共用）。
+ *  ★v0.11.9：Bark 对超限载荷实际返回 **HTTP 500 + 响应体 `push failed: PayloadTooLarge`**
+ *    （历史实测；偶有中间层 413）——「内容过大」必须在 `HTTP 5xx` **之前**判定，否则会被误归 http_5xx。 */
 export function classifySendError(errOrText) {
 	const t = typeof errOrText === "string" ? errOrText : String(errOrText?.message ?? errOrText ?? "");
 	if (!t) return "unknown";
 	if (/aborted due to timeout|AbortError|timed? ?out|ETIMEDOUT/i.test(t)) return "timeout";
 	if (/ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|fetch failed|network error/i.test(t)) return "connect";
 	if (/certificate|self.signed|CERT_|TLS|SSL|unable to verify|cert/i.test(t)) return "tls";
-	if (/413|Payload Too Large/i.test(t)) return "http_413";
+	// ★v0.11.9：413 / 「Payload Too Large」(含无空格写法 PayloadTooLarge) ⇒ http_413（内容过大）；先于 4xx/5xx 判定
+	if (/413|Payload ?Too ?Large/i.test(t)) return "http_413";
 	if (/HTTP 4\d\d/i.test(t)) return "http_4xx";
 	if (/HTTP 5\d\d/i.test(t)) return "http_5xx";
 	if (/success:\s*false|Synology success/i.test(t)) return "protocol";
@@ -1076,7 +1234,7 @@ export const SEND_ERROR_CLASS_LABELS = Object.freeze({
 	timeout: "超时",
 	connect: "连接失败",
 	tls: "TLS/证书",
-	http_413: "页面 413（内容过大）",
+	http_413: "内容过大（413 / PayloadTooLarge）",
 	http_4xx: "HTTP 4xx",
 	http_5xx: "HTTP 5xx",
 	protocol: "协议拒绝",
@@ -1150,7 +1308,9 @@ async function flushHealthFile() {
  * 记录一次设备发送结果（在线发送路径调用；test/导出判据亦可调用）。
  * @param {string} deviceId 设备 id
  * @param {string} type 通知类型
- * @param {{ok:boolean,error?:any,durationMs?:number,pages?:number}} info 结果
+ * @param {{ok:boolean,error?:any,durationMs?:number,pages?:number,truncation?:object|null}} info 结果
+ *   ★v0.11.9：`truncation`（仅 Bark 超限截断时给）⇒ 追加 `lastTruncated`
+ *   `{at,type,limitBytes,originalBytes,sentBytes}`（additive；历史最近一次截断，成功后不清空、下次截断覆盖）。
  * @returns {object|null} 更新后的记录（异常时 null，绝不 throw）
  */
 export function recordDeviceSend(deviceId, type, info = {}) {
@@ -1164,6 +1324,16 @@ export function recordDeviceSend(deviceId, type, info = {}) {
 		rec.lastType = String(type ?? "");
 		rec.lastDurationMs = Number.isFinite(info.durationMs) ? Math.max(0, Math.round(info.durationMs)) : null;
 		rec.lastPages = Number.isInteger(info.pages) ? info.pages : null;
+		// ★v0.11.9：载荷截断留痕（additive；成功/失败均记，便于状态页看「最近是否截断」）
+		if (info.truncation && typeof info.truncation === "object") {
+			rec.lastTruncated = {
+				at,
+				type: String(type ?? ""),
+				limitBytes: Number.isFinite(info.truncation.limitBytes) ? Math.round(info.truncation.limitBytes) : null,
+				originalBytes: Number.isFinite(info.truncation.originalBytes) ? Math.round(info.truncation.originalBytes) : null,
+				sentBytes: Number.isFinite(info.truncation.sentBytes) ? Math.round(info.truncation.sentBytes) : null
+			};
+		}
 		if (info.ok === true) {
 			rec.lastOkAt = at;
 			rec.okCount = (rec.okCount || 0) + 1;
@@ -1323,6 +1493,11 @@ export function internalDefaults(hub) {
 			synologyPageLimit: SYNOLOGY_PAGE_LIMIT,
 			synologyPageIntervalMs: SEND_PAGE_INTERVAL_MS,
 			barkTextLimit: BARK_TEXT_LIMIT,
+			// ★v0.11.9：Bark 单条载荷上限（生效值 + 默认值 + 合法域 + 截断标记；0＝不截断）
+			barkMaxPayloadBytes: opts[BARK_MAX_PAYLOAD_KEY],
+			barkMaxPayloadBytesDefault: BARK_MAX_PAYLOAD_BYTES_DEFAULT,
+			barkMaxPayloadBytesRange: [BARK_MAX_PAYLOAD_BYTES_MIN, BARK_MAX_PAYLOAD_BYTES_MAX],
+			barkTruncateMark: BARK_TRUNCATE_MARK,
 			barkTimeoutMs: opts.barkTimeoutMs,
 			barkRetries: opts.barkRetries,
 			barkConcurrency: opts.barkConcurrency,
@@ -1674,6 +1849,26 @@ export async function saveDevice(payload) {
 		if (v.length > max) barkInfo.push({ key: k, note: `${k} 超过 ${max} 字符 ⇒ 已截断` });
 		device[k] = v.slice(0, max);
 	}
+	// ---- ★v0.11.9: Bark 单条载荷上限**设备级覆盖**（additive；空 ⇒ 删键=继承全局；0=不截断；正整数覆盖）----
+	const barkLimitInfo = [];
+	if (kind === "bark") {
+		const rawIn = payload?.[BARK_MAX_PAYLOAD_KEY];
+		if (rawIn === undefined) {
+			if (Number.isInteger(prevDev?.[BARK_MAX_PAYLOAD_KEY])) device[BARK_MAX_PAYLOAD_KEY] = prevDev[BARK_MAX_PAYLOAD_KEY]; // 老客户端不传 ⇒ 保持原值（additive）
+		} else if (rawIn === null || String(rawIn).trim() === "") {
+			barkLimitInfo.push({ key: BARK_MAX_PAYLOAD_KEY, note: "载荷上限覆盖为空 ⇒ 删除本设备键（继承全局 barkMaxPayloadBytes）" });
+		} else {
+			const num = Number(rawIn);
+			if (!Number.isFinite(num)) {
+				barkLimitInfo.push({ key: BARK_MAX_PAYLOAD_KEY, note: `barkMaxPayloadBytes=${String(rawIn)} 非法（须为整数；0=不截断）⇒ 已忽略，保持原值` });
+			} else {
+				const want = Math.round(num);
+				const clamped = clampBarkMaxPayloadBytes(num, BARK_MAX_PAYLOAD_BYTES_DEFAULT);
+				if (clamped !== want) barkLimitInfo.push({ key: BARK_MAX_PAYLOAD_KEY, note: `barkMaxPayloadBytes=${want} 越界 ⇒ 夹取为 ${clamped}（允许 0 或 ${BARK_MAX_PAYLOAD_BYTES_MIN}–${BARK_MAX_PAYLOAD_BYTES_MAX}）` });
+				device[BARK_MAX_PAYLOAD_KEY] = clamped;
+			}
+		}
+	}
 	// ★件B-补（`#A451` ②，用户口径）：「定义的总额外字符超过上限或者上限的 90% ⇒ 不接受更改（不然全是分隔符了）」
 	const effTexts = {};
 	for (const s of SEP_SPECS) if (typeof device[s.key] === "string") effTexts[s.key] = expandSepSpec(device[s.key]).text;
@@ -1695,7 +1890,9 @@ export async function saveDevice(payload) {
 	if (typeof device.tplTitle === "string" || typeof device.tplBody === "string") debug(`notify-hub: saveDevice id=${id} 模板 override title=${device.tplTitle ? device.tplTitle.length + "B" : "继承"} body=${device.tplBody ? device.tplBody.length + "B" : "继承"}`);
 	for (const n of tplInfo) if (n.note) debug(`notify-hub: saveDevice id=${id} 模板变更: ${n.note}`);
 	for (const n of barkInfo) if (n.note) debug(`notify-hub: saveDevice id=${id} 渠道参数变更: ${n.note}`);
-	return { id, devices: next.devices.map((d) => publicDevice(d, next)), sepInfo, segInfo, tplInfo, payloadInfo, barkInfo };
+	for (const n of barkLimitInfo) if (n.note) debug(`notify-hub: saveDevice id=${id} 载荷上限变更: ${n.note}`);
+	if (Number.isInteger(device[BARK_MAX_PAYLOAD_KEY])) debug(`notify-hub: saveDevice id=${id} 载荷上限=${device[BARK_MAX_PAYLOAD_KEY]}B${device[BARK_MAX_PAYLOAD_KEY] === 0 ? "（本设备不截断）" : ""}`);
+	return { id, devices: next.devices.map((d) => publicDevice(d, next)), sepInfo, segInfo, tplInfo, payloadInfo, barkInfo, barkLimitInfo };
 }
 
 /**
@@ -1775,10 +1972,12 @@ export async function setOptions(payload) {
 		...(raw.barkConcurrency !== undefined ? { barkConcurrency: raw.barkConcurrency } : { barkConcurrency: cur.barkConcurrency }),
 		...(raw.synologyTimeoutMs !== undefined ? { synologyTimeoutMs: raw.synologyTimeoutMs } : { synologyTimeoutMs: cur.synologyTimeoutMs }),
 		...(raw.synologyRetries !== undefined ? { synologyRetries: raw.synologyRetries } : { synologyRetries: cur.synologyRetries }),
-		...(raw.synologyConcurrency !== undefined ? { synologyConcurrency: raw.synologyConcurrency } : { synologyConcurrency: cur.synologyConcurrency })
+		...(raw.synologyConcurrency !== undefined ? { synologyConcurrency: raw.synologyConcurrency } : { synologyConcurrency: cur.synologyConcurrency }),
+		// ★v0.11.9：Bark 单条载荷上限（未给出 ⇒ 原值；0＝不截断）
+		...(raw[BARK_MAX_PAYLOAD_KEY] !== undefined ? { [BARK_MAX_PAYLOAD_KEY]: raw[BARK_MAX_PAYLOAD_KEY] } : { [BARK_MAX_PAYLOAD_KEY]: cur[BARK_MAX_PAYLOAD_KEY] })
 	}, cur);
 	const saved = await saveHub({ ...hub, options: next });
-	debug(`notify-hub: setOptions minTurnMs=${saved.options.minTurnMs} bannerSummary=${saved.options.bannerSummary} reconcile=${saved.options.reconcile} barkTimeoutMs=${saved.options.barkTimeoutMs} barkRetries=${saved.options.barkRetries} barkConcurrency=${saved.options.barkConcurrency} synologyTimeoutMs=${saved.options.synologyTimeoutMs} synologyRetries=${saved.options.synologyRetries} synologyConcurrency=${saved.options.synologyConcurrency}`);
+	debug(`notify-hub: setOptions minTurnMs=${saved.options.minTurnMs} bannerSummary=${saved.options.bannerSummary} reconcile=${saved.options.reconcile} barkTimeoutMs=${saved.options.barkTimeoutMs} barkRetries=${saved.options.barkRetries} barkConcurrency=${saved.options.barkConcurrency} synologyTimeoutMs=${saved.options.synologyTimeoutMs} synologyRetries=${saved.options.synologyRetries} synologyConcurrency=${saved.options.synologyConcurrency} barkMaxPayloadBytes=${saved.options[BARK_MAX_PAYLOAD_KEY]}`);
 	return { options: saved.options };
 }
 
@@ -2116,7 +2315,9 @@ export function defaultTemplateIdFor(kind) {
 export const BARK_PARAM_KEYS = ["barkGroup", "barkLevel", "barkSound", "barkIcon", "barkIsArchive", "barkTitlePrefix"];
 /** Bark level 合法取值（官方 Bark 文档枚举）。 */
 export const BARK_LEVELS = ["active", "timeSensitive", "passive", "critical"];
-/** Bark 单条正文切分上限（保守值；超长按页切分后用 sepPageJoin 拼回）。 */
+/** Bark 单条正文切分上限（保守值；超长按页切分后用 sepPageJoin 拼回）。
+ *  ★v0.11.9：**字符切分保留不改**；「单条载荷字节上限」截断另在 `sendBarkDevice` 内按生效上限执行
+ *  （字节口径见 `truncateBarkPayload`；0＝不截断 ⇒ 本切分行为与改动前逐字一致）。 */
 export const BARK_TEXT_LIMIT = 3800;
 
 /** type ⇒ [emoji, status]（模板 `{{emoji}}`/`{{status}}` 的默认来源；未知 type 回落 label）。 */

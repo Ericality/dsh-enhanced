@@ -1,92 +1,92 @@
 {
-  "name": "@ericality/dsh-taskqueue",
-  "version": "0.14.7",
-  "description": "客户端任务队列：暂存非紧急指令，在低谷时段、指定时间或宿主重启后自动派发。",
-  "type": "module",
-  "main": "lib/index.js",
-  "exports": {
-    ".": "./lib/index.js",
-    "./client": {
-      "default": "./lib/client.js"
-    },
-    "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml",
-    "./locale/*.json": "./locale/*.json"
-  },
-  "dsh": {
-    "manifestVersion": 1,
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "inject": [
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-store",
-        "@deepseek-ai/dsh-client-connection",
-        "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-settings"
-      ],
-      "platform": "web"
-    }
-  },
-  "engines": {
-    "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
-  },
-  "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.1",
-    "react": "^18.2.0"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    }
-  },
-  "dshCompat": {
-    "host": "^0.2.2-rc.1",
-    "seams": [
-      "sessionEvents",
-      "sessionAppend",
-      "eventTypeRegistry",
-      "rpcHandle",
-      "commands",
-      "tools",
-      "agents"
-    ],
-    "blocked": [
-      "eventTypeRegistry",
-      "agents"
-    ]
-  },
-  "files": [
-    "lib",
-    "cordis.patch.yml",
-    "locale",
-    "README.md",
-    "CHANGELOG.md",
-    "LICENSE",
-    "icon.svg"
-  ],
-  "icon": "./icon.svg",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/Ericality/dsh-enhanced.git",
-    "directory": "packages/dsh-taskqueue"
-  },
-  "homepage": "https://github.com/Ericality/dsh-enhanced",
-  "bugs": {
-    "url": "https://github.com/Ericality/dsh-enhanced/issues"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "dependencies": {
-    "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
-    "@ericality/dsh-cost-tier": ">=0.1.0 <0.2.0",
-    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
-  }
+	"name": "@ericality/dsh-taskqueue",
+	"version": "0.15.1",
+	"description": "客户端任务队列：暂存非紧急指令，在低谷时段、指定时间或宿主重启后自动派发。",
+	"type": "module",
+	"main": "lib/index.js",
+	"exports": {
+		".": "./lib/index.js",
+		"./client": {
+			"default": "./lib/client.js"
+		},
+		"./package.json": "./package.json",
+		"./cordis.patch.yml": "./cordis.patch.yml",
+		"./locale/*.json": "./locale/*.json"
+	},
+	"dsh": {
+		"manifestVersion": 1,
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		},
+		"client": {
+			"inject": [
+				"@deepseek-ai/dsh-client-locale",
+				"@deepseek-ai/dsh-client-store",
+				"@deepseek-ai/dsh-client-connection",
+				"@deepseek-ai/dsh-client-ui-conversation",
+				"@deepseek-ai/dsh-client-ui-settings"
+			],
+			"platform": "web"
+		}
+	},
+	"engines": {
+		"node": ">=24.9.0",
+		"dsh": "^0.2.2-rc.1"
+	},
+	"peerDependencies": {
+		"@deepseek-ai/dsh": "^0.2.2-rc.1",
+		"@deepseek-ai/cordis": "~4.1.0",
+		"@deepseek-ai/dsh-tools": "0.2.2-rc.1",
+		"@deepseek-ai/dsh-llm": "0.2.2-rc.1",
+		"react": "^18.2.0"
+	},
+	"peerDependenciesMeta": {
+		"react": {
+			"optional": true
+		}
+	},
+	"dshCompat": {
+		"host": "^0.2.2-rc.1",
+		"seams": [
+			"sessionEvents",
+			"sessionAppend",
+			"eventTypeRegistry",
+			"rpcHandle",
+			"commands",
+			"tools",
+			"agents"
+		],
+		"blocked": [
+			"eventTypeRegistry",
+			"agents"
+		]
+	},
+	"files": [
+		"lib",
+		"cordis.patch.yml",
+		"locale",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE",
+		"icon.svg"
+	],
+	"icon": "./icon.svg",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/Ericality/dsh-enhanced.git",
+		"directory": "packages/dsh-taskqueue"
+	},
+	"homepage": "https://github.com/Ericality/dsh-enhanced",
+	"bugs": {
+		"url": "https://github.com/Ericality/dsh-enhanced/issues"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
+		"@ericality/dsh-cost-tier": ">=0.1.0 <0.2.0",
+		"@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
+	}
 }

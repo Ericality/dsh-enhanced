@@ -50,8 +50,8 @@ window.__ModuleLoader__.load({
 			modeOnShort: "开: 高峰消息自动入队",
 			on: "已开启",
 			off: "已关闭",
-			statusPeak: "当前高峰时段 · 消息将自动入队",
-			statusOffpeak: "当前平峰时段 · 消息正常发送",
+			statusPeak: "当前高峰：消息先排队，低谷自动发送",
+			statusOffpeak: "当前平峰：消息直接发送，不排队",
 			statusLoading: "状态读取中…",
 			statusError: "状态读取失败, 请刷新重试",
 			// v0.8.6: 拦截器未安装 (宿主升级导致挂点变更等) —— "宁愿报错也不静默直发"；v0.12.0 文案精简
@@ -136,8 +136,8 @@ window.__ModuleLoader__.load({
 			modeOnShort: "On: peak-hour messages auto-queue",
 			on: "On",
 			off: "Off",
-			statusPeak: "Peak hours now · messages will be queued",
-			statusOffpeak: "Off-peak now · messages send normally",
+			statusPeak: "Peak hours: messages queue first, auto-send off-peak",
+			statusOffpeak: "Off-peak: messages send right away",
 			statusLoading: "Loading status…",
 			statusError: "Failed to load status, please refresh",
 			// v0.8.6: interceptor not installed → fail loud instead of silently sending at peak price
@@ -217,7 +217,10 @@ window.__ModuleLoader__.load({
 			".dsh-tq-switch::after{content:\"\";display:block;width:18px;height:18px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground,#fff);transition:transform .15s}",
 			".dsh-tq-switch[data-on=\"true\"]::after{transform:translateX(20px)}",
 			".dsh-tq-status{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
-			".dsh-tq-status[data-state=\"peak\"]{color:var(--dsw-alias-state-warn-primary,#f59e0b)}",
+			// 2026-12-04 用户实测「高峰黄字看不清楚」：浅色主题把 warn 琥珀加深（#b45309 AA 可读）并加粗；
+			// 深色主题保持亮琥珀 #fbbf24（原 #f59e0b 在深底也偏暗）
+			".dsh-tq-status[data-state=\"peak\"]{color:#b45309;font-weight:600}",
+			"body[data-ds-dark-theme] .dsh-tq-status[data-state=\"peak\"]{color:#fbbf24}",
 			".dsh-tq-status[data-state=\"offpeak\"]{color:var(--dsw-alias-state-success-primary,#22c55e)}",
 			// v0.8.6: 拦截器未安装 = 红字告警 (不再伪装成"平峰正常发送")
 			".dsh-tq-status[data-state=\"broken\"]{color:var(--dsw-alias-state-error-primary,#ef4444);font-weight:600}",
@@ -428,6 +431,14 @@ window.__ModuleLoader__.load({
 				addTask: function (content, sessionId) {
 					return call("add", { content: content, sessionId: sessionId });
 				},
+				// v0.15.0 面板: 列表 / 新建(带运行条件与目标) / 编辑 / 取消 / 立即派发 / 编辑锁
+				listTasks: function () { return call("list", {}); },
+				addTaskEx: function (payload) { return call("add", payload || {}); },
+				editTask: function (payload) { return call("edit", payload || {}); },
+				cancelTaskById: function (id) { return call("cancel", { id: id }); },
+				runTaskById: function (id) { return call("runnow", { id: id }); },
+				editStart: function (id) { return call("editstart", { id: id }); },
+				editEnd: function (id) { return call("editend", { id: id }); },
 				// ★批四：派发消息文案配置（服务端 /queue config.get|config.set；走既有 fetch 面，无需重启）
 				saveUi: function (ui) {
 					return call("ui.set", { ui: ui || {} }).then(function (res) {
@@ -1296,9 +1307,69 @@ window.__ModuleLoader__.load({
 		var PANEL_ORDER = 45;
 		var PANEL_NS = NS + "-panel";
 		var PANEL_DICT = {
-			zh: { "page.title": "任务队列", "page.sub": "低谷时段自动派发、错峰入队与高峰暂停；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "任务队列" },
-			en: { "page.title": "Task queue", "page.sub": "Off-peak dispatch, departure-mode queueing and peak pause; same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Task queue" }
+			zh: { "page.title": "任务队列", "page.sub": "低谷时段自动派发、错峰入队与高峰暂停；任务列表、运行条件与会话绑定在本页管理", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "任务队列" },
+			en: { "page.title": "Task queue", "page.sub": "Off-peak dispatch, departure-mode queueing and peak pause; manage tasks, conditions and session targets here", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Task queue" }
 		};
+		Object.assign(PANEL_DICT.zh, {
+			"tab.tasks": "任务", "tab.settings": "设置",
+			"tasks.loading": "队列读取中…", "tasks.error": "队列读取失败：",
+			"tasks.new": "＋ 新建任务", "tasks.search": "搜索任务内容 / 会话标题 / 编号",
+			"tasks.filter.all": "全部", "tasks.filter.pending": "排队中", "tasks.filter.sent": "已派发", "tasks.filter.history": "历史",
+			"tasks.empty": "没有符合条件的任务", "tasks.historyEmpty": "没有符合条件的历史记录",
+			"tasks.historyCount": "历史记录", "tasks.loadMore": "加载更多", "tasks.sizeAll": "历史全部",
+			"tasks.sizeLabel": "历史", "tasks.sizeUnit": "条",
+			"tasks.edit": "编辑", "tasks.cancel": "取消", "tasks.run": "立即派发", "tasks.save": "保存", "tasks.cancelEdit": "取消编辑",
+			"tasks.cond": "运行条件", "tasks.target": "目标会话", "tasks.created": "创建", "tasks.contentLabel": "任务内容",
+			"tasks.editHint": "保存后按新条件重新排队（只对排队中的任务开放）",
+			"tasks.cond.offpeak": "等低谷自动派发", "tasks.cond.at": "指定时间", "tasks.cond.restart": "容器重启后",
+			"tasks.newSession": "新建会话", "tasks.pickSession": "复用已有会话", "tasks.pendingCreated": "待创建（到点派发时建）",
+			"tasks.ownedSession": "队列会话", "tasks.waiting": "排队中", "tasks.offpeak": "等低谷", "tasks.sentQueue": "已派发 · 排队发送中",
+			"new.title": "新建任务", "new.contentPlaceholder": "到点后作为一条用户消息派发给目标会话…",
+			"new.triggerLabel": "运行条件", "new.targetLabel": "目标会话", "new.submit": "创建任务", "new.cancel": "取消",
+			"new.targetNew": "新建会话（默认）", "new.targetPick": "复用已有会话", "new.pick": "选择会话",
+			"new.triggerOffpeakDesc": "高峰期间不派发，进入低谷后派发", "new.triggerAtDesc": "到点派发，不受高低峰规则影响",
+			"new.triggerRestartDesc": "下次容器重启后的首个低谷派发", "new.hint": "派发文案沿用「设置 · 派发消息文案」",
+			"pick.title": "选择会话", "pick.searchPlaceholder": "按标题或短 id 过滤", "pick.empty": "没有匹配的会话",
+			"pick.running": "运行中", "pick.ok": "确定", "pick.cancel": "取消",
+			"cancel.title": "取消任务", "cancel.before": "未派发的任务取消后不会再执行。",
+			"cancel.owned": "该任务的会话由队列创建：取消后会把会话标题改为「已取消：任务 #%s」（纯代码，不调模型，不改内容）。",
+			"cancel.deferred": "该任务还没有创建会话（到点派发时才建）：取消后不会创建会话，也不需要改名。",
+			"cancel.user": "目标是你自己的对话：取消只移除任务，不改会话标题、不删除会话。",
+			"cancel.keep": "保留任务", "cancel.confirm": "确认取消",
+			"toast.created": "任务 #%s 已创建", "toast.saved": "任务 #%s 已保存", "toast.cancelled": "任务 #%s 已取消", "toast.ran": "任务 #%s 已立即派发",
+			"toast.needContent": "先填任务内容", "toast.needTime": "先选时间", "toast.needSession": "先选择会话",
+			"toast.failed": "操作失败：", "toast.loaded": "已加载更多"
+		});
+		Object.assign(PANEL_DICT.en, {
+			"tab.tasks": "Tasks", "tab.settings": "Settings",
+			"tasks.loading": "Loading queue…", "tasks.error": "Queue read failed: ",
+			"tasks.new": "+ New task", "tasks.search": "Search content / session title / id",
+			"tasks.filter.all": "All", "tasks.filter.pending": "Queued", "tasks.filter.sent": "Dispatched", "tasks.filter.history": "History",
+			"tasks.empty": "No matching tasks", "tasks.historyEmpty": "No matching history",
+			"tasks.historyCount": "History", "tasks.loadMore": "Load more", "tasks.sizeAll": "All history",
+			"tasks.sizeLabel": "History", "tasks.sizeUnit": "rows",
+			"tasks.edit": "Edit", "tasks.cancel": "Cancel", "tasks.run": "Run now", "tasks.save": "Save", "tasks.cancelEdit": "Discard",
+			"tasks.cond": "Condition", "tasks.target": "Target", "tasks.created": "Created", "tasks.contentLabel": "Task content",
+			"tasks.editHint": "Saving re-queues the task with the new condition (pending tasks only)",
+			"tasks.cond.offpeak": "Next off-peak", "tasks.cond.at": "Specific time", "tasks.cond.restart": "After container restart",
+			"tasks.newSession": "New session", "tasks.pickSession": "Existing session", "tasks.pendingCreated": "to be created at dispatch",
+			"tasks.ownedSession": "queue session", "tasks.waiting": "Queued", "tasks.offpeak": "off-peak", "tasks.sentQueue": "Dispatched · in inbox",
+			"new.title": "New task", "new.contentPlaceholder": "Delivered as a user message when due…",
+			"new.triggerLabel": "Condition", "new.targetLabel": "Target", "new.submit": "Create", "new.cancel": "Cancel",
+			"new.targetNew": "New session (default)", "new.targetPick": "Existing session", "new.pick": "Pick session",
+			"new.triggerOffpeakDesc": "Hold during peak, dispatch after off-peak starts", "new.triggerAtDesc": "Dispatch at the specified time",
+			"new.triggerRestartDesc": "First off-peak dispatch after the next container restart", "new.hint": "Dispatch text follows Settings · dispatch templates",
+			"pick.title": "Pick a session", "pick.searchPlaceholder": "Filter by title or short id", "pick.empty": "No matching session",
+			"pick.running": "running", "pick.ok": "OK", "pick.cancel": "Cancel",
+			"cancel.title": "Cancel task", "cancel.before": "A pending task will not run after cancellation.",
+			"cancel.owned": "This session was created by the queue: its title will be changed to 「已取消：任务 #%s」 (code only, no model call, content untouched).",
+			"cancel.deferred": "This task has no session yet (created at dispatch): canceling will not create one and needs no rename.",
+			"cancel.user": "The target is your own conversation: canceling only removes the task; title and session are kept.",
+			"cancel.keep": "Keep task", "cancel.confirm": "Cancel task",
+			"toast.created": "Task #%s created", "toast.saved": "Task #%s saved", "toast.cancelled": "Task #%s canceled", "toast.ran": "Task #%s dispatched",
+			"toast.needContent": "Enter task content first", "toast.needTime": "Pick a time first", "toast.needSession": "Pick a session first",
+			"toast.failed": "Action failed: ", "toast.loaded": "Loaded more"
+		});
 		var PP_CSS = [
 			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary,#0f1115)}",
 			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
@@ -1318,6 +1389,75 @@ window.__ModuleLoader__.load({
 			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
 			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
 			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+		].join("");
+		// v0.15.0 面板样式（两 Tab / 列表 / 新建与编辑 / 会话选择 / 取消确认 / 轻提示）
+		PP_CSS += [
+			".dsh-tq-tabs{display:flex;gap:4px;margin:18px 0 14px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08))}",
+			".dsh-tq-tab{position:relative;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#61666b);font:inherit;font-size:13.5px;padding:8px 14px 10px;cursor:pointer;border-radius:8px 8px 0 0}",
+			".dsh-tq-tab[aria-selected=\"true\"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}",
+			".dsh-tq-tab[aria-selected=\"true\"]:after{content:\"\";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:light-dark(#007b98,#09a1c5)}",
+			".dsh-tq-band{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:12px;color:var(--dsw-alias-label-secondary,#61666b);margin:0 0 12px}",
+			".dsh-tq-dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--dsw-alias-state-success-primary,#22c55e);margin-right:5px}",
+			".dsh-tq-dot.peak{background:var(--dsw-alias-state-warn-primary,#f59e0b)}",
+			".dsh-tq-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}",
+			".dsh-tq-pbtn{box-sizing:border-box;height:30px;padding:0 12px;border-radius:8px;border:1px solid color-mix(in srgb,light-dark(#007b98,#09a1c5) 55%,transparent);background:color-mix(in srgb,light-dark(#007b98,#09a1c5) 16%,transparent);color:light-dark(#00657d,#8fe3f2);font:inherit;font-size:12.5px;cursor:pointer}",
+			".dsh-tq-input{box-sizing:border-box;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:var(--dsw-alias-bg-module-platform,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:12.5px;min-width:0}",
+			".dsh-tq-search{flex:1 1 180px;max-width:300px}",
+			".dsh-tq-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}",
+			".dsh-tq-chip{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:transparent;color:var(--dsw-alias-label-secondary,#61666b);border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}",
+			".dsh-tq-chip[aria-pressed=\"true\"]{border-color:color-mix(in srgb,light-dark(#007b98,#09a1c5) 55%,transparent);color:light-dark(#00657d,#8fe3f2);background:color-mix(in srgb,light-dark(#007b98,#09a1c5) 12%,transparent);font-weight:600}",
+			".dsh-tq-list{display:flex;flex-direction:column;gap:8px}",
+			".dsh-tq-row{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:12px;background:var(--dsw-alias-bg-layer-1,#fff);padding:10px 12px;min-width:0}",
+			".dsh-tq-row-top{display:flex;align-items:flex-start;gap:8px;min-width:0}",
+			".dsh-tq-tag{flex:none;border-radius:7px;padding:1px 8px;font-size:11.5px;line-height:19px;white-space:nowrap;border:1px solid transparent;margin-top:1px}",
+			".dsh-tq-tag-wait{color:#2f5fd0;border-color:rgba(65,118,230,.4);background:rgba(65,118,230,.12)}",
+			".dsh-tq-tag-time{color:#0f766e;border-color:rgba(45,212,191,.4);background:rgba(45,212,191,.12)}",
+			".dsh-tq-tag-restart{color:#4f46e5;border-color:rgba(139,143,240,.45);background:rgba(139,143,240,.13)}",
+			".dsh-tq-tag-sent{color:#047857;border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.12)}",
+			".dsh-tq-tag-done,.dsh-tq-tag-cancel{color:var(--dsw-alias-label-tertiary,#6b7280);border-color:rgba(139,147,163,.35);background:rgba(139,147,163,.12)}",
+			".dsh-tq-tag-fail{color:#dc2626;border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.12)}",
+			".dsh-tq-rid{flex:none;color:var(--dsw-alias-label-tertiary,#6b7280);font-size:12px;font-variant-numeric:tabular-nums;margin-top:2px}",
+			".dsh-tq-content{flex:1 1 auto;min-width:0;font-size:13.5px;line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;margin-top:1px}",
+			".dsh-tq-content.hide{display:none}",
+			".dsh-tq-acts{flex:none;display:flex;gap:6px;align-items:center}",
+			".dsh-tq-act{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:transparent;color:var(--dsw-alias-label-secondary,#61666b);border-radius:7px;padding:2px 8px;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}",
+			".dsh-tq-act:hover{color:var(--dsw-alias-label-primary,#0f1115)}",
+			".dsh-tq-act.danger{color:#dc2626;border-color:rgba(248,113,113,.4)}",
+			".dsh-tq-meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin:7px 0 0;color:var(--dsw-alias-label-tertiary,#6b7280);font-size:11.5px;line-height:1.6}",
+			".dsh-tq-meta b{color:var(--dsw-alias-label-secondary,#61666b);font-weight:500}",
+			".dsh-tq-meta .warn{color:var(--dsw-alias-state-warn-primary,#f59e0b)}",
+			".dsh-tq-edit{margin:10px 0 2px;border-top:1px dashed var(--dsw-alias-border-l1,rgba(0,0,0,.08));padding-top:10px}",
+			".dsh-tq-field{display:flex;flex-direction:column;gap:4px;margin:0 0 10px}",
+			".dsh-tq-field>span{font-size:12px;color:var(--dsw-alias-label-secondary,#61666b)}",
+			".dsh-tq-field textarea{box-sizing:border-box;width:100%;min-height:64px;resize:vertical;padding:7px 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:var(--dsw-alias-bg-module-platform,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:12.5px;line-height:1.5}",
+			".dsh-tq-opts{display:flex;gap:6px;flex-wrap:wrap}",
+			".dsh-tq-opt{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:8px;padding:4px 10px;font:inherit;font-size:12px;color:var(--dsw-alias-label-secondary,#61666b);background:transparent;cursor:pointer}",
+			".dsh-tq-opt[aria-pressed=\"true\"]{border-color:color-mix(in srgb,light-dark(#007b98,#09a1c5) 55%,transparent);color:light-dark(#00657d,#8fe3f2);background:color-mix(in srgb,light-dark(#007b98,#09a1c5) 12%,transparent);font-weight:600}",
+			".dsh-tq-edit-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+			".dsh-tq-hint{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#6b7280)}",
+			".dsh-tq-secttl{display:flex;align-items:center;gap:8px;margin:16px 0 8px;font-size:12.5px;color:var(--dsw-alias-label-secondary,#61666b)}",
+			".dsh-tq-secttl:before{content:\"\";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1,rgba(0,0,0,.08))}",
+			".dsh-tq-secttl span{flex:none}",
+			".dsh-tq-empty{border:1px dashed var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:12px;padding:26px 16px;text-align:center;color:var(--dsw-alias-label-tertiary,#6b7280);font-size:12.5px}",
+			".dsh-tq-err{border:1px solid rgba(248,113,113,.35);background:rgba(248,113,113,.08);border-radius:9px;padding:8px 11px;font-size:12.5px;color:#dc2626;margin:0 0 10px}",
+			".dsh-tq-loadmore{display:flex;justify-content:center;margin:10px 0 0}",
+			".dsh-tq-toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:rgba(17,23,34,.94);color:#e8edf5;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px 14px;font-size:12.5px;z-index:80;max-width:90vw}",
+			".dsh-tq-mask{position:fixed;inset:0;background:rgba(5,9,15,.55);display:flex;align-items:center;justify-content:center;padding:18px;z-index:70}",
+			".dsh-tq-modal{width:min(560px,96vw);max-height:86vh;overflow:auto;background:var(--dsw-alias-bg-base,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.35);color:var(--dsw-alias-label-primary,#0f1115)}",
+			".dsh-tq-modal-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));font-size:14px;font-weight:600}",
+			".dsh-tq-modal-b{padding:14px 16px}",
+			".dsh-tq-modal-f{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08))}",
+			".dsh-tq-x{border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#6b7280);font-size:16px;cursor:pointer;line-height:1}",
+			".dsh-tq-sesslist{display:flex;flex-direction:column;max-height:300px;overflow:auto;margin-top:8px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:10px}",
+			".dsh-tq-sessrow{display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;border:0;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));background:transparent;text-align:left;font:inherit;color:inherit}",
+			".dsh-tq-sessrow:last-child{border-bottom:0}",
+			".dsh-tq-sessrow.on{background:color-mix(in srgb,light-dark(#007b98,#09a1c5) 12%,transparent)}",
+			".dsh-tq-sesstitle{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}",
+			".dsh-tq-sessmeta{font-size:11px;color:var(--dsw-alias-label-tertiary,#6b7280);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			".dsh-tq-run{flex:none;font-size:10.5px;color:#047857;border:1px solid rgba(52,211,153,.4);border-radius:6px;padding:0 5px}",
+			".dsh-tq-warnbox{border:1px solid rgba(245,158,11,.35);background:rgba(245,158,11,.10);border-radius:9px;padding:9px 11px;font-size:12.5px;line-height:1.6;margin:0 0 10px}",
+			".dsh-tq-okbox{border:1px solid rgba(52,211,153,.3);background:rgba(52,211,153,.08);border-radius:9px;padding:9px 11px;font-size:12.5px;line-height:1.6;margin:0 0 10px}",
+			"@media (max-width:520px){.dsh-tq-panel .dsh-tq-row-top{flex-wrap:wrap}.dsh-tq-panel .dsh-tq-acts{width:100%;justify-content:flex-end;margin-top:6px}.dsh-tq-panel .dsh-tq-search{max-width:none;flex:1 1 100%}}"
 		].join("");
 		function injectPageCss() {
 			try {
@@ -1371,8 +1511,396 @@ window.__ModuleLoader__.load({
 				h(TaskQueueCard, Object.assign({}, props, { key: "card" }))
 			]);
 		}
+		// ═══════════════════════════════════════════════════════════════
+		// v0.15.0 面板: 两 Tab（任务 / 设置）
+		//   任务 Tab = 列表 + 新建任务 + 内联编辑运行条件/目标 + 取消确认 + 历史搜索分页;
+		//   设置 Tab = 原有设置卡（EntrySwitch + TaskQueueCard，原样复用）。
+		//   所有读写走 /queue RPC（零 token）; 列表 15s 轮询（UI_POLL_MS）。
+		// ═══════════════════════════════════════════════════════════════
+		function tqFmt(template, arg) {
+			return String(template == null ? "" : template).replace("%s", String(arg == null ? "" : arg));
+		}
+		function tqPad2(n) { return (n < 10 ? "0" : "") + n; }
+		function tqTime(iso) {
+			if (!iso) return "";
+			var d = new Date(iso);
+			if (isNaN(d.getTime())) return String(iso).slice(0, 16).replace("T", " ");
+			return tqPad2(d.getMonth() + 1) + "-" + tqPad2(d.getDate()) + " " + tqPad2(d.getHours()) + ":" + tqPad2(d.getMinutes());
+		}
+		function tqLocalInput(iso) {
+			if (!iso) return "";
+			var d = new Date(iso);
+			if (isNaN(d.getTime())) return "";
+			return d.getFullYear() + "-" + tqPad2(d.getMonth() + 1) + "-" + tqPad2(d.getDate()) + "T" + tqPad2(d.getHours()) + ":" + tqPad2(d.getMinutes());
+		}
+		function tqTagOf(task) {
+			if (task.status === "pending") {
+				if (task.trigger === "restart") return { tone: "restart", text: task.whenText === "重启后 · 待派发" ? "待派发 · 重启后" : "等待容器重启" };
+				if (task.scheduledAt) return { tone: "time", text: "等待指定时间" };
+				return { tone: "wait", text: "排队中 · 等低谷" };
+			}
+			if (task.status === "dispatched") return { tone: "sent", text: task.queuedSending ? "已派发 · 排队发送中" : "已派发" };
+			if (task.status === "failed") return { tone: "fail", text: "已失败" };
+			if (task.status === "done") return { tone: "done", text: "已完成" };
+			return { tone: "cancel", text: "已取消" };
+		}
+		function tqCondText(task) {
+			if (task.trigger === "restart") return "容器重启后";
+			if (task.scheduledAt) return "指定时间 · " + tqTime(task.scheduledAt);
+			return "等低谷自动派发";
+		}
+		function tqTargetText(task, sessMap, fallbackShort) {
+			if (task.targetMode === "new") {
+				return task.sessionId ? "新建会话 · " + String(task.sessionId) : "新建会话 · 待创建（到点派发时建）";
+			}
+			if (!task.sessionId) return "兜底会话 · " + String(fallbackShort || "—");
+			var title = sessMap && sessMap[task.sessionId] ? (sessMap[task.sessionId].displayTitle || sessMap[task.sessionId].title) : "";
+			return "复用会话 · " + (title ? title + " · " : "") + String(task.sessionId);
+		}
+		function tqSessions(props) {
+			var snap = null;
+			try { snap = props && props.getSessions ? props.getSessions() : null; } catch (e) { snap = null; }
+			if (!snap || !Array.isArray(snap.ids)) return { list: [], map: {} };
+			var list = [];
+			for (var i = 0; i < snap.ids.length; i++) {
+				var id = snap.ids[i];
+				var row = snap.byId ? snap.byId[id] : null;
+				if (!row || row.origin === "subagent") continue;
+				list.push({ id: id, title: row.displayTitle || row.title || id, running: row.running === true });
+			}
+			return { list: list, map: snap.byId || {} };
+		}
+		function tqMatches(task, query, sessMap, fallbackShort) {
+			if (!query) return true;
+			var hay = String(task.id) + " " + String(task.content || "") + " " + String(task.statusText || "") + " " + String(task.whenText || "") + " " + String(task.sessionShort || "") + " " + String(task.sessionId || "") + " " + tqTargetText(task, sessMap, fallbackShort);
+			return hay.toLowerCase().indexOf(query.toLowerCase()) >= 0;
+		}
+
+		function TaskQueuePanel(props) {
+			var t = props.pageT || props.t;
+			var uiState = React.useState({ loading: true, error: null, value: null, query: "", filter: "all", size: 20, shown: 20, editing: null, modal: null, form: null, pick: null, cancel: null, busy: false, toast: "" });
+			var ui = uiState[0];
+			function upd(patch) {
+				uiState[1](function (prev) { return Object.assign({}, prev, typeof patch === "function" ? patch(prev) : patch); });
+			}
+			var aliveRef = React.useRef(true);
+			var toastTimer = React.useRef(null);
+			React.useEffect(function () {
+				aliveRef.current = true;
+				return function () { aliveRef.current = false; if (toastTimer.current) clearTimeout(toastTimer.current); };
+			}, []);
+			function toast(text) {
+				upd({ toast: text });
+				if (toastTimer.current) clearTimeout(toastTimer.current);
+				toastTimer.current = setTimeout(function () { upd({ toast: "" }); }, 2200);
+			}
+			function load() {
+				return Promise.resolve().then(function () { return props.listTasks ? props.listTasks() : null; }).then(function (res) {
+					if (!aliveRef.current) return null;
+					if (res && res.ok) { upd({ loading: false, error: null, value: res.value }); return res.value; }
+					upd(function (prev) { return { loading: false, error: (res && res.error && res.error.message) || "读取失败", value: prev.value }; });
+					return null;
+				}, function (err) {
+					if (!aliveRef.current) return null;
+					upd(function (prev) { return { loading: false, error: String((err && err.message) || err), value: prev.value }; });
+					return null;
+				});
+			}
+			React.useEffect(function () {
+				load();
+				var iv = setInterval(function () { load(); }, UI_POLL_MS);
+				return function () { clearInterval(iv); };
+			}, []);
+
+			function failText(res) { return (t("toast.failed") || "") + ((res && res.error && res.error.message) || ""); }
+			function openNew() {
+				upd({ modal: "new", form: { content: "", trigger: "offpeak", at: "", targetMode: "new", sessionId: null, sessionTitle: null }, pick: null });
+			}
+			function openEdit(task) {
+				Promise.resolve(props.editStart ? props.editStart(task.id) : { ok: true }).then(function (res) {
+					if (!res || res.ok !== true) { toast(failText(res)); return; }
+					var sess = tqSessions(props);
+					var tm = task.targetMode === "new" ? "new" : (task.sessionId ? "session" : "new");
+					upd({ editing: {
+						id: task.id, content: task.content, trigger: task.trigger === "restart" ? "restart" : (task.scheduledAt ? "at" : "offpeak"),
+						at: tqLocalInput(task.scheduledAt), targetMode: tm, sessionId: task.sessionId || null,
+						sessionTitle: task.sessionId && sess.map[task.sessionId] ? (sess.map[task.sessionId].displayTitle || "") : null
+					} });
+				}, function () { toast(failText(null)); });
+			}
+			function closeEdit(release) {
+				if (ui.editing && release && props.editEnd) { try { props.editEnd(ui.editing.id); } catch (e) { /* ignore */ } }
+				upd({ editing: null });
+			}
+			function setEd(patch) { upd(function (prev) { return { editing: Object.assign({}, prev.editing, patch) }; }); }
+			function saveEdit() {
+				var ed = ui.editing; if (!ed) return;
+				if (!String(ed.content || "").trim()) { toast(t("toast.needContent")); return; }
+				if (ed.trigger === "at" && !ed.at) { toast(t("toast.needTime")); return; }
+				if (ed.targetMode === "session" && !ed.sessionId) { toast(t("toast.needSession")); return; }
+				var patch = { id: ed.id, content: String(ed.content).trim(), trigger: ed.trigger };
+				if (ed.trigger === "at") patch.at = String(ed.at).replace("T", " ");
+				patch.target = ed.targetMode === "new" ? { mode: "new" } : { mode: "session", sessionId: ed.sessionId };
+				Promise.resolve(props.editTask ? props.editTask(patch) : null).then(function (res) {
+					if (res && res.ok) { upd({ editing: null }); toast(tqFmt(t("toast.saved"), ed.id)); load(); }
+					else toast(failText(res));
+				}, function (err) { toast(failText(null) + String((err && err.message) || err)); });
+			}
+			function setForm(patch) { upd(function (prev) { return { form: Object.assign({}, prev.form, patch) }; }); }
+			function submitNew() {
+				var f = ui.form; if (!f || ui.busy) return;
+				if (!String(f.content || "").trim()) { toast(t("toast.needContent")); return; }
+				if (f.trigger === "at" && !f.at) { toast(t("toast.needTime")); return; }
+				if (f.targetMode === "session" && !f.sessionId) { toast(t("toast.needSession")); return; }
+				var payload = { content: String(f.content).trim(), trigger: f.trigger };
+				if (f.trigger === "at") payload.at = String(f.at).replace("T", " ");
+				payload.target = f.targetMode === "new" ? { mode: "new" } : { mode: "session", sessionId: f.sessionId };
+				upd({ busy: true });
+				Promise.resolve(props.addTaskEx ? props.addTaskEx(payload) : null).then(function (res) {
+					if (!aliveRef.current) return;
+					upd({ busy: false });
+					if (res && res.ok) { upd({ modal: null, form: null }); toast(tqFmt(t("toast.created"), res.value && res.value.id)); load(); }
+					else toast(failText(res));
+				}, function (err) { if (!aliveRef.current) return; upd({ busy: false }); toast(failText(null) + String((err && err.message) || err)); });
+			}
+			function doRun(task) {
+				Promise.resolve(props.runTaskById ? props.runTaskById(task.id) : null).then(function (res) {
+					if (res && res.ok) { toast(tqFmt(t("toast.ran"), task.id)); load(); } else toast(failText(res));
+				});
+			}
+			function doCancel() {
+				var task = ui.cancel; if (!task) return;
+				Promise.resolve(props.cancelTaskById ? props.cancelTaskById(task.id) : null).then(function (res) {
+					if (res && res.ok) { upd({ cancel: null }); toast(tqFmt(t("toast.cancelled"), task.id)); load(); } else toast(failText(res));
+				});
+			}
+			function openPick(target) {
+				var sess = tqSessions(props);
+				upd({ pick: { q: "", temp: null, target: target, list: sess.list } });
+			}
+			function pickOk() {
+				var p = ui.pick; if (!p || !p.temp) { toast(t("toast.needSession")); return; }
+				var chosen = null;
+				for (var i = 0; i < p.list.length; i++) if (p.list[i].id === p.temp) { chosen = p.list[i]; break; }
+				if (!chosen) { toast(t("toast.needSession")); return; }
+				if (p.target === "new") upd(function (prev) { return { pick: null, form: Object.assign({}, prev.form, { targetMode: "session", sessionId: chosen.id, sessionTitle: chosen.title }) }; });
+				else upd(function (prev) { return { pick: null, editing: Object.assign({}, prev.editing, { targetMode: "session", sessionId: chosen.id, sessionTitle: chosen.title }) }; });
+			}
+
+			var value = ui.value;
+			var tasks = value && Array.isArray(value.tasks) ? value.tasks : [];
+			var sess = tqSessions(props);
+			var fallbackShort = value && value.targetSessionShort ? value.targetSessionShort : "";
+			var peak = value && value.peak === true;
+			var pendingN = 0, sentN = 0; var history = [];
+			for (var ti = 0; ti < tasks.length; ti++) {
+				var task = tasks[ti];
+				if (task.status === "pending") pendingN++;
+				else if (task.status === "dispatched") sentN++;
+				else history.push(task);
+			}
+			function visible(list, filter) {
+				var out = [];
+				for (var i = 0; i < list.length; i++) {
+					var x = list[i];
+					if (!tqMatches(x, ui.query, sess.map, fallbackShort)) continue;
+					if (filter === "pending" && x.status !== "pending") continue;
+					if (filter === "sent" && x.status !== "dispatched") continue;
+					if (x.status !== "pending" && x.status !== "dispatched") continue;
+					out.push(x);
+				}
+				return out;
+			}
+			function historyView() {
+				var out = [];
+				for (var i = 0; i < history.length; i++) {
+					if (tqMatches(history[i], ui.query, sess.map, fallbackShort)) out.push(history[i]);
+				}
+				return out;
+			}
+			var mainList = visible(tasks, ui.filter);
+			var histAll = historyView();
+			var histShown = ui.size === "all" ? histAll.length : Math.min(histAll.length, ui.shown);
+
+			function renderRow(task, readonly) {
+				var tag = tqTagOf(task);
+				var acts = [];
+				if (!readonly) {
+					if (task.status === "pending") acts.push(h("button", { key: "e", type: "button", className: "dsh-tq-act", onClick: function () { openEdit(task); } }, t("tasks.edit")));
+					if (task.status === "pending") acts.push(h("button", { key: "r", type: "button", className: "dsh-tq-act", onClick: function () { doRun(task); } }, t("tasks.run")));
+					if (task.status === "pending" || (task.status === "dispatched")) acts.push(h("button", { key: "c", type: "button", className: "dsh-tq-act danger", onClick: function () { upd({ cancel: task }); } }, t("tasks.cancel")));
+				}
+				var editing = ui.editing && ui.editing.id === task.id;
+				return h("div", { className: "dsh-tq-row" + (editing ? " editing" : ""), key: task.id, "data-task-id": task.id }, [
+					h("div", { className: "dsh-tq-row-top", key: "top" }, [
+						h("span", { className: "dsh-tq-tag dsh-tq-tag-" + tag.tone, key: "tag" }, tag.text),
+						h("span", { className: "dsh-tq-rid", key: "id" }, "#" + task.id),
+						h("div", { className: "dsh-tq-content" + (editing ? " hide" : ""), key: "ct" }, String(task.content || "")),
+						acts.length ? h("div", { className: "dsh-tq-acts", key: "acts" }, acts) : null
+					]),
+					h("div", { className: "dsh-tq-meta", key: "meta" }, [
+						h("span", { key: "c1" }, t("tasks.cond") + "：" + tqCondText(task)),
+						h("span", { key: "c2", className: task.deferredSession ? "warn" : "" }, t("tasks.target") + "：" + tqTargetText(task, sess.map, fallbackShort)),
+						h("span", { key: "c3" }, t("tasks.created") + "：" + tqTime(task.createdAt))
+					]),
+					editing ? renderEditor() : null
+				]);
+			}
+			function renderEditor() {
+				var ed = ui.editing;
+				var optDefs = [["offpeak", t("tasks.cond.offpeak")], ["at", t("tasks.cond.at")], ["restart", t("tasks.cond.restart")]];
+				return h("div", { className: "dsh-tq-edit", key: "edit" }, [
+					h("div", { className: "dsh-tq-field", key: "ct" }, [
+						h("span", { key: "l" }, t("tasks.contentLabel")),
+						h("textarea", { key: "ta", value: ed.content || "", onChange: function (e) { setEd({ content: e.target.value }); } })
+					]),
+					h("div", { className: "dsh-tq-field", key: "tr" }, [
+						h("span", { key: "l" }, t("tasks.cond")),
+						h("div", { className: "dsh-tq-opts", key: "o" }, optDefs.map(function (d) {
+							return h("button", { key: d[0], type: "button", className: "dsh-tq-opt", "aria-pressed": ed.trigger === d[0] ? "true" : "false", onClick: function () { setEd({ trigger: d[0] }); } }, d[1]);
+						})),
+						ed.trigger === "at" ? h("input", { key: "at", type: "datetime-local", className: "dsh-tq-input", value: ed.at || "", onChange: function (e) { setEd({ at: e.target.value }); } }) : null
+					]),
+					h("div", { className: "dsh-tq-field", key: "tg" }, [
+						h("span", { key: "l" }, t("tasks.target")),
+						h("div", { className: "dsh-tq-opts", key: "o" }, [
+							h("button", { key: "new", type: "button", className: "dsh-tq-opt", "aria-pressed": ed.targetMode === "new" ? "true" : "false", onClick: function () { setEd({ targetMode: "new", sessionId: null, sessionTitle: null }); } }, t("tasks.newSession")),
+							h("button", { key: "pick", type: "button", className: "dsh-tq-opt", "aria-pressed": ed.targetMode === "session" ? "true" : "false", onClick: function () { openPick("edit"); } }, t("tasks.pickSession") + (ed.sessionId ? "：" + (ed.sessionTitle || String(ed.sessionId).slice(0, 18) + "…") : ""))
+						])
+					]),
+					h("div", { className: "dsh-tq-edit-actions", key: "ac" }, [
+						h("button", { key: "s", type: "button", className: "dsh-tq-pbtn", onClick: saveEdit }, t("tasks.save")),
+						h("button", { key: "c", type: "button", className: "dsh-tq-act", onClick: function () { closeEdit(true); } }, t("tasks.cancelEdit")),
+						h("span", { key: "h", className: "dsh-tq-hint" }, t("tasks.editHint"))
+					])
+				]);
+			}
+			function renderPick() {
+				var p = ui.pick; if (!p) return null;
+				var q = String(p.q || "").toLowerCase();
+				var list = [];
+				for (var i = 0; i < p.list.length; i++) {
+					var s = p.list[i];
+					if (q && String(s.title).toLowerCase().indexOf(q) < 0 && String(s.id).toLowerCase().indexOf(q) < 0) continue;
+					list.push(s);
+				}
+				return h("div", { className: "dsh-tq-mask", key: "pick" }, h("div", { className: "dsh-tq-modal", role: "dialog" }, [
+					h("div", { className: "dsh-tq-modal-h", key: "h" }, [h("span", { key: "t" }, t("pick.title")), h("button", { key: "x", type: "button", className: "dsh-tq-x", onClick: function () { upd({ pick: null }); } }, "✕")]),
+					h("div", { className: "dsh-tq-modal-b", key: "b" }, [
+						h("input", { key: "q", className: "dsh-tq-input", style: { width: "100%" }, placeholder: t("pick.searchPlaceholder"), value: p.q, onChange: function (e) { upd(function (prev) { return { pick: Object.assign({}, prev.pick, { q: e.target.value }) }; }); } }),
+						h("div", { className: "dsh-tq-sesslist", key: "l" }, list.length ? list.map(function (s) {
+							return h("button", { key: s.id, type: "button", "data-sid": s.id, className: "dsh-tq-sessrow" + (p.temp === s.id ? " on" : ""), onClick: function () { upd(function (prev) { return { pick: Object.assign({}, prev.pick, { temp: s.id }) }; }); } }, [
+								h("span", { key: "t", className: "dsh-tq-sesstitle" }, s.title),
+								s.running ? h("span", { key: "r", className: "dsh-tq-run" }, t("pick.running")) : null,
+								h("span", { key: "m", className: "dsh-tq-sessmeta" }, s.id)
+							]);
+						}) : h("div", { key: "e", className: "dsh-tq-empty", style: { border: 0 } }, t("pick.empty")))
+					]),
+					h("div", { className: "dsh-tq-modal-f", key: "f" }, [
+						h("button", { key: "c", type: "button", className: "dsh-tq-act", onClick: function () { upd({ pick: null }); } }, t("pick.cancel")),
+						h("button", { key: "o", type: "button", className: "dsh-tq-pbtn", onClick: pickOk }, t("pick.ok"))
+					])
+				]));
+			}
+			function renderNewModal() {
+				var f = ui.form; if (!f) return null;
+				var trigDefs = [
+					["offpeak", t("new.triggerLabel") + " · " + t("tasks.cond.offpeak"), t("new.triggerOffpeakDesc")],
+					["at", t("tasks.cond.at"), t("new.triggerAtDesc")],
+					["restart", t("tasks.cond.restart"), t("new.triggerRestartDesc")]
+				];
+				return h("div", { className: "dsh-tq-mask", key: "new" }, h("div", { className: "dsh-tq-modal", role: "dialog" }, [
+					h("div", { className: "dsh-tq-modal-h", key: "h" }, [h("span", { key: "t" }, t("new.title")), h("button", { key: "x", type: "button", className: "dsh-tq-x", onClick: function () { upd({ modal: null, form: null }); } }, "✕")]),
+					h("div", { className: "dsh-tq-modal-b", key: "b" }, [
+						h("div", { className: "dsh-tq-field", key: "ct" }, [
+							h("span", { key: "l" }, t("tasks.contentLabel")),
+							h("textarea", { key: "ta", placeholder: t("new.contentPlaceholder"), value: f.content, onChange: function (e) { setForm({ content: e.target.value }); } })
+						]),
+						h("div", { className: "dsh-tq-field", key: "tr" }, [
+							h("span", { key: "l" }, t("new.triggerLabel")),
+							h("div", { className: "dsh-tq-opts", key: "o" }, trigDefs.map(function (d) {
+								return h("button", { key: d[0], type: "button", className: "dsh-tq-opt", title: d[2], "aria-pressed": f.trigger === d[0] ? "true" : "false", onClick: function () { setForm({ trigger: d[0] }); } }, d[1]);
+							})),
+							f.trigger === "at" ? h("input", { key: "at", type: "datetime-local", className: "dsh-tq-input", value: f.at, onChange: function (e) { setForm({ at: e.target.value }); } }) : null
+						]),
+						h("div", { className: "dsh-tq-field", key: "tg" }, [
+							h("span", { key: "l" }, t("new.targetLabel")),
+							h("div", { className: "dsh-tq-opts", key: "o" }, [
+								h("button", { key: "new", type: "button", className: "dsh-tq-opt", "aria-pressed": f.targetMode === "new" ? "true" : "false", onClick: function () { setForm({ targetMode: "new", sessionId: null, sessionTitle: null }); } }, t("new.targetNew")),
+								h("button", { key: "pick", type: "button", className: "dsh-tq-opt", "aria-pressed": f.targetMode === "session" ? "true" : "false", onClick: function () { openPick("new"); } }, t("new.targetPick") + (f.sessionId ? "：" + (f.sessionTitle || String(f.sessionId).slice(0, 18) + "…") : ""))
+							])
+						]),
+						h("div", { key: "hint", className: "dsh-tq-hint" }, t("new.hint"))
+					]),
+					h("div", { className: "dsh-tq-modal-f", key: "f" }, [
+						h("button", { key: "c", type: "button", className: "dsh-tq-act", onClick: function () { upd({ modal: null, form: null }); } }, t("new.cancel")),
+						h("button", { key: "s", type: "button", className: "dsh-tq-pbtn", disabled: ui.busy, onClick: submitNew }, t("new.submit"))
+					])
+				]));
+			}
+			function renderCancelModal() {
+				var task = ui.cancel; if (!task) return null;
+				var owned = task.ownedSession === true;
+				var deferred = task.targetMode === "new" && !task.sessionId;
+				var note = owned ? t("cancel.owned") : (deferred ? t("cancel.deferred") : t("cancel.user"));
+				return h("div", { className: "dsh-tq-mask", key: "cancel" }, h("div", { className: "dsh-tq-modal", role: "dialog" }, [
+					h("div", { className: "dsh-tq-modal-h", key: "h" }, [h("span", { key: "t" }, t("cancel.title") + " #" + task.id), h("button", { key: "x", type: "button", className: "dsh-tq-x", onClick: function () { upd({ cancel: null }); } }, "✕")]),
+					h("div", { className: "dsh-tq-modal-b", key: "b" }, [
+						h("div", { key: "b1", className: "dsh-tq-okbox" }, t("cancel.before")),
+						h("div", { key: "b2", className: "dsh-tq-warnbox" }, tqFmt(note, task.id))
+					]),
+					h("div", { className: "dsh-tq-modal-f", key: "f" }, [
+						h("button", { key: "k", type: "button", className: "dsh-tq-act", onClick: function () { upd({ cancel: null }); } }, t("cancel.keep")),
+						h("button", { key: "c", type: "button", className: "dsh-tq-pbtn", style: { borderColor: "rgba(248,113,113,.6)", color: "#dc2626" }, onClick: doCancel }, t("cancel.confirm"))
+					])
+				]));
+			}
+			function renderChips() {
+				var defs = [["all", t("tasks.filter.all")], ["pending", t("tasks.filter.pending")], ["sent", t("tasks.filter.sent")], ["history", t("tasks.filter.history")]];
+				return h("div", { className: "dsh-tq-chips", key: "chips" }, defs.map(function (d) {
+					return h("button", { key: d[0], type: "button", className: "dsh-tq-chip", "aria-pressed": ui.filter === d[0] ? "true" : "false", onClick: function () { upd({ filter: d[0] }); } }, d[1]);
+				}));
+			}
+			function renderSizeSelect() {
+				var sizes = ["20", "50", "100", "all"];
+				return h("select", { key: "size", className: "dsh-tq-input", title: t("tasks.historyCount"), value: ui.size === "all" ? "all" : String(ui.size), onChange: function (e) {
+					var v = e.target.value; upd({ size: v === "all" ? "all" : parseInt(v, 10), shown: v === "all" ? 100000 : parseInt(v, 10) });
+				} }, sizes.map(function (s) {
+					return h("option", { key: s, value: s }, s === "all" ? t("tasks.sizeAll") : s + " " + t("tasks.sizeUnit"));
+				}));
+			}
+			var mainNodes = mainList.map(function (x) { return renderRow(x, false); });
+			var histNodes = histAll.slice(0, histShown).map(function (x) { return renderRow(x, true); });
+			return h("div", { className: "dsh-tq-panel", "data-tq-panel": "1" }, [
+				h("div", { className: "dsh-tq-band", key: "band" }, [
+					h("span", { key: "s" }, [h("span", { className: "dsh-tq-dot" + (peak ? " peak" : ""), key: "d" }), peak ? "当前高峰" : "当前平峰"]),
+					h("span", { key: "c" }, "排队中 " + pendingN + " · 已派发 " + sentN + " · 历史 " + histAll.length),
+					value && value.targetSessionShort ? h("span", { key: "t" }, "兜底会话 " + value.targetSessionShort) : null
+				]),
+				h("div", { className: "dsh-tq-toolbar", key: "toolbar" }, [
+					h("button", { key: "n", type: "button", className: "dsh-tq-pbtn", onClick: openNew }, t("tasks.new")),
+					h("input", { key: "q", className: "dsh-tq-input dsh-tq-search", type: "search", placeholder: t("tasks.search"), value: ui.query, onChange: function (e) { upd({ query: e.target.value }); } }),
+					renderSizeSelect()
+				]),
+				renderChips(),
+				ui.loading && !value ? h("div", { key: "ld", className: "dsh-tq-empty" }, t("tasks.loading")) : null,
+				ui.error ? h("div", { key: "er", className: "dsh-tq-err" }, String(t("tasks.error") || "") + String(ui.error)) : null,
+				h("div", { key: "list", className: "dsh-tq-list" }, mainNodes.length ? mainNodes : h("div", { key: "em", className: "dsh-tq-empty" }, t("tasks.empty"))),
+				h("div", { key: "histtl", className: "dsh-tq-secttl" }, h("span", { key: "s" }, t("tasks.historyCount") + " " + histShown + " / " + histAll.length + " " + t("tasks.sizeUnit"))),
+				h("div", { key: "hist", className: "dsh-tq-list" }, histNodes.length ? histNodes : h("div", { key: "em", className: "dsh-tq-empty" }, t("tasks.historyEmpty"))),
+				(ui.size !== "all" && histShown < histAll.length) ? h("div", { key: "lm", className: "dsh-tq-loadmore" }, h("button", { type: "button", className: "dsh-tq-act", onClick: function () { upd(function (prev) { return { shown: prev.shown + 50 }; }); toast(t("toast.loaded")); } }, t("tasks.loadMore"))) : null,
+				ui.toast ? h("div", { key: "toast", className: "dsh-tq-toast" }, ui.toast) : null,
+				ui.modal === "new" ? renderNewModal() : null,
+				ui.pick ? renderPick() : null,
+				ui.cancel ? renderCancelModal() : null
+			]);
+		}
+
 		function PanelPage(props) {
 			var t = props.pageT || props.t;
+			var tabState = React.useState("tasks");
+			var tab = tabState[0];
+			function setTab(next) { tabState[1](next); }
 			return h("div", { className: "dsh-pp-page", "data-pp-page": PKG }, [
 				h("div", { className: "dsh-pp-inner", key: "in" }, [
 					h("div", { className: "dsh-pp-head", key: "hh" }, [
@@ -1382,7 +1910,13 @@ window.__ModuleLoader__.load({
 							h("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
 						])
 					]),
-					h("div", { className: "dsh-pp-body", key: "b" }, h(TaskQueueCardWithEntry, props))
+					h("div", { className: "dsh-tq-tabs", key: "tabs", role: "tablist" }, [
+						h("button", { key: "tasks", type: "button", role: "tab", className: "dsh-tq-tab", "aria-selected": tab === "tasks" ? "true" : "false", onClick: function () { setTab("tasks"); } }, t("tab.tasks")),
+						h("button", { key: "settings", type: "button", role: "tab", className: "dsh-tq-tab", "aria-selected": tab === "settings" ? "true" : "false", onClick: function () { setTab("settings"); } }, t("tab.settings"))
+					]),
+					h("div", { className: "dsh-pp-body", key: "b" }, tab === "tasks"
+						? h(TaskQueuePanel, Object.assign({}, props, { key: "panel" }))
+						: h(TaskQueueCardWithEntry, Object.assign({}, props, { key: "settings" })))
 				])
 			]);
 		}
@@ -1462,6 +1996,20 @@ window.__ModuleLoader__.load({
 					// ★批四：派发文案读写（设置卡两项可编辑）
 					getDispatchConfig: controller.getDispatchConfig,
 					setDispatchConfig: controller.setDispatchConfig,
+					// v0.15.0 面板（任务 Tab 数据面；session 快照供"复用已有会话"选择器）
+					listTasks: controller.listTasks,
+					addTaskEx: controller.addTaskEx,
+					editTask: controller.editTask,
+					cancelTaskById: controller.cancelTaskById,
+					runTaskById: controller.runTaskById,
+					editStart: controller.editStart,
+					editEnd: controller.editEnd,
+					getSessions: function () {
+						try {
+							var sessions = ctx.get("sessions");
+							return sessions && sessions.list && sessions.list.getSnapshot ? sessions.list.getSnapshot() : null;
+						} catch (e) { return null; }
+					},
 					// ★批5 `T38`（`#A335`）：点击前**现读服务端真值**用（`refresh(true)` 强制不吃 TTL 缓存；幂等、只读）
 					refreshStatus: function () { return controller.refresh(true); },
 					savePluginUi: controller.saveUi,
@@ -1520,6 +2068,13 @@ window.__ModuleLoader__.load({
 			exports.__test = {
 				TaskQueuePill: TaskQueuePill,
 				TaskQueueCard: TaskQueueCard,
+				// v0.15.0 面板 (零浏览器 harness: scripts/taskqueue-panel-ui-harness.mjs)
+				PanelPage: PanelPage,
+				TaskQueuePanel: TaskQueuePanel,
+				tqTagOf: tqTagOf,
+				tqCondText: tqCondText,
+				tqTargetText: tqTargetText,
+				panelDict: PANEL_DICT,
 				dictZh: zh,
 				dictEn: en,
 				computePillView: computePillView,

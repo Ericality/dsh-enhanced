@@ -9,7 +9,7 @@ DSH 宿主插件的任务队列：把不急的提示词先存进队列，等到�
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.14.6
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.15.1
 ```
 
 依赖自动安装：本包依赖的共享库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例；横幅卡片由 `@ericality/dsh-notice-banner` 渲染。本包是单包 bundle，包内自带插件补丁文件，安装后在插件页启用，插件页在 bundle 详情页渲染。安装或升级后若宿主提示需要重载，请按提示重载一次。

@@ -532,7 +532,7 @@ window.__ModuleLoader__.load({
 		   ★客户端面服务 `hostScroll`（契约 §4.11；`notice-scroll` 件；2026-10-11）
 		   —— **宿主面（`[data-conversation-scroll]` 的读 ＋ 写 ＋ 输入监听）的【唯一落点】**
 		      （`ENV §一.7①` 单接触面）：消费侧（`dsh-notice-banner/lib/client.js`）该属性 **0 行**。
-		   能力键：`available()` ／ `read()` ／ `toBottom({source,intentGateMs})`；
+		   能力键：`available()` ／ `read()` ／ `toBottom({source})`（`intentGateMs` 0.1.11 起接受但不再生效，仅兼容旧消费方）；
 		   错误码 `reason ∈ {no-scroll-host, service-missing, host-error, bad-argument}`。
 		   **四条硬约束（用户 2026-10-11 签字「豁免（附四条硬约束）」）**：
 		     ① 宿主面只在此一处；② 能力缺失 ⇒ **如实降级 ＋ 面板可见**（**只丢补滚、卡片照常渲染**、
@@ -542,19 +542,22 @@ window.__ModuleLoader__.load({
 		     监听在**首次读写时按需挂载**（`hsAttach`）。**中间件不持业务数据**：`source` 仅归因字符串。
 		   ═══════════════════════════════════════════════════════════════════════════ */
 		var HOST_SCROLL_SEL = "[data-conversation-scroll]";
-		var HOST_SCROLL_GATE_MS = 800;   /* ★意图闸门常数（**非宿主既有值**；实测 300ms 误伤、800/1500ms 安全）⇒ 纳入回退阶梯＝状态复位口径 */
+		/* ★0.1.11（2026-12-03，scroll-exact；用户口径「只管卡片造成的移动」）：
+		   旧 0.1.10 用「输入后 800ms 闸门 ＋ 突发合并 ＋ 25px 近底」推断读者意图 —— 用户上滚一点点(<240px)
+		   停 2s 后，插卡/取数落地就把 scrollTop 写回底（0.11.56 同源症状）。
+		   现改为**只记一个真实量**：`lastSlack` ＝ 上一次容器 scroll 后的 slack。申报到来时
+		   `lastSlack ≤ HS_AT_BOTTOM_PX`（读者在卡片出现前真在底）才写一次；lastSlack 被任何滚动推大
+		   ⇒ 本趟不补、不重试、无时间窗；读者自己滚回底 ⇒ lastSlack≈0，恢复跟随。
+		   语义＝**只补卡片顶出来的那一段**，不是"到底"。 */
 		var HS_REASON = { noHost: "no-scroll-host", attach: "attach-error", missing: "service-missing", err: "host-error", bad: "bad-argument" };
-		/* ★滚动**突发合并**（惯性滚动处置；2026-10-11 VM 真输入批）：同一手势内的连续 `scroll`
-		   （间隔 ≤ `HS_BURST_GAP_MS`）视为**一次突发** ⇒ 该突发的"是否用户驱动"只看**突发开始时刻**与最近输入的距离
-		   （不再要求每个 scroll 都落在 `gateMs` 内）⇒ **"输入已停、滚动仍在继续"（惯性）不会穿透闸门**。 */
-		var HS_BURST_GAP_MS = 150;
+		var HS_AT_BOTTOM_PX = 1;   /* 真在底判据（px）；不是"近底阈值"，不随场景调 */
 		/* ★监听面（2026-10-12 `#A575` ②：**能收窄就收窄**）——`localStorage["dsh-host-scroll-listen"]`：
 		   缺省/`"both"` ＝ 容器 ＋ `document` capture；`"container"` ＝ **只挂容器**（用于收窄对比趟）。 */
 		/* ★默认 ＝ **container（只挂容器）**（2026-10-13 `#A577` ② 收窄；该分支已在 VM 趟 `v-narrow-t1` 验证绿：
-		   输入计数 `{"wheel":2}`／`gated="reader-active"`／`top` 逐字不变；`document` 命中 = 0）。
+		   输入计数 `{"wheel":2}`／`top` 逐字不变；`document` 命中 = 0）。
 		   逃生门：`localStorage["dsh-host-scroll-listen"] = "both"` ⇒ 回到"容器 ＋ `document` capture"。 */
 		var HS_LISTEN_MODE = (function () { try { return String(localStorage.getItem("dsh-host-scroll-listen") || "") === "both" ? "both" : "container"; } catch (e) { return "container"; } })();
-		var hsState = { attached: false, docAttached: false, docScrollAttached: false, attachError: null, gateMs: HOST_SCROLL_GATE_MS, lastInputAt: 0, lastScrollAt: 0, burstUserDriven: false, intentBottom: true, inputs: 0, scrolls: 0, bursts: 0, containerScrolls: 0, documentScrolls: 0, userScrolls: 0, calls: 0, errors: 0, lastCall: null, submits: 0, submitAt: 0, selfSend: false, selfSendScrolls: 0, lastInputKind: null,
+		var hsState = { attached: false, docAttached: false, docScrollAttached: false, attachError: null, lastSlack: null, lastInputAt: 0, lastScrollAt: 0, inputs: 0, scrolls: 0, containerScrolls: 0, documentScrolls: 0, userScrolls: 0, calls: 0, errors: 0, lastCall: null, submits: 0, submitAt: 0, selfSend: false, selfSendScrolls: 0, lastInputKind: null,
 			/* ★诊断件（2026-10-12 `#A576`）：五环读数表 */ elRef: null, attachAt: 0, renders: 0, inputCounts: {}, lastInputAtBy: {}, scrollLog: [], callLog: [] };
 		function hsScroller() {
 			try {
@@ -600,24 +603,19 @@ window.__ModuleLoader__.load({
 				else { hsState.selfSend = false; }   /* 非提交类输入 ⇒ **自身发送窗口关闭** */
 			} catch (e) { /* 记账失败不影响主流程 */ }
 		}
+		/** ★0.1.11：容器滚动 ⇒ **只刷新 lastSlack**（不推断意图、不设时间窗、不做突发合并）。 */
 		function hsOnScrollCore(ev, el) {
 			var now = Date.now();
 			hsState.scrolls += 1;
-			if ((now - hsState.lastScrollAt) > HS_BURST_GAP_MS) {          /* 新突发 */
-				hsState.bursts += 1;
-				hsState.burstStartAt = now;
-				hsState.burstUserDriven = ((now - hsState.lastInputAt) <= hsState.gateMs);
-			}
+			hsState.userScrolls += 1;
 			hsState.lastScrollAt = now;
-			if (hsState.burstUserDriven) {
-				hsState.userScrolls += 1;
-				var t = (ev && ev.target && ev.target.nodeType === 1 && typeof ev.target.scrollHeight === "number") ? ev.target : el;
-				hsState.intentBottom = !(hsSlack(t) > 25);
-			}
+			var t = (ev && ev.target && ev.target.nodeType === 1 && typeof ev.target.scrollHeight === "number") ? ev.target : el;
+			var s = hsSlack(t);
+			if (s != null) hsState.lastSlack = s;
 			try {
-				hsState.scrollLog.push({ t: now, gap: now - hsState.lastInputAt, burstStart: hsState.burstStartAt || 0, user: !!hsState.burstUserDriven,
+				hsState.scrollLog.push({ t: now, gap: now - hsState.lastInputAt,
 					tgt: (ev && ev.target && ev.target.tagName) ? String(ev.target.tagName) : "?",
-					slack: hsSlack((ev && ev.target && ev.target.nodeType === 1) ? ev.target : el), ib: hsState.intentBottom });
+					slack: s, atBottom: (s != null && s <= HS_AT_BOTTOM_PX) });
 				if (hsState.scrollLog.length > 40) hsState.scrollLog.shift();
 			} catch (eL) { /* 诊断记账失败不影响主流程 */ }
 		}
@@ -652,6 +650,7 @@ window.__ModuleLoader__.load({
 					hsState.docScrollAttached = true;
 				}
 				hsState.elRef = el; hsState.attachAt = Date.now(); hsState.attached = true; hsState.attachError = null;
+				hsState.lastSlack = hsSlack(el);   /* ★0.1.11：挂载/换容器时取一次真实 slack 作初值（会话恢复在历史位 ⇒ 初值即大数，天然不跟随） */
 			} catch (e) {
 				/* ★`#A586` ④：**挂载失败不得吞** —— 记 `attachError`（`read()`/`available()` 如实反映 ⇒ 面板/分片可见） */
 				hsState.errors += 1; hsState.attachError = String((e && e.message) || e);
@@ -659,7 +658,7 @@ window.__ModuleLoader__.load({
 			return el;
 		}
 		function hsRec(r) { try { hsState.lastCall = { at: new Date().toISOString(), r: r };
-			hsState.callLog.push({ t: Date.now(), r: r, ib: hsState.intentBottom, inputs: hsState.inputs, scrolls: hsState.scrolls });
+			hsState.callLog.push({ t: Date.now(), r: r, lastSlack: hsState.lastSlack, inputs: hsState.inputs, scrolls: hsState.scrolls });
 			if (hsState.callLog.length > 20) hsState.callLog.shift();
 		} catch (e) { /* 记账失败不影响返回 */ } return r; }
 		/** 能力探测读数（**面板可见**；硬约束 ④：**宿主版本号 ＋ 属性是否存在一起读**） */
@@ -669,10 +668,10 @@ window.__ModuleLoader__.load({
 			return {
 				ok: !!el, hostFound: !!el, selector: HOST_SCROLL_SEL,
 				hostVersion: (store && store.status && store.status.host && store.status.host.version) || null,
-				gateMs: hsState.gateMs, listenMode: HS_LISTEN_MODE, errors: hsState.errors, attachError: hsState.attachError, inputs: hsState.inputs, scrolls: hsState.scrolls, containerScrolls: hsState.containerScrolls, documentScrolls: hsState.documentScrolls, bursts: hsState.bursts, userScrolls: hsState.userScrolls,
+				atBottomPx: HS_AT_BOTTOM_PX, listenMode: HS_LISTEN_MODE, errors: hsState.errors, attachError: hsState.attachError, inputs: hsState.inputs, scrolls: hsState.scrolls, containerScrolls: hsState.containerScrolls, documentScrolls: hsState.documentScrolls, userScrolls: hsState.userScrolls, lastSlack: hsState.lastSlack, atBottom: (hsState.lastSlack != null && hsState.lastSlack <= HS_AT_BOTTOM_PX),
 				/* ★修2(b)：**输入身份面**（`selfSend` ＝ 自身发送窗口状态；`submits` ＝ 提交类输入计数） */
 				submits: hsState.submits || 0, selfSend: hsState.selfSend === true, selfSendScrolls: hsState.selfSendScrolls || 0,
-				calls: hsState.calls, errors: hsState.errors, intentBottom: hsState.intentBottom,
+				calls: hsState.calls, errors: hsState.errors,
 				reason: el ? null : HS_REASON.noHost, probedAt: new Date().toISOString()
 			};
 		}
@@ -682,14 +681,14 @@ window.__ModuleLoader__.load({
 				var el = hsState.elRef, ov = null;
 				if (el) { try { ov = getComputedStyle(el).overflowY; } catch (e2) { ov = null; } }
 				return {
-					attached: hsState.attached, listenMode: HS_LISTEN_MODE, gateMs: hsState.gateMs, burstGapMs: HS_BURST_GAP_MS,
+					attached: hsState.attached, listenMode: HS_LISTEN_MODE, atBottomPx: HS_AT_BOTTOM_PX, lastSlack: hsState.lastSlack,
 					attachAt: hsState.attachAt, renders: hsState.renders,
 					el: el ? { tag: String(el.tagName || ""), cls: String(el.className || "").slice(0, 80), overflowY: ov, sh: el.scrollHeight, ch: el.clientHeight, shMinusCh: el.scrollHeight - el.clientHeight, scrollable: (el.scrollHeight - el.clientHeight) > 1 } : null,
-					scrolls: { total: hsState.scrolls, container: hsState.containerScrolls, document: hsState.documentScrolls, bursts: hsState.bursts, user: hsState.userScrolls },
+					scrolls: { total: hsState.scrolls, container: hsState.containerScrolls, document: hsState.documentScrolls, user: hsState.userScrolls },
 					inputs: hsState.inputCounts, lastInputAtBy: hsState.lastInputAtBy, lastInputAt: hsState.lastInputAt,
 					/* ★修2(b)：**输入身份面**读数（`selfSend` 窗口是否开着 ＝ 可观测判据锚点） */
 					submits: hsState.submits || 0, submitAt: hsState.submitAt || 0, selfSend: hsState.selfSend === true, selfSendScrolls: hsState.selfSendScrolls || 0, lastInputKind: hsState.lastInputKind || null,
-					intentBottom: hsState.intentBottom, scrollLog: hsState.scrollLog.slice(-40), callLog: hsState.callLog.slice(-20)
+					atBottom: (hsState.lastSlack != null && hsState.lastSlack <= HS_AT_BOTTOM_PX), scrollLog: hsState.scrollLog.slice(-40), callLog: hsState.callLog.slice(-20)
 				};
 			} catch (e) { return null; }
 		}
@@ -709,7 +708,8 @@ window.__ModuleLoader__.load({
 					/* ★`#A586` ④：挂载抛错 ⇒ **如实返回**（原实现只看 `el` ⇒ 挂载失败被吞成 ok） */
 					if (hsState.attachError) return { ok: false, reason: HS_REASON.attach, errors: hsState.errors, hostFound: true };
 					var s = hsSlack(el);
-					return { ok: true, atBottom: s <= 25, slackPx: s, hostFound: true, sampledAt: new Date().toISOString() };
+					if (s != null) hsState.lastSlack = s;
+					return { ok: true, atBottom: s <= HS_AT_BOTTOM_PX, slackPx: s, lastSlack: s, hostFound: true, sampledAt: new Date().toISOString() };
 				} catch (e) { hsState.errors += 1; return { ok: false, reason: HS_REASON.err }; }
 			},
 			toBottom: function (opts) {
@@ -721,22 +721,25 @@ window.__ModuleLoader__.load({
 					else return hsRec({ ok: false, reason: HS_REASON.bad });
 					if (o.source !== undefined && typeof o.source !== "string") return hsRec({ ok: false, reason: HS_REASON.bad });
 					if (o.selfSend !== undefined && typeof o.selfSend !== "boolean") return hsRec({ ok: false, reason: HS_REASON.bad });   /* ★修2(b)：新键只吃布尔；非法 ⇒ 照旧 `bad` */
-					if (o.intentGateMs !== undefined && (typeof o.intentGateMs !== "number" || !isFinite(o.intentGateMs) || o.intentGateMs < 0)) return hsRec({ ok: false, reason: HS_REASON.bad });
-					if (typeof o.intentGateMs === "number") hsState.gateMs = o.intentGateMs;
+					/* ★0.1.11：`intentGateMs` 只为旧消费方兼容而接受，**不再生效**（不写状态、不参与判定）。 */
+					if (o.intentGateMs !== undefined && typeof o.intentGateMs !== "number") return hsRec({ ok: false, reason: HS_REASON.bad });
 					var el = hsAttach(hsScroller());
 					if (!el) return hsRec({ ok: false, reason: HS_REASON.noHost });
 					var before = hsSlack(el);
-					/* ═══ ★修2(b)（2026-10-13；用户裁定「**自身发送 ⇒ 一律跟到底** vs **外来源 ⇒ 仍受闸门保护**」）═══
-					   **本行是本批唯一的闸门分支改动** —— 旧实现只吃 `intentBottom` 一个布尔（原 `:640`），
-					   **无法区分**"这次插入是不是用户自己发出去引起的"（`source` 只做类型校验、零分支）；
-					   其后果＝用户刚发完消息、宿主自身跟随滚动把位写成 `false` 时，紧随其后的插卡被**误挡**。
-					   现：消费方申报 `selfSend === true` ⇒ **不受闸门拦截**；**缺省／`false` ⇒ 逐字旧行为**
-					   （**新键缺省值 ＝ 旧行为** ⇒ 旧 host／旧消费方都不炸）。 */
+					/* ═══ ★0.1.11（2026-12-03，用户口径「只管卡片造成的移动」）═══
+					   判据只有一个真实量：**上一次容器滚动后的 slack**（`lastSlack`）。
+					   `lastSlack ≤ HS_AT_BOTTOM_PX` ＝ 卡片出现前读者真在底 ⇒ 写一次、把卡片顶出的那一段补回；
+					   否则（读者已上滚/会话恢复到历史位/宿主自己滚动过）⇒ did:false，不补、不重试、不设时间窗。
+					   写后把 lastSlack 归零；用户再滚动会由 scroll 监听刷新它。 */
+					var known = (hsState.lastSlack == null) ? before : hsState.lastSlack;
 					var selfSend = (o.selfSend === true);
 					if (selfSend) hsState.selfSendScrolls += 1;
-					if (hsState.intentBottom === false && !selfSend) return hsRec({ ok: true, did: false, gated: "reader-active", selfSend: false, slackBefore: before, slackAfter: before });   /* 读者在翻历史 ⇒ 不补、不报错、不重试 */
+					if (known == null || known > HS_AT_BOTTOM_PX) {
+						return hsRec({ ok: true, did: false, gated: "reader-off-bottom", selfSend: selfSend, lastSlack: known, slackBefore: before, slackAfter: before });   /* 读者不在底 ⇒ 不补、不报错、不重试 */
+					}
 					el.scrollTop = el.scrollHeight;
-					return hsRec({ ok: true, did: true, gated: null, selfSend: selfSend, slackBefore: before, slackAfter: hsSlack(el) });
+					hsState.lastSlack = hsSlack(el);
+					return hsRec({ ok: true, did: true, gated: null, selfSend: selfSend, lastSlack: hsState.lastSlack, slackBefore: before, slackAfter: hsState.lastSlack });
 				} catch (e) { hsState.errors += 1; return hsRec({ ok: false, reason: HS_REASON.err }); }
 			},
 			/** ★修2(b)：**输入身份面**（只读、自持内存、绝不 throw）—— 消费方据此申报 `selfSend`

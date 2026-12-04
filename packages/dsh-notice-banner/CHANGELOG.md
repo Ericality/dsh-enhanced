@@ -2,6 +2,32 @@
 
 本文件记录 @ericality/dsh-notice-banner 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.65] - 2026-12-03
+
+### 修改
+
+- 补滚口径收敛为「只补卡片造成的移动」（用户 2026-12-03 口径）：删除取数落地（store-landing）与尾锚条目增长（tail-grow）两种主动申报，只保留卡挂载 / 卡高度增长两个来源；删除 `NB_PRE_NEAR=240` 预过滤、`intentGateMs:800`、selfSend 判定，申报统一走 `hostScroll.toBottom({source})`，是否补由中间件按「上一次滚动后的真实 slack ≤1px」决定（host-compat 0.1.11）。用户上滚一点点后，后续取数/新消息不再触发回底。
+
+## [0.11.64] - 2026-12-02
+
+### 修改
+
+- 补滚（会话底部自动跟随）收敛到 `@ericality/dsh-host-compat` 的 `hostScroll` 客户端面（契约 §4.11）：退役 2026-11 自建的整套 nudge/复检/近底阈值/用户意图窗/直接写滚动容器的实现，插件侧只保留「声明式底部留白 spacer」与唯一申报口 `nbRequestFollow(reason)`（调 `hostScroll.toBottom`，rAF×2 合并）。滚不滚由中间件 `intentBottom`（用户离底持续态、惯性突发合并、selfSend）统一判定；服务缺失时只丢补滚、面板如实显示停用。行为与 0.11.63 等价（上滑不被拽回、贴底仍跟新卡），但单一 owner、符合 ENV R7/契约 §4.11。
+
+## [0.11.63] - 2026-12-02
+
+### 修复
+
+- 修复会话内向上滑动后被自动切回底部：取数落地补滚（store-landing）误用近底阈值 240px（0.11.20 设计口径是落地前贴底 ≤25px），叠加用户意图窗仅 2s，用户上滑 100~240px 后停 2s，下一趟 store 落地即写 scrollTop=底（活跃回合落地频繁 ⇒ 体感"总是"被拽回）。现 store-landing 只在落地前真的在底（slack ≤25）时补滚。
+- 新增持续「用户已离开底部」态：用户滚动意图后按真实 slack 判定（>24px 即离开），离开期间所有自动补滚（store-landing / resize / mount / room / retry）一律跳过，直到用户自己滚回底部或切会话；诊断键 window.__DSH_NOTICE_BOTTOM__.userAway。
+
+## [0.11.62] - 2026-12-02
+
+### 修复
+
+- 修复队列卡（banner 内嵌 queue 面板）展开单个任务/点「编辑」后内容溢出横幅卡的问题：固定高度 H3=405 的 effect 依赖数组引用了在 effect 之后才赋值的行数变量（求值恒为 undefined），数据到达后不重跑，卡根被首帧 405px 锁死。现在 effect 在行数计算之后注册并在数据到达/展开态变化时重算；任一任务手风琴展开时一律按内容自然高度。
+- 编辑用的 textarea 补 `box-sizing:border-box`（原先内容盒宽度超出卡片内容区 18px，右侧越界 7px）。
+
 ## [0.11.61] - 2026-12-01
 
 ### 修改

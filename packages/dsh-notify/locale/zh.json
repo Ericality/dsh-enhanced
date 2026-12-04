@@ -3,5 +3,16 @@
     "title": "通知中枢",
     "description": "把回合完成、提问、中断推送到手机，并在本地横幅里汇总问答。",
     "detail": "README.md"
+  },
+  "barkPayloadLimit": {
+    "globalLabel": "Bark 单条载荷上限",
+    "globalUnit": "字节",
+    "globalHint": "0 = 不截断；默认 1800（历史实测约 2KB 起会被 Bark 整条拒收）；否则允许 512–3900",
+    "deviceLabel": "载荷上限覆盖",
+    "deviceHint": "留空 = 继承全局；0 = 本设备不截断；正整数 = 覆盖（512–3900）",
+    "truncateMark": "…（已截断）",
+    "truncatedHint": "超限时正文按 UTF-8 字节在字符边界截断并追加截断标记（标题优先保留）；body 清空仍超限再截标题",
+    "statusColumn": "最近截断",
+    "healthClass413": "内容过大"
   }
 }

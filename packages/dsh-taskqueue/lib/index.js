@@ -818,6 +818,39 @@ function parseAt(value, now = new Date()) {
 	return null;
 }
 
+// ---------- 面板扩展 (2026-12-04): 运行条件与目标会话 ----------
+// /queue add|edit 的可选载荷: trigger("offpeak"|"at"|"restart") + at("YYYY-MM-DD HH:mm")
+// + target({mode:"new"|"session", sessionId?})。缺省时全部保持旧语义(绑 sessionId, 等低谷)。
+/** 归一 target 载荷; 返回 { target: null|{mode,sessionId}, error } */
+function normalizePanelTarget(payload) {
+	if (!payload || !Object.prototype.hasOwnProperty.call(payload, "target")) return { target: null, error: null };
+	const raw = payload.target;
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { target: null, error: "target 必须是对象" };
+	const mode = raw.mode;
+	if (mode !== "new" && mode !== "session") return { target: null, error: "target.mode 必须是 new 或 session" };
+	if (mode === "session") {
+		const sid = typeof raw.sessionId === "string" ? raw.sessionId.trim() : "";
+		if (!sid) return { target: null, error: "target.mode=session 需要 target.sessionId" };
+		return { target: { mode: "session", sessionId: sid }, error: null };
+	}
+	return { target: { mode: "new", sessionId: null }, error: null };
+}
+
+/** 归一 trigger 载荷; 返回 { trigger: null|"offpeak"|"at"|"restart", at: null|ISO, error } */
+function normalizePanelTrigger(payload) {
+	if (!payload || !Object.prototype.hasOwnProperty.call(payload, "trigger")) return { trigger: null, at: null, error: null };
+	const trg = payload.trigger;
+	if (trg !== "offpeak" && trg !== "at" && trg !== "restart") {
+		return { trigger: null, at: null, error: "trigger 必须是 offpeak / at / restart" };
+	}
+	if (trg === "at") {
+		const at = parseAt(typeof payload.at === "string" ? payload.at.trim() : "");
+		if (!at) return { trigger: null, at: null, error: "指定时间需为未来的 YYYY-MM-DD HH:mm" };
+		return { trigger: "at", at, error: null };
+	}
+	return { trigger: trg, at: null, error: null };
+}
+
 // ---- 动态加载 banner-kit（契约 §10.1 禁静态 import 共享包; RD-28 横幅样板收敛）----
 // 队列横幅（notice/banner 注入）**一律经 banner-kit.emit**，本插件不再自己调 §4.4 appendNotice；
 // 取不到 ⇒ 横幅路径停用（§10.2 禁直连 session.append 兜底；派发/取消/命令/工具全部照常）。
@@ -1237,6 +1270,39 @@ export async function apply(ctx, config) {
 	// 否则恢复/新建的 agent 缺工具集、{{model}} 无值, 无法正常执行 (v0.2.5 踩坑)。
 	// ⚠️ 建会话后必须 attach 到 cwd 对应 workspace, 否则 GUI 侧边栏落在"未分组"。
 	const taskSessionHandles = new Map(); // sessionId -> AgentHandle (取消任务时销毁)
+/** 面板新建的"新建会话"任务: 入队不建会话, 首次派发时才创建 (创建即绑定, 持久化后重试不重复建)。 */
+async function ensureDeferredSession(state, task) {
+	if (!task || task.targetMode !== "new" || task.sessionId) return null;
+	const created = await createTaskSession(task.cwd || process.cwd());
+	task.sessionId = created.sessionId;
+	task.ownSession = true;
+	task.taskSession = true;
+	task.createdSessionAt = new Date().toISOString();
+	await writeState(state);
+	void appendDiag({ event: "dispatch.deferred-session", taskId: task.id, sessionId: shortSession(task.sessionId) });
+	return created;
+}
+
+/** 取消时把"队列自有会话"的标题纯代码改成 已取消：任务 #N (不调模型、不改内容、不删会话)。 */
+async function renameQueueSessionForCancel(task) {
+	if (!task || !task.sessionId) return false;
+	if (task.ownSession !== true && task.taskSession !== true) return false;
+	const title = `已取消：任务 #${task.id}`;
+	try {
+		let agent = ctx.agents.get?.(task.sessionId) ?? null;
+		if (!agent) agent = await resumeSessionAgent(task.sessionId);
+		if (!agent?.session) return false;
+		agent.session.append("session/title", { title, messageSeqs: [], source: { kind: "user" } });
+		titledSessions.add(String(task.sessionId));
+		void appendDiag({ event: "cancel.session-renamed", taskId: task.id, sessionId: shortSession(task.sessionId), title });
+		return true;
+	} catch (err) {
+		ctx.logger?.warn?.(`dsh-taskqueue: 取消时重命名任务 #${task.id} 的会话失败: ${String(err?.message ?? err)}`);
+		void appendDiag({ event: "cancel.session-rename-failed", taskId: task.id, error: String(err?.message ?? err) });
+		return false;
+	}
+}
+
 	async function createTaskSession(cwd) {
 		const sessionId = `session-${randomUUID()}`;
 		const defaultModel = ctx.get?.("agentDefaultModel")?.currentSelection?.() ?? {};
@@ -1330,7 +1396,7 @@ export async function apply(ctx, config) {
 	// 产生真实 turn/start → 侧边栏可见、离开不消失、不会被 connectWorkspace 当
 	// 新会话复用。确认 turn 只回一句"已创建, 等待派发", 不执行任何操作。
 	// config.ownSession=true 时保留 v0.3.0 行为: 排队即新建专属会话。
-	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId }) {
+	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null }) {
 		const explicit = explicitSessionId ?? null;
 		// v0.8.4: 只给 sessionId 的调用方 (高峰期客户端拦截 RPC add) 内部反查 live agent ——
 		// 否则拿不到 session ⇒ blank 判定(转正) 与队列横幅都会静默丢失
@@ -1351,8 +1417,9 @@ export async function apply(ctx, config) {
 				? "容器重启后"
 				: "等低谷时段自动执行";
 		let engaged = false; // v0.8.4: 是否因本任务触发 blank 会话转正 (确认 turn)
-		if (cfg.ownSession) {
+		if (cfg.ownSession && !panelTarget) {
 			// 专属会话模式 (默认关闭): 排队时新建独立会话
+			// 面板带 target 的入队不走本模式（面板自己决定新建/复用，见 normalizePanelTarget）
 			const cwd = session?.header?.cwd;
 			try {
 				const created = await createTaskSession(cwd ?? process.cwd());
@@ -1465,7 +1532,9 @@ export async function apply(ctx, config) {
 					t.cancelledAt = new Date().toISOString();
 					// G2 (RD-35): 人工取消「排队发送中」任务 ⇒ 发一次 queue.cancelled (by=user)
 					notifyQueue("cancelled", t, { at: t.cancelledAt, by: "user" });
-					return { kind: "success", text: `任务 #${id} 已取消 (派发消息仍在排队, 已撤回, 会话不会执行)` };
+					const renamed = await renameQueueSessionForCancel(t);
+					const suffix = renamed ? "；任务会话已改名为「已取消：任务 #" + id + "」" : "";
+					return { kind: "success", text: `任务 #${id} 已取消 (派发消息仍在排队, 已撤回, 会话不会执行${suffix})` };
 				}
 			} catch (err) {
 				ctx.logger?.warn?.(`dsh-taskqueue: 撤回任务 #${id} 派发消息失败: ${String(err?.message ?? err)}`);
@@ -1481,22 +1550,10 @@ export async function apply(ctx, config) {
 			t.cancelledBy = "user";
 			// G2 (RD-35): 人工取消「排队中」任务 ⇒ 发一次 queue.cancelled (by=user)
 			notifyQueue("cancelled", t, { at: t.cancelledAt, by: "user" });
-			let removed = false;
-			if (t.taskSession && t.sessionId) {
-				await disposeTaskSession(t.sessionId);
-				removed = true;
-			} else if (t.ownSession && t.sessionId) {
-				const only = state.tasks.filter((x) => x.status === "pending" && x.sessionId === t.sessionId).length === 1;
-				if (only) {
-					try {
-						await ctx.get?.("workspaceRegistry")?.archiveSession(t.sessionId);
-						removed = true;
-					} catch (err) {
-						ctx.logger?.warn?.(`dsh-taskqueue: 归档任务 #${id} 会话失败: ${String(err?.message ?? err)}`);
-					}
-				}
-			}
-			return { kind: "success", text: `任务 #${id} 已取消${removed ? " (任务会话已移出列表)" : ""}` };
+			// 2026-12-04 用户裁: 队列自有会话取消时不再归档/销毁, 改为纯代码改名「已取消：任务 #N」
+			//   (不调模型、不改内容、不删会话; 用户自己的对话不动)
+			const renamed = await renameQueueSessionForCancel(t);
+			return { kind: "success", text: `任务 #${id} 已取消${renamed ? "（任务会话已改名为「已取消：任务 #" + id + "」）" : ""}` };
 		}
 		return { kind: "error", text: `任务 #${id} 状态异常, 无法取消` };
 	}
@@ -1939,41 +1996,47 @@ export async function apply(ctx, config) {
 		ctx.logger?.warn?.(`dsh-taskqueue: [fail-safe] 派发门状态不确定 (${key}) ⇒ 本轮自动派发全部跳过, 任务保持 pending`);
 		void appendDiag({ event: "dispatch.gate-unavailable", reason: key, action: "skip-all-keep-pending" });
 	}
+	/** 纯代码恢复某会话的 live agent (带默认模型与部署 preset); 失败返回 null, 不落其它会话。 */
+	async function resumeSessionAgent(sessionId) {
+		if (!sessionId) return null;
+		try {
+			// resume 必须带 agentOptions(provider/model) 和 setup(挂载默认 preset):
+			// 否则恢复出来的 agent 没有 preset(standard-fetch) 组合, 工具集只剩插件工具、
+			// 系统提示词 {{model}} 无值, 无法正常执行。与宿主冷恢复路径
+			// (createApiRemoteAgentResolver + composeAgent) 保持一致。
+			const defaultModel = ctx.get?.("agentDefaultModel")?.currentSelection?.() ?? {};
+			const handle = await ctx.agents.resume?.({
+				resumeSessionId: sessionId,
+				agentOptions: {
+					...(defaultModel.provider ? { provider: defaultModel.provider } : {}),
+					...(defaultModel.model ? { model: defaultModel.model } : {})
+				},
+				setup: async (agentCtx) => {
+					// 挂载部署默认 preset (当前 standard-fetch), 恢复的 agent 才能
+					// 解析到该 preset 的工具集/提示词段; 无 preset 名单时跳过(与宿主一致)。
+					const presets = ctx.get?.("agentPresets");
+					if (presets) await presets.mount(agentCtx);
+				}
+			});
+			const restored = handle?.agent ?? ctx.agents.get(sessionId);
+			if (restored) {
+				ctx.logger?.info?.(`dsh-taskqueue: 已恢复会话 ${shortSession(sessionId)} 的 agent`);
+				return restored;
+			}
+		} catch (e) {
+			ctx.logger?.warn?.(`dsh-taskqueue: 恢复会话 ${shortSession(sessionId)} 失败: ${e?.message ?? e}`);
+		}
+		return null;
+	}
+
 	async function findTargetAgent(state, task) {
 		const agents = ctx.agents;
 		const boundId = task?.sessionId ?? state.targetSessionId;
 		if (boundId) {
 			const a = agents.get(boundId);
 			if (a) return a;
-			// 绑定会话不在线: 主动恢复其持久 agent (dsh 重启后不会自动恢复会话,
-			// 不恢复的话低谷任务在无人值守时会一直滞留)
-			try {
-				// resume 必须带 agentOptions(provider/model) 和 setup(挂载默认 preset):
-				// 否则恢复出来的 agent 没有 preset(standard-fetch) 组合, 工具集只剩插件工具、
-				// 系统提示词 {{model}} 无值, 无法正常执行。与宿主冷恢复路径
-				// (createApiRemoteAgentResolver + composeAgent) 保持一致。
-				const defaultModel = ctx.get?.("agentDefaultModel")?.currentSelection?.() ?? {};
-				const handle = await agents.resume?.({
-					resumeSessionId: boundId,
-					agentOptions: {
-						...(defaultModel.provider ? { provider: defaultModel.provider } : {}),
-						...(defaultModel.model ? { model: defaultModel.model } : {})
-					},
-					setup: async (agentCtx) => {
-						// 挂载部署默认 preset (当前 standard-fetch), 恢复的 agent 才能
-						// 解析到该 preset 的工具集/提示词段; 无 preset 名单时跳过(与宿主一致)。
-						const presets = ctx.get?.("agentPresets");
-						if (presets) await presets.mount(agentCtx);
-					}
-				});
-				const restored = handle?.agent ?? agents.get(boundId);
-				if (restored) {
-					ctx.logger?.info?.(`dsh-taskqueue: 已恢复会话 ${shortSession(boundId)} 的 agent 用于派发`);
-					return restored;
-				}
-			} catch (e) {
-				ctx.logger?.warn?.(`dsh-taskqueue: 恢复会话 ${shortSession(boundId)} 失败: ${e?.message ?? e}`);
-			}
+			const restored = await resumeSessionAgent(boundId);
+			if (restored) return restored;
 		}
 		if (state.targetSessionId && state.targetSessionId !== boundId) {
 			const a = agents.get(state.targetSessionId);
@@ -2077,6 +2140,11 @@ export async function apply(ctx, config) {
 						blockedBound += 1;
 						reportDispatchWaitBlocked(task, boundId, gate);
 						continue;
+					}
+					// ①b 面板新建会话任务: 入队不建会话, 首次到点派发时才创建 (随后按真实落点复核)
+					if (task.targetMode === "new" && !task.sessionId) {
+						await ensureDeferredSession(state, task);
+						changed = true;
 					}
 					const agent = await findTargetAgent(state, task);
 					if (!agent) continue; // 该任务无可用会话, 下次再试 (armed 保留, 下轮可派发时继续找)
@@ -2984,6 +3052,11 @@ export async function apply(ctx, config) {
 					scheduledAt: t.scheduledAt ?? null,
 					trigger: t.trigger ?? null, // v0.6.0: "restart" = 容器重启后派发
 					sessionShort: shortSession(t.sessionId),
+					// 2026-12-04 面板扩展: 目标模式与完整会话 id (面板要回填编辑与"待创建"标记; 旧消费方忽略新增键)
+					sessionId: t.sessionId ?? null,
+					targetMode: t.targetMode ?? null,
+					deferredSession: t.targetMode === "new" && !t.sessionId,
+					ownedSession: !!(t.ownSession === true || t.taskSession === true), // 队列自有会话 (取消时改名)
 					// ★批5 `T27`：RPC `list` 带上 `dropCause`（`"restart"`／`"removed"`／缺省 `null`）——
 					//   消费侧**早已在位**（`dsh-notice-banner` 队列面板 `lib/client.js:2124`：`status==="cancelled" && dropCause==="restart"` ⇒ 标签「已取消 · 重启丢弃」）
 					//   ⇒ 只增服务端一侧，**不改 notice-banner**；缺省 `null` 显式给键（形状恒在，`E22`）
@@ -3012,16 +3085,56 @@ export async function apply(ctx, config) {
 			}
 			case "edit": {
 				const id = payload?.id;
-				const content = typeof payload?.content === "string" ? payload.content.trim() : "";
-				if (!Number.isInteger(id) || !content) {
-					return { ok: false, error: { code: "bad-request", message: "需要 id(整数) 与 content(非空字符串)" } };
+				if (!Number.isInteger(id)) return { ok: false, error: { code: "bad-request", message: "需要 id(整数)" } };
+				const hasContent = !!payload && Object.prototype.hasOwnProperty.call(payload, "content");
+				const hasTrigger = !!payload && Object.prototype.hasOwnProperty.call(payload, "trigger");
+				const hasTarget = !!payload && Object.prototype.hasOwnProperty.call(payload, "target");
+				if (!hasContent && !hasTrigger && !hasTarget) {
+					return { ok: false, error: { code: "bad-request", message: "需要 content / trigger / target 至少一项" } };
+				}
+				let content = null;
+				if (hasContent) {
+					content = typeof payload.content === "string" ? payload.content.trim() : "";
+					if (!content) return { ok: false, error: { code: "bad-request", message: "content 需为非空字符串" } };
+				}
+				let trigRes = { trigger: null, at: null, error: null };
+				if (hasTrigger) {
+					trigRes = normalizePanelTrigger(payload);
+					if (trigRes.error) return { ok: false, error: { code: "bad-request", message: trigRes.error } };
+				}
+				let targetRes = { target: null, error: null };
+				if (hasTarget) {
+					targetRes = normalizePanelTarget(payload);
+					if (targetRes.error) return { ok: false, error: { code: "bad-request", message: targetRes.error } };
 				}
 				return await mutateState(async (state) => {
 					const t = state.tasks.find((x) => x.id === id && x.status === "pending");
 					if (!t) return { ok: false, error: { code: "not-found", message: `未找到排队中的任务 #${id}` } };
-					t.content = content;
+					if (hasContent) t.content = content;
+					if (hasTrigger) {
+						if (trigRes.trigger === "at") { t.scheduledAt = trigRes.at; delete t.trigger; }
+						else if (trigRes.trigger === "restart") { t.trigger = "restart"; delete t.scheduledAt; }
+						else { delete t.trigger; delete t.scheduledAt; }
+					}
+					if (targetRes.target) {
+						if (targetRes.target.mode === "session") {
+							t.sessionId = targetRes.target.sessionId;
+							t.targetMode = "session";
+						} else {
+							delete t.sessionId;
+							delete t.ownSession;
+							delete t.confirmMessageId;
+							delete t.taskSession;
+							t.targetMode = "new";
+							t.cwd = t.cwd ?? process.cwd();
+						}
+					}
 					if (state.locks) delete state.locks[id]; // 保存成功即释放编辑锁
-					return { ok: true, value: { id: t.id, content: t.content } };
+					return { ok: true, value: {
+						id: t.id, content: t.content,
+						trigger: t.trigger ?? null, scheduledAt: t.scheduledAt ?? null,
+						targetMode: t.targetMode ?? null, sessionId: t.sessionId ?? null
+					} };
 				});
 			}
 			case "cancel": {
@@ -3046,6 +3159,10 @@ export async function apply(ctx, config) {
 					if (t.status !== "pending") requeueForManualForce(t);
 					if (isTaskLocked(state, t)) {
 						return { ok: false, error: { code: "locked", message: `任务 #${id} 正在编辑中, 暂不能派发 (保存或取消编辑后再试)` } };
+					}
+					if (t.targetMode === "new" && !t.sessionId) {
+						try { await ensureDeferredSession(state, t); }
+						catch (err) { return { ok: false, error: { code: "session-create-failed", message: `创建任务会话失败: ${String(err?.message ?? err)}` } }; }
 					}
 					const agent = await findTargetAgent(state, t);
 					if (!agent) return { ok: false, error: { code: "unavailable", message: "任务绑定会话已离线且无兜底会话, 稍后再试" } };
@@ -3214,20 +3331,41 @@ export async function apply(ctx, config) {
 			}
 			case "add": {
 				const content = typeof payload?.content === "string" ? payload.content.trim() : "";
-				const sessionId = typeof payload?.sessionId === "string" ? payload.sessionId : null;
 				if (!content) {
 					return { ok: false, error: { code: "bad-request", message: "需要 content(非空字符串)" } };
 				}
-				if (!sessionId) {
-					return { ok: false, error: { code: "bad-request", message: "需要 sessionId(当前会话)" } };
+				const targetRes = normalizePanelTarget(payload);
+				if (targetRes.error) return { ok: false, error: { code: "bad-request", message: targetRes.error } };
+				const trigRes = normalizePanelTrigger(payload);
+				if (trigRes.error) return { ok: false, error: { code: "bad-request", message: trigRes.error } };
+				const legacySessionId = typeof payload?.sessionId === "string" ? payload.sessionId : null;
+				const sessionId = targetRes.target
+					? (targetRes.target.mode === "session" ? targetRes.target.sessionId : null)
+					: legacySessionId;
+				if (!targetRes.target && !sessionId) {
+					return { ok: false, error: { code: "bad-request", message: "需要 sessionId(当前会话) 或 target" } };
 				}
+				const at = trigRes.trigger === "at" ? trigRes.at : null;
+				const when = trigRes.trigger === "restart" ? "restart" : null;
 				return await mutateState(async (state) => {
 					const id = state.tasks.length ? Math.max(...state.tasks.map((t) => t.id)) + 1 : 1;
 					// 绑客户端传来的会话: 先查 live agent (有则走完整入队含转正/横幅), 无则仅绑会话 id
-					const agent = ctx.agents?.get?.(sessionId) ?? null;
-					const r = await enqueueTask({ state, id, content, at: null, when: null, agent, sessionId });
+					const agent = sessionId ? ctx.agents?.get?.(sessionId) ?? null : null;
+					const r = await enqueueTask({ state, id, content, at, when, agent, sessionId, panelTarget: targetRes.target ? targetRes.target.mode : null });
+					const t = state.tasks.find((x) => x.id === id);
+					if (t && targetRes.target) {
+						t.targetMode = targetRes.target.mode;
+						if (targetRes.target.mode === "new") {
+							// 面板"新建会话"任务: 入队不建会话, 到点派发时才建 (ensureDeferredSession)
+							delete t.sessionId;
+							delete t.ownSession;
+							delete t.taskSession;
+							delete t.confirmMessageId;
+							t.cwd = t.cwd ?? process.cwd();
+						}
+					}
 					// v0.8.4: 回传 engaged (blank 会话已发转正确认 turn) —— 客户端诊断用, 也可远程确证防串台机制生效
-					return { ok: true, value: { id: r.id, when: r.when, engaged: r.engaged === true } };
+					return { ok: true, value: { id: r.id, when: r.when, engaged: r.engaged === true, targetMode: t?.targetMode ?? null } };
 				});
 			}
 			default:

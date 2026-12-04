@@ -112,9 +112,13 @@ window.__ModuleLoader__.load({
 			//   ★这里只是"服务端没回该键时的兜底显示值"；**真正的显式值来自服务端回读**（现网 hub 显式
 			//   `barkRetries=5`／`barkConcurrency=5` ⇒ 界面显示 5／5，**不显示兜底 1／2**）。
 			barkTimeoutMs: 20000, barkRetries: 1, barkConcurrency: 2, synologyTimeoutMs: 10000, synologyRetries: 0,
+			// ★v0.11.9：Bark 单条载荷上限（字节；0＝不截断）—— **必须与服务端 `optionsDefaults` 同值（1800）**
+			barkMaxPayloadBytes: 1800,
 			synologyConcurrency: 1 };
-		/** ★件G：全局参数夹取边界（与服务端常量同口径）；★件J-乙 起 6 键 */
+		/** ★件G：全局参数夹取边界（与服务端常量同口径）；★件J-乙 起 6 键；★v0.11.9 ＋ `barkMaxPayloadBytes` */
 		const TIMEOUT_MIN_MS = 1000, TIMEOUT_MAX_MS = 120000, RETRIES_MAX = 5, CONC_MIN = 1, CONC_MAX = 8;
+		/** ★v0.11.9：Bark 单条载荷上限合法域（与服务端同口径）：0＝不截断，或 [512,3900] */
+		const BARK_LIMIT_MIN = 512, BARK_LIMIT_MAX = 3900, BARK_LIMIT_DEFAULT = 1800;
 		const MIN_TURN_MS_MAX = 3600000;
 		const MIN_SEC_MAX = 3600;
 
@@ -319,8 +323,17 @@ window.__ModuleLoader__.load({
 				barkConcurrency: clampNum(src.barkConcurrency, CONC_MIN, CONC_MAX, DEFAULT_OPTIONS.barkConcurrency),
 				synologyTimeoutMs: clampNum(src.synologyTimeoutMs, TIMEOUT_MIN_MS, TIMEOUT_MAX_MS, DEFAULT_OPTIONS.synologyTimeoutMs),
 				synologyRetries: clampNum(src.synologyRetries, 0, RETRIES_MAX, DEFAULT_OPTIONS.synologyRetries),
-				synologyConcurrency: clampNum(src.synologyConcurrency, CONC_MIN, CONC_MAX, DEFAULT_OPTIONS.synologyConcurrency)
+				synologyConcurrency: clampNum(src.synologyConcurrency, CONC_MIN, CONC_MAX, DEFAULT_OPTIONS.synologyConcurrency),
+				// ★v0.11.9：Bark 单条载荷上限（0＝不截断；否则夹到 [512,3900]；非法回落默认 1800）
+				barkMaxPayloadBytes: clampBarkLimit(src.barkMaxPayloadBytes)
 			};
+		}
+		/** ★v0.11.9：Bark 单条载荷上限夹取（与服务端 `clampBarkMaxPayloadBytes` 同口径）。 */
+		function clampBarkLimit(v) {
+			if (typeof v !== "number" || !isFinite(v)) return DEFAULT_OPTIONS.barkMaxPayloadBytes;
+			var n = Math.round(v);
+			if (n <= 0) return 0;
+			return Math.min(BARK_LIMIT_MAX, Math.max(BARK_LIMIT_MIN, n));
 		}
 		/** ★件G：数值夹取（非 number/NaN ⇒ fallback；否则四舍五入并夹到 [lo,hi]） */
 		function clampNum(v, lo, hi, fallback) {
@@ -1187,7 +1200,9 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					templateId: (dev.tpl && dev.tpl.templateId) || "",
 					// v0.9.0: Bark 渠道参数（默认空 ⇒ 按 type 冻结表；v0.11.0 现读：图标空 ⇒ 不带 icon 字段）
 					barkGroup: b.group || "", barkLevel: b.level || "", barkSound: b.sound || "", barkIcon: b.icon || "",
-					barkIsArchive: b.isArchive === 0 ? 0 : 1
+					barkIsArchive: b.isArchive === 0 ? 0 : 1,
+					// ★v0.11.9：Bark 单条载荷上限设备级覆盖（空 = 继承全局；0 = 本设备不截断）
+					barkMaxPayloadBytes: (b.maxPayloadBytes === null || b.maxPayloadBytes === undefined) ? "" : String(b.maxPayloadBytes)
 				} });
 			}
 			function patchEdit(next) { setEditing(Object.assign({}, editing, { form: Object.assign({}, editing.form, next) })); }
@@ -1208,11 +1223,19 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					payload.barkSound = String(editing.form.barkSound || "").trim();
 					payload.barkIcon = String(editing.form.barkIcon || "").trim();
 					payload.barkIsArchive = editing.form.barkIsArchive === 0 ? 0 : 1;
+					// ★v0.11.9：留空串 ⇒ 服务端删键（继承全局）；"0" ⇒ 本设备不截断；正整数 ⇒ 覆盖
+					payload.barkMaxPayloadBytes = String(editing.form.barkMaxPayloadBytes == null ? "" : editing.form.barkMaxPayloadBytes).trim();
 				}
 				props.saveDevice(payload).then(function (res) {
 					setBusy(false);
-					if (res && res.ok) { setEditing(null); setError(""); flashSaved(false); }
-					else setError(errText(res, "保存设备失败"));
+					if (res && res.ok) {
+						// ★v0.11.9：服务端夹取/降级说明**就地可见**（不静默）；有说明 ⇒ 保持抽屉打开让人看到
+						var limNotes = (res.value && Array.isArray(res.value.barkLimitInfo) ? res.value.barkLimitInfo : [])
+							.filter(function (x) { return x && x.note; }).map(function (x) { return x.note; });
+						if (limNotes.length) setEditErrs({ barkMaxPayloadBytes: limNotes.join("；") });
+						else { setEditing(null); setError(""); }
+						flashSaved(false);
+					} else setError(errText(res, "保存设备失败"));
 				}, function () { setBusy(false); setError("保存设备失败"); });
 			}
 			function submitAdd() {
@@ -1560,6 +1583,19 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 							h("span", { className: "nt-flabel" }, "通知图标 URL", h("code", null, "可选")),
 							h("input", { className: "nt-input", value: f.barkIcon, disabled: busy, placeholder: "留空 = 不发送 icon 字段", onChange: function (e) { patchEdit({ barkIcon: e.target.value }); } }),
 							h("span", { className: "nt-hint" }, "v0.11.0 现读：留空 ⇒ 不带 icon 字段（默认无图）；填 http(s) 图片 URL 自定义；填 none 或 - 同不带图标。手机通知栏图标本轮为遗留项，未改")
+						]),
+						// ★v0.11.9：Bark 单条载荷上限设备级覆盖（留空=继承全局；0=本设备不截断；正整数=覆盖）
+						h("label", { className: "nt-field", key: "bm" }, [
+							h("span", { className: "nt-flabel" }, "载荷上限覆盖", h("code", null, "字节"), h("span", { className: "nt-hint" }, "留空 = 继承全局")),
+							h("input", {
+								className: "nt-input", type: "number", min: 0, max: BARK_LIMIT_MAX, step: 100,
+								"data-bark-max-payload": dev.id,
+								value: f.barkMaxPayloadBytes, disabled: busy,
+								placeholder: "留空 = 继承全局（当前 " + String(serverOptions.barkMaxPayloadBytes) + " 字节）",
+								onChange: function (e) { patchEdit({ barkMaxPayloadBytes: e.target.value }); }
+							}),
+							h("span", { className: "nt-hint" }, "0 = 本设备不截断；正整数 = 覆盖（" + BARK_LIMIT_MIN + "–" + BARK_LIMIT_MAX + "）。超限时正文按 UTF-8 字节截断并追加「…（已截断）」，标题优先保留"),
+							editErrs.barkMaxPayloadBytes ? h("span", { className: "nt-hint nt-warn", "data-bark-limit-note": dev.id }, editErrs.barkMaxPayloadBytes) : null
 						]),
 						// v0.9.6：两个开关收进一个「开关组」，标签左、开关右，不再像两段裸文字
 						h("div", { className: "nt-switchlist", key: "sw" }, [
@@ -2630,7 +2666,9 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				{ group: "bark", label: "Bark", keys: [
 					{ key: "barkTimeoutMs", label: "超时", unit: "ms", min: TIMEOUT_MIN_MS, max: TIMEOUT_MAX_MS, step: 1000 },
 					{ key: "barkRetries", label: "重试次数", unit: "次", min: 0, max: RETRIES_MAX, step: 1 },
-					{ key: "barkConcurrency", label: "并发数", unit: "路", min: CONC_MIN, max: CONC_MAX, step: 1 }
+					{ key: "barkConcurrency", label: "并发数", unit: "路", min: CONC_MIN, max: CONC_MAX, step: 1 },
+					// ★v0.11.9：Bark 单条载荷上限（字节）；**0＝不截断**（zeroOff ⇒ 0 合法、其余夹到 [512,3900]）
+					{ key: "barkMaxPayloadBytes", label: "单条载荷上限", unit: "字节", min: 0, max: BARK_LIMIT_MAX, step: 100, zeroOff: true }
 				] },
 				{ group: "synology", label: "群晖", keys: [
 					{ key: "synologyTimeoutMs", label: "超时", unit: "ms", min: TIMEOUT_MIN_MS, max: TIMEOUT_MAX_MS, step: 1000 },
@@ -2639,6 +2677,15 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					{ key: "synologyConcurrency", label: "并发数", unit: "路", min: CONC_MIN, max: CONC_MAX, step: 1 }
 				] }
 			];
+			/** 单键数字的生效夹取（与服务端同口径；★v0.11.9：`zeroOff` 键 0 合法、否则 [512,3900]）。 */
+			function clampGlobalOpt(meta, num) {
+				var n = Math.round(num);
+				if (meta.zeroOff) {
+					if (n <= 0) return 0;
+					return Math.min(meta.max, Math.max(BARK_LIMIT_MIN, n));
+				}
+				return Math.min(meta.max, Math.max(meta.min, n));
+			}
 			function optMetaOf(key) {
 				for (var gi = 0; gi < GLOBAL_OPTS_META.length; gi++) {
 					var m = GLOBAL_OPTS_META[gi].keys.filter(function (x) { return x.key === key; })[0];
@@ -2662,7 +2709,7 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 				}
 				// ★`#A547` (b)：**不动就不写** —— 与"当前服务端生效值"比对（夹取后比对，越界但夹回原值也算不动）
 				var _cur = (typeof serverOptions === "object" && serverOptions) ? serverOptions[key] : undefined;
-				var _eff = meta ? Math.min(meta.max, Math.max(meta.min, Math.round(num))) : num;
+				var _eff = meta ? clampGlobalOpt(meta, num) : num;
 				if (typeof _cur === "number" && _eff === _cur) {
 					optDraft5.current[key] = String(_cur);
 					var _n0 = optNodes5.current[key];
@@ -2691,9 +2738,9 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 						}
 					}
 					if (clamped !== null && clamped !== num) {
-						setOptMsg5({ kind: "clamp", text: "已夹取：「" + label + "」" + num + " → " + clamped + (meta ? "（允许 " + meta.min + "–" + meta.max + "）" : "") });
+						setOptMsg5({ kind: "clamp", text: "已夹取：「" + label + "」" + num + " → " + clamped + (meta ? "（允许 " + (meta.zeroOff ? "0 或 " + BARK_LIMIT_MIN + "–" + meta.max : meta.min + "–" + meta.max) + "）" : "") });
 					} else {
-						setOptMsg5({ kind: "ok", text: "✓ 已保存：" + label + " = " + num + "（即时生效）" });
+						setOptMsg5({ kind: "ok", text: "✓ 已保存：" + label + " = " + num + (meta && meta.zeroOff && num === 0 ? "（不截断）" : "") + "（即时生效）" });
 					}
 				}, function () {
 					setBusy(false);
@@ -2735,7 +2782,9 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 									onBlur: onOptBlur5(m.key)
 								}),
 								" " + m.unit,
-								h("span", { className: "nt-hint" }, "允许 " + m.min + "–" + m.max)
+								h("span", { className: "nt-hint" }, m.zeroOff
+									? "0 = 不截断；否则 " + BARK_LIMIT_MIN + "–" + m.max + "（Bark 单条载荷按 UTF-8 字节计，约 2KB 起会被整条拒收）"
+									: "允许 " + m.min + "–" + m.max)
 							]);
 						}))
 					]);
@@ -2831,6 +2880,8 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					h("div", null, ["Bark 默认图标：", h("code", null, String((defaultsView.bark && defaultsView.bark.icon) || tplMeta.defaultBarkIcon) || "（空 = 不带 icon 字段；设备级可填自定义 URL）")]),
 					h("div", null, ["Bark 默认：前缀 ", h("code", null, String((defaultsView.bark && defaultsView.bark.titlePrefix) || "[DSH] ")), " · isArchive ", h("code", null, String((defaultsView.bark && defaultsView.bark.isArchive) ?? 1))]),
 					h("div", null, ["超时/重试/并发：Bark ", h("code", null, String((defaultsView.delivery && defaultsView.delivery.barkTimeoutMs) || "?") + "ms / " + String((defaultsView.delivery && defaultsView.delivery.barkRetries) ?? "?") + " / " + String((defaultsView.delivery && defaultsView.delivery.barkConcurrency) ?? "?")), " · 群晖 ", h("code", null, String((defaultsView.delivery && defaultsView.delivery.synologyTimeoutMs) || "?") + "ms / " + String((defaultsView.delivery && defaultsView.delivery.synologyRetries) ?? "?") + " / " + String((defaultsView.delivery && defaultsView.delivery.synologyConcurrency) ?? "?"))]),
+					// ★v0.11.9：Bark 单条载荷上限（生效值/默认值/合法域/截断标记；设备级可覆盖）
+					h("div", null, ["Bark 单条载荷上限：", h("code", null, String((defaultsView.delivery && defaultsView.delivery.barkMaxPayloadBytes) ?? "1800") + " 字节"), "（默认 ", h("code", null, String((defaultsView.delivery && defaultsView.delivery.barkMaxPayloadBytesDefault) ?? 1800)), "；0 = 不截断；允许 0 或 ", h("code", null, String((defaultsView.delivery && Array.isArray(defaultsView.delivery.barkMaxPayloadBytesRange) ? defaultsView.delivery.barkMaxPayloadBytesRange.join("–") : "512–3900"))), "）；超限追加 ", h("code", null, String((defaultsView.delivery && defaultsView.delivery.barkTruncateMark) || "…（已截断）")), "；设备级 `barkMaxPayloadBytes` 可覆盖"]),
 					h("div", null, ["群晖分页：", h("code", null, String((defaultsView.delivery && defaultsView.delivery.synologyPageLimit) || 2000)), " 字符/条 · 页间隔 ", h("code", null, String((defaultsView.delivery && defaultsView.delivery.synologyPageIntervalMs) || 1500)), "ms"]),
 					h("div", null, ["设备预设结构：", h("code", null, (Array.isArray(defaultsView.devices) ? defaultsView.devices : []).map(function (x) { return (x.name || x.id) + "(" + x.kind + ")"; }).join("、") || "（无）")]),
 					h("div", null, ["默认路由：", h("code", null, (Array.isArray(defaultsView.routeDefault) && defaultsView.routeDefault.length ? defaultsView.routeDefault.join(", ") : "（空 = 全部启用设备）"))]),
@@ -2934,7 +2985,8 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 			// 脱敏：只显示服务端回的 urlTail / 已 sanitize 的错误详情；本组件不做任何写操作、不影响发送行为。
 			var HEALTH_CLASS_CN = {
 				timeout: "超时", connect: "连接失败", tls: "TLS/证书",
-				http_413: "页面 413", http_4xx: "HTTP 4xx", http_5xx: "HTTP 5xx",
+				// ★v0.11.9：Bark 超限（HTTP 500 PayloadTooLarge / 中间层 413）统一归「内容过大」
+				http_413: "内容过大", http_4xx: "HTTP 4xx", http_5xx: "HTTP 5xx",
 				protocol: "协议拒绝", unknown: "未知"
 			};
 			function fmtWhen(iso) {
@@ -2997,11 +3049,12 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 					h("thead", { key: "thead" }, h("tr", null, [
 						h("th", { key: "n" }, "名称"), h("th", { key: "k" }, "类型"), h("th", { key: "e" }, "启用"),
 						h("th", { key: "u" }, "地址尾号"), h("th", { key: "ok" }, "最近成功"), h("th", { key: "f" }, "最近失败"),
-						h("th", { key: "c" }, "错误分类"), h("th", { key: "x" }, "连续失败")
+						h("th", { key: "c" }, "错误分类"), h("th", { key: "x" }, "连续失败"), h("th", { key: "t" }, "最近截断")
 					])),
 					h("tbody", { key: "tbody" }, devices.map(function (dev) {
 						var st = hmap[dev.id] || null;
 						var cls = st && st.lastErrorClass ? st.lastErrorClass : null;
+						var tr = st && st.lastTruncated ? st.lastTruncated : null;
 						return h("tr", { key: "d:" + dev.id, "data-status-device": dev.id }, [
 							h("td", { key: "n" }, String(dev.name || dev.id)),
 							h("td", { key: "k" }, kindLabel(dev.kind)),
@@ -3012,7 +3065,11 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 							h("td", { key: "c", className: cls ? "nt-status-err" : null }, cls
 								? (errLabel(cls) + (st.lastErrorDetail ? "（" + st.lastErrorDetail + "）" : ""))
 								: "—"),
-							h("td", { key: "x" }, st && st.consecutiveFails ? String(st.consecutiveFails) : "0")
+							h("td", { key: "x" }, st && st.consecutiveFails ? String(st.consecutiveFails) : "0"),
+							// ★v0.11.9：最近一次 Bark 载荷截断（时间 + 原始→发送字节 + 上限）；无记录 ⇒ —
+							h("td", { key: "t", "data-truncated": dev.id, className: tr ? "nt-status-err" : null }, tr
+								? (fmtWhen(tr.at) + "（" + String(tr.originalBytes) + "→" + String(tr.sentBytes) + "B，上限 " + String(tr.limitBytes) + "）")
+								: "—")
 						]);
 					}))
 				])));
