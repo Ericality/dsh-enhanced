@@ -166,6 +166,38 @@ window.__ModuleLoader__.load({
 			}
 		}
 
+		/** 8.1.0 路径/文案小工具: 绝对路径判定、目录相对路径换算、模板替换、字节格式化。 */
+		function isAbsPath(p) {
+			return /^\//.test(p) || /^[A-Za-z]:[\\/]/.test(p);
+		}
+		function pathNorm(p) {
+			return String(p || "").replace(/\\/g, "/").replace(/\/+$/, "");
+		}
+		/** 所选绝对目录是否在 base 内: 是 ⇒ 返回相对路径 ("" = 根目录), 否 ⇒ null。mac/win 按大小写不敏感比较。 */
+		function relUnder(base, picked) {
+			const b = pathNorm(base);
+			const p = pathNorm(picked);
+			if (!b || !p) return null;
+			let insensitive = false;
+			try {
+				insensitive = /mac|darwin|win/i.test(String((navigator && (navigator.platform || navigator.userAgent)) || ""));
+			} catch { insensitive = false; }
+			const bb = insensitive ? b.toLowerCase() : b;
+			const pp = insensitive ? p.toLowerCase() : p;
+			if (pp === bb) return "";
+			if (pp.indexOf(bb + "/") !== 0) return null;
+			return p.slice(b.length).replace(/^\/+/, "");
+		}
+		function fmtText(tpl, value) {
+			return String(tpl == null ? "" : tpl).replace(/\{n\}/g, String(value == null ? "" : value));
+		}
+		function fmtBytes(n) {
+			const v = Number(n) || 0;
+			if (v >= 1024 * 1024) return (v / 1024 / 1024).toFixed(1) + "MB";
+			if (v >= 1024) return Math.round(v / 1024) + "KB";
+			return v + "B";
+		}
+
 		/** 按模式生成背景图 URL: daily=/bing-wallpaper, folder=随机端点, custom=用户填的 URL */
 		function effectiveImage(section) {
 			const mode = effectiveMode(section || {});
@@ -403,6 +435,24 @@ body {
 :root:root .t-XoWW_page,
 :root:root section[class*="_page"] { background-color: transparent !important; } /* 官方页面根 (自动化任务等) */
 :root:root .nt-group { background-color: transparent !important; } /* 通知页表格组黑块 */
+/* 8.0.16 DSH 桌面壳 (macOS/Windows/Linux 桌面版): 宿主 ui-layout 在桌面分支给中栏与右栏画
+   不透明主题底色 (为 macOS 毛玻璃侧栏/Windows 标题栏设计), 它绘制在 body 负 z-index 壁纸层之上,
+   于是桌面版右侧整片无壁纸 (Web 端无 data-platform 属性, 不受影响)。只在带 data-platform 的
+   桌面壳内清掉; 类名哈希随宿主版本变, 精确名与语义后缀双写 (先例: 其余宿主覆盖同策略)。
+   桌面版右下角介绍 / 左侧栏不受影响; 右栏内容面板自绘底色仍在, 仅列容器透明。 */
+:root:root[data-platform] .pI_x6G_centerCol,
+:root:root[data-platform] [class*="_centerCol"],
+:root:root[data-platform] .pI_x6G_rightbarCol,
+:root:root[data-platform] [class*="_rightbarCol"] { background: none !important; }
+
+/* 8.1.1 macOS 桌面壳: 会话页根节点 (kiGsTW_root) 自绘不透明主题底色, 盖住 body 负 z 壁纸层;
+   8.0.16 只清了中栏/右栏列容器, 没有清会话页自己的 root ⇒ 对话页仍是一片纯色。
+   精确类名 + 语义兜底 (:has 会话输入区 _composerSeat) 双写; 仅 data-platform 桌面壳生效。 */
+:root:root[data-platform] .kiGsTW_root,
+:root:root[data-platform] [class*="kiGsTW_root"] { background: none !important; }
+@supports selector(:has(*)) {
+	:root:root[data-platform] [class*="_root"]:has([class*="_composerSeat"]) { background: none !important; }
+}
 /* ── 右下角壁纸介绍 (手机隐藏; 可变宽度; 纯展示不拦截鼠标; 定位由 JS layoutCredit 三态控制:
    gutter=输入栏右侧空位(正文完整显示) / above=输入框上方+消息区预留空间 / corner=右下角) ── */
 .bgImg_credit {
@@ -494,9 +544,9 @@ body {
 }
 .bgImg_button {
 	flex: none; height: 34px; padding: 0 14px; border: none; border-radius: 10px;
-	/* v7.4.1: 文字跟随主题底色 (brand 在深色主题是近白色, 硬写 #fff 会白底白字) */
-	background: var(--dsw-alias-brand-primary, #3964fe); color: var(--dsw-alias-bg-base, #fff);
-	font: inherit; font-size: 13px; cursor: pointer;
+	/* 8.1.0: 统一插件青绿强调色 (深/浅主题都用深色文字, 对比度稳定), 不再用品牌蓝 */
+	background: #14b8a6; color: #04231f;
+	font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .bgImg_button:hover { filter: brightness(1.08); }
 .bgImg_fileBtn, .bgImg_reset {
@@ -515,7 +565,7 @@ body {
 	display: inline-flex; align-items: center; gap: 6px;
 	font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); cursor: pointer;
 }
-.bgImg_radio input { accent-color: var(--dsw-alias-brand-primary, #3964fe); cursor: pointer; }
+.bgImg_radio input { accent-color: #14b8a6; cursor: pointer; }
 .bgImg_select {
 	height: 34px; padding: 0 10px; box-sizing: border-box;
 	border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px;
@@ -532,11 +582,11 @@ body {
 }
 .bgImg_tab:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .bgImg_tab[data-on="1"] {
-	/* v7.4.1 主题适配: 原写法 background:brand + color:#fff —— brand 在深色主题里是近白色 ⇒ 白底白字不可读。
-	   改成"色调式"选中态 (半透明 label 色 + label 文字), 浅色/深色主题都保证对比度。 */
-	background: color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent);
-	border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 38%, transparent);
+	/* 8.1.0: 选中态用插件青绿淡底 + 主文字色, 浅色/深色主题都保证对比度 */
+	background: rgba(20, 184, 166, .16);
+	border-color: rgba(20, 184, 166, .4);
 	color: var(--dsw-alias-label-primary);
+	font-weight: 600;
 }
 .bgImg_toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .bgImg_tbtn {
@@ -604,6 +654,116 @@ body {
 .bgImg_pageStat { margin-left: auto; font-size: 11.5px; color: var(--dsw-alias-label-secondary); }
 .bgImg_pageBody { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 9px; }
 @media (max-width: 640px) { .bgImg_page { padding: 12px; } }
+/* ── 8.1.0 Tab 布局 (用户 2026-12-04: 长页+折叠难找 ⇒ 外观/来源/图片列表/高级 分页) ── */
+.bgImg_card { --bgImgAccent: #14b8a6; --bgImgAccentSoft: rgba(20, 184, 166, .15); --bgImgAccentLine: rgba(20, 184, 166, .38);
+	--bgImgAccentText: #14b8a6; --bgImgAccentText: color-mix(in srgb, #14b8a6 62%, var(--dsw-alias-label-primary)); }
+.bgImg_tabbar {
+	display: flex; gap: 2px; padding: 3px; margin: 2px 0 12px; border-radius: 10px;
+	border: 1px solid var(--dsw-alias-border-l2);
+	background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 80%, transparent);
+}
+.bgImg_tabbtn {
+	appearance: none; flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 8px;
+	color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; font-weight: 500;
+	padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bgImg_tabbtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.bgImg_tabbtn[aria-selected="true"] {
+	background: var(--bgImgAccentSoft); color: var(--dsw-alias-label-primary); font-weight: 600;
+	box-shadow: inset 0 0 0 1px var(--bgImgAccentLine);
+}
+.bgImg_panel {
+	display: flex; flex-direction: column; gap: 12px; padding: 14px 16px;
+	border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px;
+	background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 72%, transparent);
+}
+.bgImg_panel[hidden] { display: none !important; }
+.bgImg_secTitle { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 650; color: var(--dsw-alias-label-primary); }
+.bgImg_secTitle::after { content: ""; flex: 1; height: 1px; background: var(--dsw-alias-border-l2); }
+.bgImg_grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; }
+@media (max-width: 720px) { .bgImg_grid2 { grid-template-columns: 1fr; } }
+.bgImg_seg {
+	display: flex; gap: 2px; padding: 3px; border-radius: 10px;
+	border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-module-platform);
+}
+.bgImg_seg > button {
+	appearance: none; flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 8px;
+	color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; padding: 5px 8px;
+	cursor: pointer; white-space: nowrap;
+}
+.bgImg_seg > button:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.bgImg_seg > button[aria-pressed="true"] {
+	background: var(--bgImgAccentSoft); color: var(--dsw-alias-label-primary); font-weight: 600;
+	box-shadow: inset 0 0 0 1px var(--bgImgAccentLine);
+}
+.bgImg_sliderRow { display: flex; flex-direction: column; gap: 2px; }
+.bgImg_sliderTop { display: flex; align-items: baseline; gap: 8px; }
+.bgImg_sliderRow .bgImg_slider { width: 100%; accent-color: var(--bgImgAccent); height: 20px; cursor: pointer; }
+.bgImg_labelRow { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.bgImg_labelRow .bgImg_hint { margin-left: auto; }
+.bgImg_tip {
+	width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--dsw-alias-border-l2);
+	color: var(--dsw-alias-label-tertiary); font-size: 10px; display: inline-grid; place-items: center;
+	cursor: help; flex: none; line-height: 1;
+}
+.bgImg_button--ghost {
+	background: transparent; color: var(--dsw-alias-label-primary);
+	border: 1px solid var(--dsw-alias-border-l2); font-weight: 500;
+}
+.bgImg_button--ghost:hover { background: var(--dsw-alias-interactive-bg-hover); filter: none; }
+.bgImg_button:disabled { opacity: .55; cursor: default; }
+.bgImg_input--ok { border-color: color-mix(in srgb, #2f9e77 58%, var(--dsw-alias-border-l2)) !important; }
+.bgImg_input--err { border-color: #e5484d !important; background: rgba(229, 72, 77, .10) !important; }
+.bgImg_msg {
+	display: flex; align-items: flex-start; gap: 6px; margin: 0; min-height: 15px;
+	font-size: 11.5px; line-height: 1.55; color: var(--dsw-alias-label-tertiary);
+}
+.bgImg_msg::before {
+	content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none; margin-top: 5px;
+	background: currentColor; opacity: .85;
+}
+.bgImg_msg--ok { color: #2f9e77; color: color-mix(in srgb, #2f9e77 74%, var(--dsw-alias-label-primary)); }
+.bgImg_msg--error { color: #e5484d; color: color-mix(in srgb, #e5484d 78%, var(--dsw-alias-label-primary)); }
+.bgImg_msg--warn { color: #d97706; color: color-mix(in srgb, #d97706 80%, var(--dsw-alias-label-primary)); }
+.bgImg_or { display: flex; align-items: center; gap: 10px; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+.bgImg_or::before, .bgImg_or::after { content: ""; flex: 1; height: 1px; background: var(--dsw-alias-border-l2); }
+.bgImg_fileChip {
+	display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 4px;
+	border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px;
+	background: var(--dsw-alias-bg-module-platform); min-width: 0; max-width: 100%;
+}
+.bgImg_fileThumb {
+	width: 26px; height: 26px; border-radius: 6px; flex: none;
+	border: 1px solid var(--dsw-alias-border-l2);
+	background: linear-gradient(140deg, #2f6d5f, #79c7a8 55%, #f0c674);
+}
+.bgImg_fileName { font-size: 12px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bgImg_fileSize { font-size: 11px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
+.bgImg_iconBtn {
+	width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--dsw-alias-border-l2);
+	background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1;
+	cursor: pointer; flex: none;
+}
+.bgImg_iconBtn:hover { color: #e5484d; border-color: rgba(229, 72, 77, .5); }
+.bgImg_modebar { display: flex; align-items: center; gap: 10px; }
+.bgImg_modebar .bgImg_hint { flex: 1; min-width: 0; }
+.bgImg_textbtn {
+	appearance: none; border: 0; border-bottom: 1px dashed currentColor; background: transparent;
+	color: var(--bgImgAccentText); font: inherit; font-size: 12px; cursor: pointer; padding: 1px 2px;
+}
+.bgImg_note {
+	font-size: 11.5px; line-height: 1.6; color: var(--dsw-alias-label-tertiary);
+	border-left: 2px solid var(--dsw-alias-border-l2); padding: 1px 0 1px 9px; margin: 0;
+}
+.bgImg_srvwrap { display: flex; flex-direction: column; gap: 10px; }
+.bgImg_foot { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--dsw-alias-border-l2); }
+.bgImg_foot .bgImg_hint { flex: 1; min-width: 0; }
+.bgImg_foot .bgImg_reset { margin-left: auto; }
+@media (max-width: 640px) {
+	.bgImg_tabbtn { padding: 6px 6px; font-size: 12px; }
+	.bgImg_foot { flex-wrap: wrap; }
+	.bgImg_foot .bgImg_reset { margin-left: 0; }
+}
 /* 调试角标: 右下角显示当前壁纸目录/文件名 (folder 模式 + 调试模式) */
 .bgImg_credit[data-debug="1"] .bgImg_creditTitle { background: rgba(180, 30, 40, .72); }
 `;
@@ -744,8 +904,8 @@ body {
 		//  设置卡组件
 		// ═══════════════════════════════════════════════════════════════════
 		/**
-		 * 「壁纸源（服务端）」折叠段: dsh-bing-wallpaper 配置 (lanBase/wanBase/
-		 * baseDir/dailyRefreshTime/fetchTimeoutMs/allowedExts)。
+		 * 「高级」页: 壁纸源 (服务端) 参数 —— lanBase/wanBase/每日刷新时间/抓取超时/扩展名/递归。
+		 * 8.1.0: 壁纸库目录 (baseDir) 移到「来源」页并带选择器, 这里不再重复。
 		 * props：t、useWallpaperCfg（store）、saveWallpaperCfg/resetWallpaperCfg（操作）。
 		 */
 		function WallpaperServerSection(props) {
@@ -759,7 +919,6 @@ body {
 					setDraft({
 						lanBase: cfgState.cfg.lanBase ?? "",
 						wanBase: cfgState.cfg.wanBase ?? "",
-						baseDir: cfgState.cfg.baseDir ?? "",
 						dailyRefreshTime: cfgState.cfg.dailyRefreshTime ?? "00:10",
 						fetchTimeoutMs: cfgState.cfg.fetchTimeoutMs ?? 60000,
 						allowedExts: Array.isArray(cfgState.cfg.allowedExts) ? cfgState.cfg.allowedExts.join(",") : ".jpg,.jpeg,.png,.webp,.gif",
@@ -774,13 +933,13 @@ body {
 			};
 			const save = () => {
 				if (!draft) return;
+				// 只更新本页字段 (patch 合并语义: 缺省字段保留现状; baseDir 归「来源」页, 这里不发)
 				const patch = {
 					lanBase: String(draft.lanBase || "").trim(),
 					wanBase: String(draft.wanBase || "").trim(),
-					baseDir: String(draft.baseDir || "").trim(),
 					dailyRefreshTime: String(draft.dailyRefreshTime || "").trim(),
 					fetchTimeoutMs: Number(draft.fetchTimeoutMs) || 60000,
-					allowedExts: String(draft.allowedExts || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+					allowedExts: String(draft.allowedExts || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean),
 					recursive: draft.recursive !== false
 				};
 				saveWallpaperCfg(patch).then(done);
@@ -790,29 +949,30 @@ body {
 				h("label", { className: "bgImg_label" }, label),
 				inner
 			]);
-			return h("details", { className: "bgImg_details" }, [
-				h("summary", null, t("srv.summary")),
-				cfgState.status === "loading"
-					? h("p", { className: "bgImg_hint" }, t("srv.loading"))
-					: (cfgState.status === "error" || cfgState.status === "DEGRADED") && !cfgState.cfg
-						? h("p", { className: "bgImg_hint" }, t("srv.loadFail") + (cfgState.error ? `: ${cfgState.error}` : ""))
-						: h("div", { className: "bgImg_srvgrid" }, [
-							field(t("srv.lanBase"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.lanBase : "", placeholder: t("srv.emptyMeansDisabled"), onChange: (e) => set("lanBase", e.target.value) }), "lan"),
-							field(t("srv.wanBase"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.wanBase : "", onChange: (e) => set("wanBase", e.target.value) }), "wan"),
-							field(t("srv.baseDir"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.baseDir : "", onChange: (e) => set("baseDir", e.target.value) }), "dir"),
-							field(t("srv.dailyRefreshTime"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.dailyRefreshTime : "", style: { maxWidth: 120 }, onChange: (e) => set("dailyRefreshTime", e.target.value) }), "daily"),
-							field(t("srv.fetchTimeoutMs"), h("input", { className: "bgImg_input", type: "number", min: 1000, value: draft ? draft.fetchTimeoutMs : "", style: { maxWidth: 160 }, onChange: (e) => set("fetchTimeoutMs", e.target.value) }), "timeout"),
-							field(t("srv.allowedExts"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.allowedExts : "", onChange: (e) => set("allowedExts", e.target.value) }), "exts")
-						]),
-				// 递归子目录 (v6.0.0): 壁纸库按 年/月 分目录时, 只读第一层等于漏掉绝大多数图
-				h("label", { className: "bgImg_radio", style: { marginTop: 10 } }, [
+			if (cfgState.status === "loading") return h("p", { className: "bgImg_hint" }, t("srv.loading"));
+			if ((cfgState.status === "error" || cfgState.status === "DEGRADED") && !cfgState.cfg) {
+				return h("div", null, [
+					h("p", { className: "bgImg_hint", key: "e" }, t("srv.loadFail") + (cfgState.error ? `: ${cfgState.error}` : "")),
+					cfgState.degradeReason ? h("p", { className: "bgImg_hint", key: "d" }, `${t("srv.degrade")} (${cfgState.degradeReason})`) : null
+				]);
+			}
+			return h("div", { className: "bgImg_srvwrap" }, [
+				h("div", { className: "bgImg_secTitle", key: "title" }, t("sec.server")),
+				h("div", { className: "bgImg_srvgrid", key: "grid" }, [
+					field(t("srv.lanBase"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.lanBase : "", placeholder: t("srv.emptyMeansDisabled"), onChange: (e) => set("lanBase", e.target.value) }), "lan"),
+					field(t("srv.wanBase"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.wanBase : "", onChange: (e) => set("wanBase", e.target.value) }), "wan"),
+					field(t("srv.dailyRefreshTime"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.dailyRefreshTime : "", style: { maxWidth: 130 }, onChange: (e) => set("dailyRefreshTime", e.target.value) }), "daily"),
+					field(t("srv.fetchTimeoutMs"), h("input", { className: "bgImg_input", type: "number", min: 1000, value: draft ? draft.fetchTimeoutMs : "", style: { maxWidth: 160 }, onChange: (e) => set("fetchTimeoutMs", e.target.value) }), "timeout"),
+					field(t("srv.allowedExts"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.allowedExts : "", onChange: (e) => set("allowedExts", e.target.value) }), "exts")
+				]),
+				h("label", { className: "bgImg_radio", style: { marginTop: 6 }, key: "rec" }, [
 					h("input", { type: "checkbox", checked: !!(draft && draft.recursive), onChange: (e) => set("recursive", e.target.checked) }),
 					h("span", null, t("srv.recursive"))
 				]),
-				// 降级提示 (状态面上屏): degradeReason = 机器可读失败码, 后接人可读文案
-				cfgState.degradeReason ? h("p", { className: "bgImg_hint" }, `${t("srv.degrade")} (${cfgState.degradeReason})` + (cfgState.error ? `: ${cfgState.error}` : "")) : null,
-				err ? h("p", { className: "bgImg_hint" }, err) : null,
-				h("div", { className: "bgImg_inline", style: { marginTop: 8 } }, [
+				h("p", { className: "bgImg_note", key: "moved" }, t("advanced.basedirMoved")),
+				cfgState.degradeReason ? h("p", { className: "bgImg_hint", key: "deg" }, `${t("srv.degrade")} (${cfgState.degradeReason})` + (cfgState.error ? `: ${cfgState.error}` : "")) : null,
+				err ? h("p", { className: "bgImg_hint", key: "err" }, err) : null,
+				h("div", { className: "bgImg_foot", key: "foot" }, [
 					h("button", { className: "bgImg_button", type: "button", onClick: save }, flash ? t("srv.saved") : t("srv.save")),
 					h("button", { className: "bgImg_reset", type: "button", onClick: () => resetWallpaperCfg().then(done) }, t("srv.reset"))
 				])
@@ -828,7 +988,7 @@ body {
 		 * props: t、useLists (store)、saveLists、refreshCurrent、listPath (当前文件夹路径, 决定「全部图片」清单)。
 		 */
 		function WallpaperListsSection(props) {
-			const { t, useLists, saveLists, refreshCurrent, listPath, usePreview, setPreview, clearPreview } = props;
+			const { t, useLists, saveLists, refreshCurrent, listPath, usePreview, setPreview, clearPreview, autoOpen } = props;
 			const previewUrl = usePreview ? usePreview((x) => x.url) : null;
 			const listsState = useLists((s) => s);
 			const lists = listsState.lists || emptyLists();
@@ -855,6 +1015,7 @@ body {
 			 * 1487 张 ≈ 180 KB, 一次拉全量后本地筛选/分页。
 			 */
 			const [open, setOpen] = react.useState(false);
+			react.useEffect(() => { if (autoOpen && !open) setOpen(true); }, [autoOpen, open]);
 			react.useEffect(() => {
 				if (!open) return;
 				let alive = true;
@@ -1043,7 +1204,7 @@ body {
 				? h("div", { className: "bgImg_rows" }, shown.map(renderItem))
 				: h("div", { className: "bgImg_grid" }, shown.map(renderItem));
 
-			return h("details", { className: "bgImg_details", onToggle: (e) => setOpen(!!(e.target && e.target.open)) }, [
+			return h("details", { className: "bgImg_details", open: !!open, onToggle: (e) => setOpen(!!(e.target && e.target.open)) }, [
 				h("summary", { key: "s" }, t("lists.summary")),
 				listsState.status === "DEGRADED" ? h("p", { className: "bgImg_hint", key: "d" }, t("lists.loadFail") + (listsState.error ? ": " + listsState.error : "")) : null,
 				h("div", { className: "bgImg_tabs", key: "tabs", style: { marginTop: 8 } }, tabs.map(([k, label]) =>
@@ -1173,7 +1334,7 @@ body {
 		 */
 		function BgImageCard(props) {
 			const { t, useBgImage, setField, setImage, reset, preview, useLists, saveLists, useCurrent, refreshCurrent,
-				usePreview, setPreview, clearPreview, deleteImage } = props;
+				usePreview, setPreview, clearPreview, deleteImage, useWallpaperCfg, saveWallpaperCfg, resetWallpaperCfg, pickDirectory } = props;
 			const section = useBgImage((s) => s.section);
 			const listsState = useLists((s) => s);
 			const listsCustom = (listsState.lists && listsState.lists.lists) || [];
@@ -1181,6 +1342,8 @@ body {
 			const degradeReason = useBgImage((s) => s.degradeReason);
 			const degradeError = useBgImage((s) => s.error);
 			const mode = effectiveMode(section);
+			// 8.1.0: 顶级 Tab (外观/来源/图片列表/高级) —— 一屏一件事, 不再有长页与折叠项
+			const [tab, setTab] = react.useState("look");
 			const [url, setUrl] = react.useState("");
 			const [opacity, setOpacity] = react.useState(section ? Math.round(clampNum(section.opacity, 50, 100, DEFAULT_OPACITY)) : DEFAULT_OPACITY);
 			const [frost, setFrost] = react.useState(frostOf(section));
@@ -1192,12 +1355,6 @@ body {
 			const [saturation, setSaturation] = react.useState(saturationOf(section));
 			const [fill, setFill] = react.useState(fillOf(section));
 			const [vignette, setVignette] = react.useState(vignetteOf(section));
-			// 手风琴打开态: 核心展开, 其余默认折叠 (壁纸来源在 folder/custom 模式默认展开)
-			const [openGroups, setOpenGroups] = react.useState({
-				core: true,
-				visual: false,
-				source: false // 严格按"默认核心展开、其余折叠"; 切到 folder/custom 时 onMode 自动展开来源组
-			});
 			const [folderPath, setFolderPath] = react.useState((section && section.folderPath) || "");
 			const [strategy, setStrategy] = react.useState((section && section.strategy) || "every");
 			const [intervalMin, setIntervalMin] = react.useState(section && section.intervalMin ? String(section.intervalMin) : "60");
@@ -1205,10 +1362,19 @@ body {
 			const [refreshSec, setRefreshSec] = react.useState(section && section.refreshSec ? String(section.refreshSec) : String(DEFAULT_REFRESH_SEC));
 			const [source, setSource] = react.useState((section && section.source) || LIST_ALL);
 			const [debugPath, setDebugPath] = react.useState(!!(section && section.debugPath));
-			// 「当前壁纸 → 加入列表」快捷操作 (v7.2.0 从"图片列表"折叠段提到卡面, 不用展开就能看到)
+			// 「当前壁纸 → 加入列表」快捷操作 (v7.2.0 从"图片列表"折叠段提到卡面)
 			const [quickTarget, setQuickTarget] = react.useState(LIST_LIKES);
 			const [quickMsg, setQuickMsg] = react.useState("");
 			const [hint, setHint] = react.useState("");
+			// 8.1.0 壁纸库目录 (baseDir): 从「壁纸源(服务端)」提到「来源」页, 带选择器与可读性校验
+			const wallCfgState = useWallpaperCfg((s) => s);
+			const serverCfg = wallCfgState && wallCfgState.cfg ? wallCfgState.cfg : null;
+			const [baseDir, setBaseDir] = react.useState("");
+			const [baseDirInited, setBaseDirInited] = react.useState(false);
+			const [baseDirBusy, setBaseDirBusy] = react.useState(false);
+			const [baseDirMsg, setBaseDirMsg] = react.useState({ kind: "hint", text: t("baseDir.hint") });
+			const [subDirMsg, setSubDirMsg] = react.useState({ kind: "hint", text: t("subdir.hint") });
+			const [fileMeta, setFileMeta] = react.useState(null);
 			const fileRef = react.useRef(null);
 			const persistTimer = react.useRef(null);
 			react.useEffect(() => {
@@ -1232,6 +1398,13 @@ body {
 					setDebugPath(!!(section && section.debugPath));
 				}
 			}, [section]);
+			react.useEffect(() => {
+				if (baseDirInited || !serverCfg) return;
+				const eff = String(serverCfg.baseDir || "");
+				setBaseDir(eff);
+				setBaseDirMsg({ kind: "hint", text: eff ? t("baseDir.saved") : t("baseDir.hint") });
+				setBaseDirInited(true);
+			}, [serverCfg, baseDirInited]);
 			/** 滑块：本地即时预览 + 400ms 防抖持久化。 */
 			const rangeSetters = {
 				opacity: setOpacity, frost: setFrost, sidebarOpacity: setSidebarOpacity, surfaceBlur: setPanelBlur,
@@ -1284,8 +1457,7 @@ body {
 				} else if (quickTarget === LIST_LIKES) {
 					if (alreadyIn(lists.likes)) { setQuickMsg(t("current.exists")); setTimeout(() => setQuickMsg(""), 2000); return; }
 					next = Object.assign({}, lists, { likes: uniq((lists.likes || []).concat([currentPath])) });
-				}
-				else if (quickTarget.indexOf(LIST_PREFIX) === 0) {
+				} else if (quickTarget.indexOf(LIST_PREFIX) === 0) {
 					const id = quickTarget.slice(LIST_PREFIX.length);
 					const target = (lists.lists || []).find((l) => l.id === id);
 					if (!target) return;
@@ -1300,11 +1472,11 @@ body {
 					})
 					.catch(() => { setQuickMsg(t("lists.saveFail")); setTimeout(() => setQuickMsg(""), 2000); });
 			};
-			/** 模式切换: 立即持久化生效 (切到需要来源的模式时顺手展开「壁纸来源」)。 */
+			/** 模式切换: 立即持久化生效 (切到需要来源的模式时跳到「来源」页)。 */
 			const onMode = (m) => {
 				setField("mode", m);
 				preview({ mode: m });
-				if (m !== "daily") setOpenGroups((prev) => (prev.source ? prev : Object.assign({}, prev, { source: true })));
+				if (m !== "daily") setTab("source");
 			};
 			const onFile = (e) => {
 				const file = e.target.files && e.target.files[0];
@@ -1317,6 +1489,7 @@ body {
 				const reader = new FileReader();
 				reader.onload = () => {
 					setHint("");
+					setFileMeta({ name: file.name, size: fmtBytes(file.size) });
 					setImage(reader.result);
 				};
 				reader.readAsDataURL(file);
@@ -1324,7 +1497,91 @@ body {
 			const applyUrl = () => {
 				const value = url.trim();
 				if (!value) return;
+				setFileMeta(null);
 				setImage(value);
+			};
+			// ── 壁纸库目录 (baseDir) 与子目录: 宿主目录选择器 + 保存 + 可读性校验 ──
+			/** 生成壁纸源服务端 patch (只带已知字段; baseDir 可选覆盖, 其余沿用当前生效值)。 */
+			const serverPatch = (overrides) => {
+				const cfg = serverCfg || {};
+				return Object.assign({
+					lanBase: cfg.lanBase !== undefined ? cfg.lanBase : "",
+					wanBase: cfg.wanBase !== undefined ? cfg.wanBase : "",
+					dailyRefreshTime: cfg.dailyRefreshTime !== undefined ? cfg.dailyRefreshTime : "00:10",
+					fetchTimeoutMs: Number(cfg.fetchTimeoutMs) || 60000,
+					allowedExts: Array.isArray(cfg.allowedExts) ? cfg.allowedExts : [".jpg", ".jpeg", ".png", ".webp", ".gif"],
+					recursive: cfg.recursive !== false
+				}, overrides || {});
+			};
+			const listAt = (rel) => fetch("api/wallpaper/list?path=" + encodeURIComponent(rel || ""), { cache: "no-store" })
+				.then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))));
+			const validateBaseDir = () => {
+				setBaseDirBusy(true);
+				setBaseDirMsg({ kind: "hint", text: t("baseDir.checking") });
+				listAt("").then((d) => {
+					setBaseDirBusy(false);
+					if (d && d.ok) setBaseDirMsg({ kind: "ok", text: fmtText(t("baseDir.ok"), d.total) });
+					else setBaseDirMsg({ kind: "error", text: fmtText(t("baseDir.errUnreadable"), (d && d.error) || "") });
+				}).catch((e) => {
+					setBaseDirBusy(false);
+					setBaseDirMsg({ kind: "error", text: fmtText(t("baseDir.errUnreadable"), String((e && e.message) || e)) });
+				});
+			};
+			const applyBaseDir = (value) => {
+				const next = String(value || "").trim();
+				setBaseDir(next);
+				if (!next) { setBaseDirMsg({ kind: "hint", text: t("baseDir.hint") }); return; }
+				if (!isAbsPath(next)) { setBaseDirMsg({ kind: "error", text: t("baseDir.errFormat") }); return; }
+				setBaseDirBusy(true);
+				setBaseDirMsg({ kind: "hint", text: t("baseDir.checking") });
+				saveWallpaperCfg(serverPatch({ baseDir: next })).then((res) => {
+					if (!(res && res.ok)) {
+						setBaseDirBusy(false);
+						setBaseDirMsg({ kind: "error", text: t("baseDir.errSave") + (res && res.error && res.error.message ? ": " + res.error.message : "") });
+						return;
+					}
+					validateBaseDir();
+				}).catch((e) => {
+					setBaseDirBusy(false);
+					setBaseDirMsg({ kind: "error", text: String((e && e.message) || e) });
+				});
+			};
+			const commitBaseDir = () => {
+				const v = String(baseDir || "").trim();
+				if (!v) { setBaseDirMsg({ kind: "hint", text: t("baseDir.hint") }); return; }
+				if (!isAbsPath(v)) { setBaseDirMsg({ kind: "error", text: t("baseDir.errFormat") }); return; }
+				const current = String((serverCfg && serverCfg.baseDir) || "").trim();
+				if (v === current) { validateBaseDir(); return; }
+				applyBaseDir(v);
+			};
+			const pickDir = () => (typeof pickDirectory === "function" ? pickDirectory() : Promise.resolve({ path: null, error: "missing" }));
+			const onPickBaseDir = () => {
+				pickDir().then((r) => {
+					if (!r || r.error) { setBaseDirMsg({ kind: "warn", text: t("picker.unavailable") }); return; }
+					if (!r.path) return;
+					applyBaseDir(r.path);
+				});
+			};
+			const validateSubDir = (rel) => {
+				const v = String(rel === undefined ? folderPath : rel).trim();
+				if (!v) { setSubDirMsg({ kind: "hint", text: t("subdir.hint") }); return; }
+				if (isAbsPath(v) || v.indexOf("..") >= 0) { setSubDirMsg({ kind: "error", text: t("subdir.invalid") }); return; }
+				setSubDirMsg({ kind: "hint", text: t("subdir.checking") });
+				listAt(v).then((d) => {
+					if (d && d.ok) setSubDirMsg({ kind: "ok", text: fmtText(t("subdir.ok"), d.total) });
+					else setSubDirMsg({ kind: "error", text: fmtText(t("subdir.err"), (d && d.error) || "") });
+				}).catch((e) => setSubDirMsg({ kind: "error", text: fmtText(t("subdir.err"), String((e && e.message) || e)) }));
+			};
+			const onPickSubDir = () => {
+				pickDir().then((r) => {
+					if (!r || r.error) { setSubDirMsg({ kind: "warn", text: t("picker.unavailable") }); return; }
+					if (!r.path) return;
+					const base = String((serverCfg && serverCfg.baseDir) || baseDir || "");
+					const rel = relUnder(base, r.path);
+					if (rel === null) { setSubDirMsg({ kind: "error", text: t("subdir.outside") }); return; }
+					onFolderField("folderPath", rel);
+					validateSubDir(rel);
+				});
 			};
 			const h = react.createElement;
 			const modeOptions = [
@@ -1332,234 +1589,213 @@ body {
 				["folder", t("mode.folder")],
 				["custom", t("mode.custom")]
 			];
-			/** 8.0.6 分组折叠 (手风琴): 核心默认展开, 其余默认折叠; 打开态受控, 重渲染不弹回。 */
-			const group = (key, title, body) => h("details", {
-				className: "bgImg_group", key,
-				open: !!openGroups[key],
-				onToggle: (e) => {
-					const o = !!e.currentTarget.open;
-					setOpenGroups((prev) => (prev[key] === o ? prev : Object.assign({}, prev, { [key]: o })));
-				}
-			}, [
-				h("summary", { className: "bgImg_groupSum", key: "s" }, title),
-				h("div", { className: "bgImg_groupBody", key: "b" }, body)
+			const tabDefs = [["look", t("tab.look")], ["source", t("tab.source")], ["lists", t("tab.lists")], ["advanced", t("tab.advanced")]];
+			const modeName = mode === "folder" ? t("mode.folder") : mode === "custom" ? t("mode.custom") : t("mode.daily");
+			const slider = (key, label, min, max, value, text) => h("div", { className: "bgImg_sliderRow", key }, [
+				h("div", { className: "bgImg_sliderTop" }, [
+					h("span", { className: "bgImg_label" }, label),
+					h("span", { className: "bgImg_value" }, text)
+				]),
+				h("input", {
+					className: "bgImg_slider", type: "range", min, max, value,
+					onInput: (e) => onRange(key, Number(e.target.value))
+				})
 			]);
-			const slider = (key, label, min, max, value, text) => h("div", { className: "bgImg_field", key }, [
-				h("label", { className: "bgImg_label" }, label),
+			const labelRow = (label, tip, extra) => h("div", { className: "bgImg_labelRow" }, [
+				h("span", { className: "bgImg_label", key: "l" }, label),
+				tip ? h("span", { className: "bgImg_tip", title: tip, key: "t" }, "?") : null,
+				extra ? h("span", { className: "bgImg_hint", style: { marginLeft: "auto" }, key: "e" }, extra) : null
+			]);
+			const msgLine = (m) => h("p", { className: "bgImg_msg bgImg_msg--" + m.kind }, m.text);
+
+			// ── 外观页 ──
+			const tintField = h("div", { className: "bgImg_field", key: "tint" }, [
+				labelRow(t("tint.label"), t("tint.hint")),
+				h("select", { className: "bgImg_select", value: tint, onChange: (e) => onLook("tint", e.target.value) }, [
+					h("option", { value: "auto" }, t("tint.auto")),
+					h("option", { value: "dark" }, t("tint.dark")),
+					h("option", { value: "light" }, t("tint.light")),
+					h("option", { value: "custom" }, t("tint.custom"))
+				]),
+				tint === "custom" ? h("div", { className: "bgImg_inline", style: { marginTop: 4 } }, [
+					h("input", { className: "bgImg_color", type: "color", value: tintColor, onChange: (e) => onLook("tintColor", e.target.value) }),
+					h("span", { className: "bgImg_hint" }, tintColor)
+				]) : null
+			]);
+			const fillField = h("div", { className: "bgImg_field", key: "fill" }, [
+				h("span", { className: "bgImg_label" }, t("fill.label")),
+				h("select", { className: "bgImg_select", value: fill, onChange: (e) => onLook("fill", e.target.value) }, [
+					h("option", { value: "cover" }, t("fill.cover")),
+					h("option", { value: "contain" }, t("fill.contain")),
+					h("option", { value: "tile" }, t("fill.tile")),
+					h("option", { value: "blurfill" }, t("fill.blurfill"))
+				])
+			]);
+			const lookPanel = h("div", { className: "bgImg_panel", key: "look", role: "tabpanel", hidden: tab !== "look" }, [
+				h("div", { className: "bgImg_field", key: "mode" }, [
+					labelRow(t("mode.label"), t("mode.tip")),
+					h("div", { className: "bgImg_seg", role: "group" }, modeOptions.map(([m, label]) =>
+						h("button", { key: m, type: "button", "aria-pressed": mode === m, onClick: () => onMode(m) }, label)
+					)),
+					h("p", { className: "bgImg_hint" }, t("mode.hint." + mode))
+				]),
+				h("div", { className: "bgImg_secTitle", key: "seclook" }, t("sec.look")),
+				h("div", { className: "bgImg_grid2", key: "look" }, [
+					slider("opacity", t("opacity"), 50, 100, opacity, `${opacity}%`),
+					slider("frost", t("frost"), 0, 40, frost, frost > 0 ? `${frost}px` : t("blur.off")),
+					slider("surfaceBlur", t("panelBlur"), 0, 40, panelBlur, panelBlur > 0 ? `${panelBlur}px` : t("blur.off")),
+					slider("sidebarOpacity", t("sidebarOpacity"), 0, 100, sidebarOpacity, sidebarOpacity > 0 ? `${sidebarOpacity}%` : t("sidebar.follow"))
+				]),
+				h("p", { className: "bgImg_hint", key: "lookhint" }, t("sidebar.hint")),
+				h("div", { className: "bgImg_secTitle", key: "secvisual" }, t("sec.visual")),
+				h("div", { className: "bgImg_grid2", key: "visual" }, [
+					tintField,
+					fillField,
+					slider("brightness", t("brightness"), 50, 150, brightness, `${brightness}%`),
+					slider("saturation", t("saturation"), 0, 200, saturation, `${saturation}%`),
+					slider("vignette", t("vignette"), 0, 100, vignette, vignette > 0 ? `${vignette}%` : t("blur.off"))
+				]),
+				h("div", { className: "bgImg_foot", key: "lookfoot" }, [
+					h("span", { className: "bgImg_hint" }, t("look.footHint")),
+					h("button", { className: "bgImg_reset", type: "button", onClick: () => reset() }, t("reset"))
+				])
+			]);
+
+			// ── 来源页: 壁纸库目录 (绝对路径, 选择器 + 校验) ──
+			const baseDirField = h("div", { className: "bgImg_field", key: "baseDir" }, [
+				labelRow(t("baseDir.label"), t("baseDir.tip")),
 				h("div", { className: "bgImg_inline" }, [
 					h("input", {
-						className: "bgImg_slider", type: "range", min, max, value,
-						onInput: (e) => onRange(key, Number(e.target.value))
+						className: "bgImg_input" + (baseDirMsg.kind === "ok" ? " bgImg_input--ok" : baseDirMsg.kind === "error" ? " bgImg_input--err" : ""),
+						type: "text", value: baseDir, placeholder: "（默认目录）", spellCheck: false,
+						onChange: (e) => { setBaseDir(e.target.value); setBaseDirMsg({ kind: "hint", text: t("baseDir.unchecked") }); },
+						onBlur: commitBaseDir,
+						onKeyDown: (e) => { if (e.key === "Enter") commitBaseDir(); }
 					}),
-					h("span", { className: "bgImg_value" }, text)
-				])
+					h("button", { className: "bgImg_button bgImg_button--ghost", type: "button", onClick: onPickBaseDir, disabled: baseDirBusy }, t("baseDir.pick"))
+				]),
+				msgLine(baseDirMsg)
 			]);
-			const modeField = h("div", { className: "bgImg_field", key: "mode" }, [
-				h("label", { className: "bgImg_label" }, t("mode.label")),
-				h("div", { className: "bgImg_inline", style: { gap: 14, flexWrap: "wrap" } }, modeOptions.map(([m, label]) =>
-					h("label", { className: "bgImg_radio", key: m }, [
-						h("input", {
-							type: "radio", name: "bgImgMode", checked: mode === m,
-							onChange: () => onMode(m)
-						}),
-						h("span", null, label)
-					])
+			const subDirField = h("div", { className: "bgImg_field", key: "subDir" }, [
+				labelRow(t("subdir.label"), t("subdir.tip"), t("subdir.optional")),
+				h("div", { className: "bgImg_inline" }, [
+					h("input", {
+						className: "bgImg_input" + (subDirMsg.kind === "ok" ? " bgImg_input--ok" : subDirMsg.kind === "error" ? " bgImg_input--err" : ""),
+						type: "text", value: folderPath, placeholder: t("folder.path.placeholder"), spellCheck: false,
+						onChange: (e) => { onFolderField("folderPath", e.target.value); setSubDirMsg({ kind: "hint", text: t("subdir.hint") }); },
+						onBlur: () => validateSubDir(),
+						onKeyDown: (e) => { if (e.key === "Enter") validateSubDir(); }
+					}),
+					h("button", { className: "bgImg_button bgImg_button--ghost", type: "button", onClick: onPickSubDir }, t("subdir.pick"))
+				]),
+				msgLine(subDirMsg)
+			]);
+			const strategyField = h("div", { className: "bgImg_field", key: "strategy" }, [
+				h("span", { className: "bgImg_label" }, t("folder.strategy")),
+				h("div", { className: "bgImg_seg" }, [["every", t("folder.strategy.every")], ["daily", t("folder.strategy.daily")], ["interval", t("folder.strategy.interval")]].map(([k, label]) =>
+					h("button", { key: k, type: "button", "aria-pressed": strategy === k, onClick: () => onFolderField("strategy", k) }, label)
 				))
 			]);
-			const folderField = h("div", { className: "bgImg_field" }, [
-				h("label", { className: "bgImg_label" }, t("folder.path")),
-				h("input", {
-					className: "bgImg_input", type: "text", value: folderPath,
-					placeholder: t("folder.path.placeholder"),
-					onChange: (e) => onFolderField("folderPath", e.target.value)
-				}),
-				h("label", { className: "bgImg_label", style: { marginTop: 10 } }, t("folder.strategy")),
-				h("select", {
-					className: "bgImg_select", value: strategy,
-					onChange: (e) => onFolderField("strategy", e.target.value)
-				}, [
-					h("option", { value: "every" }, t("folder.strategy.every")),
-					h("option", { value: "daily" }, t("folder.strategy.daily")),
-					h("option", { value: "interval" }, t("folder.strategy.interval"))
-				]),
-				strategy === "interval" ? h("div", { className: "bgImg_inline", style: { marginTop: 8 } }, [
-					h("input", {
-						className: "bgImg_input", type: "number", min: 1, value: intervalMin,
-						style: { maxWidth: 110 },
-						onChange: (e) => onFolderField("intervalMin", e.target.value)
-					}),
-					h("span", { className: "bgImg_hint" }, t("folder.interval.unit"))
-				]) : null,
-				// 登录页同步锁定 (秒): 登录页打开时锁定该时长, 登录页与聊天背景一致
-				h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
-					h("label", { className: "bgImg_label" }, t("folder.lockSec")),
-					h("div", { className: "bgImg_inline" }, [
-						h("input", {
-							className: "bgImg_input", type: "number", min: 1, max: 3600, value: lockSec,
-							style: { maxWidth: 90 },
-							onChange: (e) => onFolderField("lockSec", e.target.value)
-						}),
-						h("span", { className: "bgImg_hint" }, t("folder.lockSec.unit"))
-					]),
-					h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("folder.lockSec.desc"))
-				]),
-				// 刷新换图间隔 (秒): every 策略 N 秒内刷新不换图
-				strategy === "every" ? h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
-					h("label", { className: "bgImg_label" }, t("folder.refreshSec")),
-					h("div", { className: "bgImg_inline" }, [
-						h("input", {
-							className: "bgImg_input", type: "number", min: 1, max: 3600, value: refreshSec,
-							style: { maxWidth: 90 },
-							onChange: (e) => onFolderField("refreshSec", e.target.value)
-						}),
-						h("span", { className: "bgImg_hint" }, t("folder.refreshSec.unit"))
-					]),
-					h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("folder.refreshSec.desc"))
-				]) : null,
-				// 随机来源 (v7.0.0): 全部(应用黑名单) / 只从收藏夹 / 只从某个自定义列表
-				h("div", { className: "bgImg_field", style: { marginTop: 10 } }, [
-					h("label", { className: "bgImg_label" }, t("source.label")),
-					h("select", {
-						className: "bgImg_select", value: source,
-						onChange: (e) => onFolderField("source", e.target.value)
-					}, [
-						h("option", { value: LIST_ALL, key: LIST_ALL }, t("source.all")),
-						h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("source.likes"))
-					].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
-					h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("source.hint"))
-				]),
-				// 调试模式: 右下角显示当前壁纸的目录与文件名 (定位不喜欢的壁纸用)
-				h("label", { className: "bgImg_radio", style: { marginTop: 8 } }, [
-					h("input", {
-						type: "checkbox", checked: !!debugPath,
-						onChange: (e) => onFolderField("debugPath", e.target.checked)
-					}),
-					h("span", null, t("debug.label"))
-				]),
-				// 快捷操作: 当前壁纸 → 指定列表 (卡面直接可见, 不用展开"图片列表")
-				h("div", { className: "bgImg_curRow", style: { marginTop: 8 } }, [
-					h("span", { className: "bgImg_label" }, t("current.label")),
-					h("span", { className: "bgImg_curPath", title: currentPath || "" }, currentPath || t("current.unknown")),
-					h("select", {
-						className: "bgImg_listsel", value: quickTarget,
-						onChange: (e) => setQuickTarget(e.target.value)
-					}, [
-						h("option", { value: LIST_BLACK, key: LIST_BLACK }, t("lists.tabBlack")),
-						h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("lists.tabLikes"))
-					].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
-					h("button", { className: "bgImg_tbtn", type: "button", onClick: quickAdd, disabled: !currentPath }, t("current.add")),
-					quickMsg ? h("span", { className: "bgImg_hint" }, quickMsg) : null
-				]),
-				h("p", { className: "bgImg_hint", style: { marginTop: 8 } }, t("folder.hint"))
+			const intervalField = strategy === "interval" ? h("div", { className: "bgImg_field", key: "interval" }, [
+				labelRow(t("folder.interval.label"), null, t("folder.interval.unit")),
+				h("input", { className: "bgImg_input", type: "number", min: 1, value: intervalMin, style: { maxWidth: 120 }, onChange: (e) => onFolderField("intervalMin", e.target.value) })
+			]) : null;
+			const sourceSelectField = h("div", { className: "bgImg_field", key: "source" }, [
+				h("span", { className: "bgImg_label" }, t("source.label")),
+				h("select", { className: "bgImg_select", value: source, onChange: (e) => onFolderField("source", e.target.value) }, [
+					h("option", { value: LIST_ALL, key: LIST_ALL }, t("source.all")),
+					h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("source.likes"))
+				].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name))))
 			]);
-			const sourceBody = mode === "folder" ? [folderField] : mode === "custom" ? [
-				h("div", { className: "bgImg_field", key: "url" }, [
-					h("label", { className: "bgImg_label" }, t("url.label")),
-					h("div", { className: "bgImg_inline" }, [
-						h("input", {
-							className: "bgImg_input", type: "text", value: url,
-							placeholder: t("url.placeholder"),
-							onChange: (e) => setUrl(e.target.value),
-							onKeyDown: (e) => {
-								if (e.key === "Enter") applyUrl();
-							}
-						}),
-						h("button", { className: "bgImg_button", type: "button", onClick: applyUrl }, t("url.apply"))
-					])
+			const lockSecField = h("div", { className: "bgImg_field", key: "lockSec" }, [
+				labelRow(t("folder.lockSec"), null, t("folder.lockSec.unit")),
+				h("input", { className: "bgImg_input", type: "number", min: 1, max: 3600, value: lockSec, style: { maxWidth: 120 }, onChange: (e) => onFolderField("lockSec", e.target.value) })
+			]);
+			const refreshSecField = h("div", { className: "bgImg_field", key: "refreshSec" }, [
+				labelRow(t("folder.refreshSec"), null, t("folder.refreshSec.unit")),
+				h("input", { className: "bgImg_input", type: "number", min: 1, max: 3600, value: refreshSec, style: { maxWidth: 120 }, onChange: (e) => onFolderField("refreshSec", e.target.value) })
+			]);
+			const debugField = h("label", { className: "bgImg_radio", key: "debug" }, [
+				h("input", { type: "checkbox", checked: !!debugPath, onChange: (e) => onFolderField("debugPath", e.target.checked) }),
+				h("span", null, t("debug.label"))
+			]);
+			const quickRow = h("div", { className: "bgImg_inline", key: "quick" }, [
+				h("span", { className: "bgImg_label" }, t("current.label")),
+				h("span", { className: "bgImg_hint", title: currentPath || "", style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, currentPath || t("current.unknown")),
+				h("select", { className: "bgImg_select", value: quickTarget, onChange: (e) => setQuickTarget(e.target.value), style: { maxWidth: 150 } }, [
+					h("option", { value: LIST_BLACK, key: LIST_BLACK }, t("lists.tabBlack")),
+					h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("lists.tabLikes"))
+				].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
+				h("button", { className: "bgImg_tbtn", type: "button", onClick: quickAdd, disabled: !currentPath }, t("current.add")),
+				quickMsg ? h("span", { className: "bgImg_hint" }, quickMsg) : null
+			]);
+			// ── 来源页: 自定义图片 ──
+			const embedded = !!(section && typeof section.image === "string" && section.image.indexOf("data:image/") === 0);
+			const chipInfo = fileMeta || (embedded ? { name: t("custom.embedded"), size: "" } : null);
+			const fileField = h("div", { className: "bgImg_field", key: "file" }, [
+				labelRow(t("custom.localImage"), null, t("custom.fileHint")),
+				h("div", { className: "bgImg_inline" }, [
+					h("button", { className: "bgImg_button bgImg_button--ghost", type: "button", onClick: () => fileRef.current && fileRef.current.click() }, t("custom.filePick")),
+					chipInfo ? h("span", { className: "bgImg_fileChip", key: "chip" }, [
+						h("span", { className: "bgImg_fileThumb", key: "thumb" }),
+						h("span", { className: "bgImg_fileName", key: "name", title: chipInfo.name }, chipInfo.name),
+						chipInfo.size ? h("span", { className: "bgImg_fileSize", key: "size" }, chipInfo.size) : null,
+						h("button", { className: "bgImg_iconBtn", key: "clear", type: "button", title: t("custom.fileClear"), onClick: () => { setFileMeta(null); setImage(""); } }, "×")
+					]) : null
 				]),
-				h("div", { className: "bgImg_field", key: "file" }, [
-					h("div", { className: "bgImg_inline" }, [
-						h("button", { className: "bgImg_fileBtn", type: "button", onClick: () => fileRef.current && fileRef.current.click() }, t("file.pick")),
-						h("span", { className: "bgImg_hint" }, t("file.hint"))
-					]),
-					h("input", { ref: fileRef, type: "file", accept: "image/*", style: { display: "none" }, onChange: onFile })
+				h("input", { ref: fileRef, type: "file", accept: "image/*", style: { display: "none" }, onChange: onFile })
+			]);
+			const urlField = h("div", { className: "bgImg_field", key: "url" }, [
+				labelRow(t("url.label"), t("url.tip")),
+				h("div", { className: "bgImg_inline" }, [
+					h("input", {
+						className: "bgImg_input", type: "text", value: url, placeholder: t("url.placeholder"),
+						onChange: (e) => setUrl(e.target.value),
+						onKeyDown: (e) => { if (e.key === "Enter") applyUrl(); }
+					}),
+					h("button", { className: "bgImg_button", type: "button", onClick: applyUrl }, t("url.apply"))
 				])
-			] : [h("p", { className: "bgImg_hint" }, t("source.dailyHint"))];
-			const visualBody = [
-				// 遮罩色调/深浅: 跟随主题 / 深 / 浅 / 自定义色
-				h("div", { className: "bgImg_field", key: "tint" }, [
-					h("label", { className: "bgImg_label" }, t("tint.label")),
-					h("select", {
-						className: "bgImg_select", value: tint,
-						onChange: (e) => onLook("tint", e.target.value)
-					}, [
-						h("option", { value: "auto" }, t("tint.auto")),
-						h("option", { value: "dark" }, t("tint.dark")),
-						h("option", { value: "light" }, t("tint.light")),
-						h("option", { value: "custom" }, t("tint.custom"))
-					]),
-					tint === "custom" ? h("div", { className: "bgImg_inline", style: { marginTop: 8 } }, [
-						h("input", {
-							className: "bgImg_color", type: "color", value: tintColor,
-							onChange: (e) => onLook("tintColor", e.target.value)
-						}),
-						h("span", { className: "bgImg_hint" }, tintColor)
-					]) : null,
-					h("p", { className: "bgImg_hint", style: { marginTop: 4 } }, t("tint.hint"))
-				]),
-				slider("brightness", t("brightness"), 50, 150, brightness, `${brightness}%`),
-				slider("saturation", t("saturation"), 0, 200, saturation, `${saturation}%`),
-				h("div", { className: "bgImg_field", key: "fill" }, [
-					h("label", { className: "bgImg_label" }, t("fill.label")),
-					h("select", {
-						className: "bgImg_select", value: fill,
-						onChange: (e) => onLook("fill", e.target.value)
-					}, [
-						h("option", { value: "cover" }, t("fill.cover")),
-						h("option", { value: "contain" }, t("fill.contain")),
-						h("option", { value: "tile" }, t("fill.tile")),
-						h("option", { value: "blurfill" }, t("fill.blurfill"))
-					])
-				]),
-				slider("vignette", t("vignette"), 0, 100, vignette, vignette > 0 ? `${vignette}%` : t("blur.off")),
-				h("p", { className: "bgImg_hint", key: "hint" }, t("visual.hint"))
+			]);
+			const folderPanel = [
+				baseDirField,
+				subDirField,
+				h("div", { className: "bgImg_grid2", key: "strat" }, [strategyField, intervalField].filter(Boolean)),
+				h("div", { className: "bgImg_grid2", key: "folder2" }, [sourceSelectField, lockSecField]),
+				h("div", { className: "bgImg_grid2", key: "folder3" }, [refreshSecField, h("div", { className: "bgImg_field", key: "debugwrap" }, [debugField])]),
+				h("p", { className: "bgImg_hint", key: "folderhint" }, t("folder.hint")),
+				h("div", { className: "bgImg_field", key: "quickwrap" }, [quickRow])
 			];
-			return h("div", { className: "bgImg_card" }, [
-				// 标题行/徽标行已交给容器折叠胶囊的 summary 槽 (BgImageSummary), 卡内不再自绘 (契约 §5.2)
-				h("p", { className: "bgImg_desc" }, t("desc")),
-				group("core", t("group.core"), [
-					modeField,
-					h("div", { className: "bgImg_field", key: "opacity" }, [
-						h("label", { className: "bgImg_label" }, t("opacity")),
-						h("div", { className: "bgImg_inline" }, [
-							h("input", {
-								className: "bgImg_slider", type: "range", min: 50, max: 100, value: opacity,
-								onInput: (e) => onRange("opacity", Number(e.target.value))
-							}),
-							h("span", { className: "bgImg_value" }, `${opacity}%`)
-						])
-					]),
-					slider("frost", t("frost"), 0, 40, frost, frost > 0 ? `${frost}px` : t("blur.off")),
-					// 8.0.6-hotfix6: 左侧栏磨砂 (面板自己的背景模糊) + 左侧栏不透明度 (面板底色) 都在基础组
-					slider("surfaceBlur", t("panelBlur"), 0, 40, panelBlur, panelBlur > 0 ? `${panelBlur}px` : t("blur.off")),
-					slider("sidebarOpacity", t("sidebarOpacity"), 0, 100, sidebarOpacity, sidebarOpacity > 0 ? `${sidebarOpacity}%` : t("sidebar.follow")),
-					h("p", { className: "bgImg_hint", key: "sideHint" }, t("sidebar.hint")),
-					h("div", { className: "bgImg_field", key: "reset" }, [
-						h("button", { className: "bgImg_reset", type: "button", onClick: () => reset() }, t("reset"))
-					])
+			const customPanel = [
+				urlField,
+				h("div", { className: "bgImg_or", key: "or" }, h("span", null, t("or"))),
+				fileField,
+				h("p", { className: "bgImg_hint", key: "filehint" }, t("file.hint"))
+			];
+			const sourcePanel = h("div", { className: "bgImg_panel", key: "source", role: "tabpanel", hidden: tab !== "source" }, [
+				h("div", { className: "bgImg_modebar", key: "modebar" }, [
+					h("span", { className: "bgImg_hint" }, t("current.modePrefix") + modeName),
+					h("button", { className: "bgImg_textbtn", type: "button", onClick: () => setTab("look") }, t("go.change"))
 				]),
-				group("visual", t("group.visual"), visualBody),
-				group("source", t("group.source"), sourceBody),
-				hint ? h("p", { className: "bgImg_hint" }, hint) : null,
-				// 降级提示 (状态面上屏): 形态沿用 bgImg_hint, 但文案必须指对通道 —— 本行的 degradeReason 来自
-				// /bg-image 设壁纸主通道 (rpcCall 失败分支) 写入的 cardStore, 与「壁纸源(服务端)」段 (:463, srv.degrade) 是两条通道
-				// ⇒ 用 card.degrade「壁纸加载降级」; 混用 srv.degrade 会让用户以为 Bing 壁纸源坏了 (指错方向)。
-				// degradeReason = 机器可读失败码 (unavailable/bad-response/transport), 后接人可读文案。
-				degradeReason ? h("p", { className: "bgImg_hint" }, `${t("card.degrade")} (${degradeReason})` + (degradeError ? `: ${degradeError}` : "")) : null,
-				// 图片列表 (v7.0.0): 全部图片 / 黑名单 / 收藏夹 / 自定义列表
-				h(WallpaperListsSection, {
-					key: "lists",
-					t,
-					useLists,
-					saveLists,
-					refreshCurrent,
-					listPath: folderPath,
-					usePreview,
-					setPreview,
-					clearPreview,
-					deleteImage
-				}),
-				// 壁纸源 (服务端): dsh-bing-wallpaper 配置 (折叠段)
+				h("div", { key: "body" }, mode === "folder" ? folderPanel : mode === "custom" ? customPanel : [h("p", { className: "bgImg_hint", key: "daily" }, t("source.dailyHint"))]),
+				h("p", { className: "bgImg_note", key: "picknote" }, t("picker.note"))
+			]);
+
+			// ── 图片列表页: 直接展开列表 (autoOpen), 不再折叠 ──
+			const listsPanel = h("div", { className: "bgImg_panel", key: "lists", role: "tabpanel", hidden: tab !== "lists" }, h(WallpaperListsSection, {
+				t,
+				useLists,
+				saveLists,
+				refreshCurrent,
+				listPath: folderPath,
+				usePreview,
+				setPreview,
+				clearPreview,
+				deleteImage,
+				autoOpen: tab === "lists"
+			}));
+
+			// ── 高级页: 壁纸源服务端参数 (baseDir 已移到「来源」页) ──
+			const advancedPanel = h("div", { className: "bgImg_panel", key: "advanced", role: "tabpanel", hidden: tab !== "advanced" }, [
 				h(WallpaperServerSection, {
 					key: "srv",
 					t,
@@ -1567,6 +1803,22 @@ body {
 					saveWallpaperCfg: props.saveWallpaperCfg,
 					resetWallpaperCfg: props.resetWallpaperCfg
 				})
+			]);
+
+			return h("div", { className: "bgImg_card" }, [
+				h("div", { className: "bgImg_tabbar", key: "tabs", role: "tablist", "aria-label": t("tab.aria") }, tabDefs.map(([id, label]) =>
+					h("button", {
+						key: id, type: "button", role: "tab", className: "bgImg_tabbtn",
+						"aria-selected": tab === id, onClick: () => setTab(id)
+					}, label)
+				)),
+				lookPanel,
+				sourcePanel,
+				listsPanel,
+				advancedPanel,
+				hint ? h("p", { className: "bgImg_hint", key: "hint" }, hint) : null,
+				// 降级提示 (状态面上屏): 本行来自 /bg-image 设壁纸主通道 (与「壁纸源(服务端)」是两条通道)
+				degradeReason ? h("p", { className: "bgImg_hint", key: "degrade" }, `${t("card.degrade")} (${degradeReason})` + (degradeError ? `: ${degradeError}` : "")) : null
 			]);
 		}
 
@@ -1604,20 +1856,20 @@ body {
 			"mode.daily": "每日壁纸",
 			"mode.folder": "文件夹随机",
 			"mode.custom": "自定义图片",
-			"folder.path": "子目录路径（可选，相对壁纸库根目录）",
+			"folder.path": "子目录",
 			"folder.path.placeholder": "留空 = 壁纸库根目录，如 风景/",
 			"folder.strategy": "随机策略",
 			"folder.strategy.every": "每次刷新随机",
 			"folder.strategy.daily": "每天一张（当天固定）",
 			"folder.strategy.interval": "每 N 分钟随机",
 			"folder.interval.unit": "分钟",
-			"folder.lockSec": "登录页同步锁定（秒）",
+			"folder.lockSec": "登录页同步锁定",
 			"folder.lockSec.unit": "秒",
 			"folder.lockSec.desc": "打开登录页时锁定该时长，登录页与聊天背景保持一致（锁定期内聊天页跟随同一张）。",
-			"folder.refreshSec": "刷新换图间隔（秒）",
+			"folder.refreshSec": "刷新换图间隔",
 			"folder.refreshSec.unit": "秒",
 			"folder.refreshSec.desc": "每次刷新随机模式下：间隔小于该秒数的刷新不换图，超过后才换新图。",
-			"folder.hint": "图片来自服务端壁纸库目录（持久卷，手动挂载或上传的图片放这里）。",
+			"folder.hint": "图片来自「壁纸库目录」（持久卷或本机目录）；子目录相对它。",
 			"page.title": "壁纸",
 			"page.sub": "来源 · 图片列表 · 不透明度/磨砂 —— 与插件页本插件配置段同一份数据",
 			"page.badge": "本地插件",
@@ -1722,7 +1974,55 @@ body {
 			"srv.save": "保存壁纸源",
 			"srv.saved": "✓ 已保存",
 			"srv.saveFail": "保存失败",
-			"srv.reset": "恢复默认"
+			"srv.reset": "恢复默认",
+			// 8.1.0: Tab 页 / 壁纸库目录选择器 / 路径校验
+			"tab.look": "外观",
+			"tab.source": "来源",
+			"tab.lists": "图片列表",
+			"tab.advanced": "高级",
+			"tab.aria": "壁纸设置分区",
+			"sec.look": "遮罩与磨砂",
+			"sec.visual": "画面细节",
+			"sec.server": "每日壁纸服务端",
+			"look.footHint": "所有设置保存在服务端，所有浏览器与设备一致。",
+			"mode.tip": "每日壁纸走 Bing/自建源；文件夹随机从壁纸库挑图；自定义用指定图片。",
+			"mode.hint.daily": "每天自动换一张；右下角显示当天介绍（手机隐藏）。",
+			"mode.hint.folder": "从壁纸库目录里随机挑一张；换图与目录在「来源」页设置。",
+			"mode.hint.custom": "固定使用一张图片：填图片链接，或从本机选一张（会内嵌保存）。",
+			"baseDir.label": "壁纸库目录",
+			"baseDir.pick": "选择…",
+			"baseDir.tip": "存放壁纸图片的根目录（dsh 所在机器上的绝对路径）；留空使用默认目录。",
+			"baseDir.hint": "留空 = 使用默认目录（$DSH_HOME/plugin-data/bg-image/wallpapers）",
+			"baseDir.saved": "当前已保存的值；改动后失焦自动保存并校验。",
+			"baseDir.unchecked": "未校验：失焦后自动保存并校验（选目录可直接弹系统窗口）。",
+			"baseDir.checking": "保存并校验中…",
+			"baseDir.ok": "目录可读 · {n} 张图片",
+			"baseDir.errFormat": "要填绝对路径（以 / 开头，或 Windows 的 C:\\ 开头）",
+			"baseDir.errSave": "保存失败",
+			"baseDir.errUnreadable": "目录不可读：{n}",
+			"subdir.label": "子目录",
+			"subdir.pick": "选择…",
+			"subdir.tip": "相对壁纸库目录的子目录；选择时只允许壁纸库目录内的目录，越界会拒绝。",
+			"subdir.optional": "可选，留空 = 根目录",
+			"subdir.hint": "手填相对路径（如 风景/）；失焦后自动校验。",
+			"subdir.outside": "所选目录不在壁纸库目录内，已拒绝",
+			"subdir.checking": "校验中…",
+			"subdir.ok": "子目录有效 · {n} 张图片",
+			"subdir.err": "子目录不可读：{n}",
+			"subdir.invalid": "子目录要填相对路径（不能以 / 开头、不能含 ..）",
+			"folder.interval.label": "间隔",
+			"picker.unavailable": "无法打开系统目录窗口：当前可能是远程浏览器或宿主不支持；请手动填写路径，失焦后自动校验。",
+			"picker.note": "「选择…」在本机 dsh（桌面版/本机 GUI）会弹系统目录窗口；远程浏览器访问时改为手填，手填后同样校验。",
+			"custom.localImage": "本机图片",
+			"custom.filePick": "选择图片…",
+			"custom.fileClear": "清除",
+			"custom.fileHint": "建议 ≤ 3MB，会内嵌保存",
+			"custom.embedded": "内嵌图片",
+			"or": "或",
+			"current.modePrefix": "当前模式：",
+			"go.change": "去切换",
+			"url.tip": "可填服务端同源路径（api/wallpaper/daily）、https 图片地址，或 data:image/",
+			"advanced.basedirMoved": "壁纸库目录与子目录在「来源」页设置，这里不再重复。",
 		};
 		const en = {
 			"title": "Background image",
@@ -1733,20 +2033,20 @@ body {
 			"mode.daily": "Daily wallpaper",
 			"mode.folder": "Random from folder",
 			"mode.custom": "Custom image",
-			"folder.path": "Subfolder path (optional, relative to wallpaper library root)",
+			"folder.path": "Subfolder",
 			"folder.path.placeholder": "Empty = library root, e.g. landscapes/",
 			"folder.strategy": "Random strategy",
 			"folder.strategy.every": "Random on each refresh",
 			"folder.strategy.daily": "One per day (fixed for the day)",
 			"folder.strategy.interval": "Random every N minutes",
 			"folder.interval.unit": "min",
-			"folder.lockSec": "Login page sync lock (seconds)",
+			"folder.lockSec": "Login page sync lock",
 			"folder.lockSec.unit": "s",
 			"folder.lockSec.desc": "When the login page opens, keep it locked for this duration so the login page and chat share the same wallpaper (chat follows the same image while locked).",
-			"folder.refreshSec": "Refresh rotation interval (seconds)",
+			"folder.refreshSec": "Refresh rotation interval",
 			"folder.refreshSec.unit": "s",
 			"folder.refreshSec.desc": "In random-on-refresh mode: refreshes closer than this interval keep the same image; only refreshes after it rotate to a new one.",
-			"folder.hint": "Images come from the server wallpaper library (persistent volume; mount or upload images there).",
+			"folder.hint": "Images come from the wallpaper library folder (persistent volume or a local folder); the subfolder is relative to it.",
 			"page.title": "Wallpaper",
 			"page.sub": "Source · image lists · opacity & blur — same data as this plugin's config section",
 			"page.badge": "Local plugin",
@@ -1851,7 +2151,55 @@ body {
 			"srv.save": "Save source",
 			"srv.saved": "✓ Saved",
 			"srv.saveFail": "Save failed",
-			"srv.reset": "Restore defaults"
+			"srv.reset": "Restore defaults",
+			// 8.1.0: tabs / library folder picker / path validation
+			"tab.look": "Appearance",
+			"tab.source": "Source",
+			"tab.lists": "Images",
+			"tab.advanced": "Advanced",
+			"tab.aria": "Wallpaper settings sections",
+			"sec.look": "Mask & blur",
+			"sec.visual": "Image details",
+			"sec.server": "Daily wallpaper service",
+			"look.footHint": "Settings are stored on the server and shared by all browsers and devices.",
+			"mode.tip": "Daily uses Bing or your own source; folder picks from the library; custom uses one image.",
+			"mode.hint.daily": "A new image every day; the credit shows in the bottom-right (hidden on phones).",
+			"mode.hint.folder": "Picks a random image from the library folder; rotation and folder live on the Source tab.",
+			"mode.hint.custom": "Uses one image: paste an image URL or pick one from this machine (embedded and saved).",
+			"baseDir.label": "Wallpaper library",
+			"baseDir.pick": "Choose…",
+			"baseDir.tip": "Root folder with wallpaper images (absolute path on the machine running dsh); empty uses the default.",
+			"baseDir.hint": "Empty = default folder ($DSH_HOME/plugin-data/bg-image/wallpapers)",
+			"baseDir.saved": "Currently saved value; edits save and validate on blur.",
+			"baseDir.unchecked": "Not validated yet: blur to save and validate (or use Choose… for the system dialog).",
+			"baseDir.checking": "Saving and validating…",
+			"baseDir.ok": "Folder readable · {n} images",
+			"baseDir.errFormat": "Use an absolute path (starting with / or a Windows drive like C:\\)",
+			"baseDir.errSave": "Save failed",
+			"baseDir.errUnreadable": "Folder unreadable: {n}",
+			"subdir.label": "Subfolder",
+			"subdir.pick": "Choose…",
+			"subdir.tip": "Subfolder relative to the library; the picker only accepts folders inside it and rejects anything outside.",
+			"subdir.optional": "Optional, empty = root",
+			"subdir.hint": "Type a relative path (e.g. landscapes/); validated on blur.",
+			"subdir.outside": "That folder is outside the wallpaper library; rejected",
+			"subdir.checking": "Validating…",
+			"subdir.ok": "Subfolder valid · {n} images",
+			"subdir.err": "Subfolder unreadable: {n}",
+			"subdir.invalid": "Use a relative subfolder path (no leading / and no ..)",
+			"folder.interval.label": "Interval",
+			"picker.unavailable": "Cannot open the system folder dialog: this looks like a remote browser or an unsupported host; type the path instead — it is validated on blur.",
+			"picker.note": "Choose… opens the system folder dialog on a local dsh (desktop app or local GUI); remote browsers fall back to manual input, validated the same way.",
+			"custom.localImage": "Local image",
+			"custom.filePick": "Choose image…",
+			"custom.fileClear": "Clear",
+			"custom.fileHint": "≤ 3MB recommended; embedded and saved",
+			"custom.embedded": "Embedded image",
+			"or": "or",
+			"current.modePrefix": "Current mode: ",
+			"go.change": "Change",
+			"url.tip": "Use a same-origin path (api/wallpaper/daily), an https image URL, or a data:image/",
+			"advanced.basedirMoved": "The wallpaper library and subfolder moved to the Source tab; not duplicated here.",
 		};
 
 		// ═══════════════════════════════════════════════════════════════════
@@ -2032,6 +2380,13 @@ body {
 		const inject = ["slots", "locale", "connection", "layout"];
 
 		function apply(ctx) {
+			// 8.1.1: client bundle 热更新 (HMR/插件升级) 会再次执行 apply; 先移除上一轮注入的
+			// 背景层/遮罩/介绍与样式, 避免重复层叠加 (两层 50% 遮罩 = 75% 变暗, 壁纸发黑)。
+			// 只清理本插件自有节点, 不碰宿主 DOM / 设置卡。
+			try {
+				document.querySelectorAll(".bgImg_layer, .bgImg_photo, .bgImg_mask, .bgImg_vignette, .bgImg_credit").forEach((el) => el.remove());
+				document.querySelectorAll('style[data-plugin="@deepseek-ai/dsh-bg-image-bg"], style[data-plugin="@deepseek-ai/dsh-bg-image"]').forEach((el) => el.remove());
+			} catch (e) { /* 清理失败不阻断重新注入 */ }
 			// 两个 style: 背景层 (html/body, 仅 URL 变化重写 → 背景图只请求一次) +
 			// 面板/磨砂/遮罩/右下角/设置UI 层 (皮肤/滑块变化重写, 不含 html/body 背景)
 			const bgStyleEl = document.createElement("style");
@@ -2448,6 +2803,28 @@ body {
 			// ── 图片列表控制器 (v7.0.0): 黑名单/收藏夹/自定义列表 ──
 			const listsStore = createListsStore(connection);
 
+			/** 8.1.0 宿主目录选择器: 桌面壳优先 preload (窗口绑定原生面板), 普通 Web 回落 uiWorkspace.pickDirectory。
+			 *  返回 { path, error }: path=null 且 error="" = 用户取消; error 非空 = 当前环境不可用 (远程/无后端)。 */
+			const pickDirectory = async () => {
+				try {
+					const desktop = typeof globalThis !== "undefined" ? globalThis.__DSH_DIRECTORY_PICKER__ : undefined;
+					if (desktop && typeof desktop.pick === "function") {
+						const picked = await desktop.pick();
+						return { path: typeof picked === "string" ? picked : null, error: "" };
+					}
+				} catch (e) { /* preload 失败 ⇒ 回落 Host 选择器 */ }
+				try {
+					const ui = typeof ctx.get === "function" ? ctx.get("uiWorkspace") : null;
+					if (ui && typeof ui.pickDirectory === "function") {
+						const picked = await ui.pickDirectory();
+						return { path: typeof picked === "string" ? picked : null, error: "" };
+					}
+					return { path: null, error: "missing" };
+				} catch (e) {
+					return { path: null, error: String((e && e.message) || e) };
+				}
+			};
+
 			/** 注入给「壁纸」卡的操作。 */
 			const actions = {
 				setField: (field, value) => {
@@ -2481,6 +2858,7 @@ body {
 			// 设置经 /bg-image RPC 服务端持久化, 所有浏览器统一)
 			// 卡只提供 body; 折叠标题行由兄弟槽 settings.localplugin.summary 提供 (同一个 inject 返回值)
 			const cardInjected = () => Object.assign({
+				pickDirectory,
 				hooks: {
 					bgImage: cardStore,
 					wallpaperCfg: wpCfg.store,

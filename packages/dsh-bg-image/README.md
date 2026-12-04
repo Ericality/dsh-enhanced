@@ -9,7 +9,7 @@ Full-page wallpaper with daily, folder-shuffle and custom image modes plus frost
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-bg-image@8.0.14
+dsh plugin --profile web add @ericality/dsh-bg-image@8.1.1
 ```
 
 需要先安装共享底座 @ericality/dsh-host-compat。
@@ -21,7 +21,9 @@ dsh plugin --profile web add @ericality/dsh-bg-image@8.0.14
 - 整屏遮罩：可调不透明度与色调（自动、深色、浅色、自定义色），另有暗角强度。
 - 磨砂效果：壁纸磨砂统一控制；左侧栏可单独设置磨砂与不透明度，设为 0 时跟随主遮罩。
 - 画面细节：亮度、饱和度与填充方式（铺满、适应、平铺、模糊填充）。
-- 设置卡分组：基础、画面细节与壁纸来源三组折叠，窄屏无横向溢出。
+- 设置卡与「壁纸」页分为 4 个标签页：外观 / 来源 / 图片列表 / 高级，窄屏无横向溢出。
+- 壁纸库目录与子目录可点「选择…」调用宿主系统目录选择器（桌面版本机弹系统面板，远程浏览器降级为手填 + 校验）。
+- 桌面版（DSH Desktop）对话页同样透出壁纸，右侧栏内容面板保留自绘底色以保证文字可读。
 - 壁纸介绍：右下角显示当前壁纸的来源与介绍，并提供换一张等快捷操作。
 - 旧配置自动迁移：首次启动合并旧版设置文件并保留备份，避免升级丢配置。
 
