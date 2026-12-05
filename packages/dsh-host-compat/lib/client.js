@@ -107,7 +107,40 @@ window.__ModuleLoader__.load({
 					".hc-btn:disabled{opacity:.5;cursor:default}",
 					".hc-hint{font-size:11px;line-height:1.7;color:var(--dsw-alias-label-tertiary,#9aa3b2);margin:0;min-width:0}",
 					".hc-ok{color:var(--dsw-alias-state-success-primary,#22c55e);font-size:11px}",
-					".hc-bad{color:var(--dsw-alias-state-danger-primary,#ef4444);font-size:11px}"
+					".hc-bad{color:var(--dsw-alias-state-danger-primary,#ef4444);font-size:11px}",
+					// ---------- ★0.1.12「已接入插件」清单区（页内区块；不改卡与详情段） ----------
+					".hc-list{display:flex;flex-direction:column;gap:10px;min-width:0;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));border-radius:12px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.06));padding:12px 14px;margin:0 0 14px}",
+					".hc-list-head{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}",
+					".hc-list-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;line-height:20px;color:var(--dsw-alias-label-primary,#eceff4)}",
+					".hc-sums{display:flex;flex-wrap:wrap;gap:6px;min-width:0}",
+					".hc-sum{display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:18px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));padding:0 8px;color:var(--dsw-alias-label-secondary,#9aa3b2);white-space:nowrap}",
+					".hc-sum-v{font-weight:700;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary,#eceff4)}",
+					".hc-sum[data-hc-count=\"OK\"] .hc-sum-v{color:#22c55e}",
+					".hc-sum[data-hc-count=\"DEGRADED\"] .hc-sum-v{color:#f59e0b}",
+					".hc-sum[data-hc-count=\"BLOCKED\"] .hc-sum-v{color:#ef4444}",
+					"body:not([data-ds-dark-theme]) .hc-sum[data-hc-count=\"OK\"] .hc-sum-v{color:#15803d}",
+					"body:not([data-ds-dark-theme]) .hc-sum[data-hc-count=\"DEGRADED\"] .hc-sum-v{color:#b45309}",
+					"body:not([data-ds-dark-theme]) .hc-sum[data-hc-count=\"BLOCKED\"] .hc-sum-v{color:#dc2626}",
+					".hc-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}",
+					".hc-filters{display:flex;gap:6px;flex-wrap:wrap;min-width:0}",
+					".hc-fbtn{box-sizing:border-box;font:inherit;font-size:11.5px;height:26px;line-height:24px;padding:0 10px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));background:transparent;color:var(--dsw-alias-label-secondary,#9aa3b2);cursor:pointer;flex:none}",
+					".hc-fbtn[aria-pressed=\"true\"]{border-color:color-mix(in srgb,var(--lp-accent,#818cf8) 55%,transparent);color:var(--lp-accent,#818cf8);background:color-mix(in srgb,var(--lp-accent,#818cf8) 12%,transparent)}",
+					".hc-fbtn:hover:not([aria-pressed=\"true\"]){background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12))}",
+					".hc-search{box-sizing:border-box;flex:1 1 160px;min-width:0;height:28px;font:inherit;font-size:12px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));background:var(--dsw-alias-bg-base,transparent);color:var(--dsw-alias-label-primary,#eceff4)}",
+					".hc-list-rows{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));border-radius:10px;overflow:hidden;min-width:0}",
+					".hc-prow{display:flex;flex-direction:column;gap:3px;padding:8px 10px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.06));min-width:0}",
+					".hc-prow+.hc-prow{border-top:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22))}",
+					".hc-prow-l1{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}",
+					".hc-prow-l2{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;min-width:0}",
+					".hc-kind{flex:none;font-size:10.5px;line-height:17px;border-radius:5px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));color:var(--dsw-alias-label-secondary,#9aa3b2)}",
+					".hc-time{flex:none;margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#9aa3b2);font-variant-numeric:tabular-nums}",
+					".hc-st[data-state=\"MUTED\"]{color:var(--dsw-alias-label-secondary,#9aa3b2);background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.16));border-color:var(--dsw-alias-border-l2,rgba(128,128,128,.22))}",
+					".hc-prow .hc-miss{min-width:0;overflow-wrap:anywhere}",
+					".hc-prow-note{margin-left:0;text-align:left;flex:1 1 100%;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}",
+					".hc-list-state{font-size:12px;line-height:1.8;color:var(--dsw-alias-label-secondary,#9aa3b2);overflow-wrap:anywhere}",
+					".hc-list-state b{color:var(--dsw-alias-label-primary,#eceff4);font-weight:600}",
+					".hc-list-foot{font-size:10.5px;line-height:16px;color:var(--dsw-alias-label-tertiary,#9aa3b2);margin:0;overflow-wrap:anywhere}",
+					"@media (max-width:480px){.hc-time{margin-left:0}.hc-list{padding:10px 11px}.hc-tools{gap:6px}}"
 				].join("");
 				(document.head || document.documentElement).appendChild(st);
 			} catch (e) { /* 样式注入失败不影响功能 */ }
@@ -123,6 +156,9 @@ window.__ModuleLoader__.load({
 			dismiss: "idle", // idle | busy | done | error（dismiss 动作态, 与数据态分离）
 			dismissErr: null,
 			started: false, // §7「打开卡片时拉一次」= 进程内只发一次（重试按钮显式 force）
+			/* ★0.1.12：手动刷新态与数据态分离（旧数据在刷新期间保持可见；失败也不清空已读数据） */
+			refreshing: false,
+			refreshError: null,
 			listeners: []
 		};
 
@@ -218,25 +254,44 @@ window.__ModuleLoader__.load({
 			});
 		}
 
+		/** 归一 status 响应（成功/失败两态；成功再分 ready/empty，全部不 throw） */
+		function interpretStatus(res) {
+			if (res && res.ok === true && res.value && typeof res.value === "object") {
+				var v = res.value;
+				var plugins = Array.isArray(v.plugins) ? v.plugins : [];
+				// §7 空态: 无状态文件（无任何分片 ⇒ plugins 空且无 probedAt）
+				var empty = plugins.length === 0 && !v.probedAt;
+				return { ok: true, status: v, phase: empty ? "empty" : "ready" };
+			}
+			var err = (res && res.error) || {};
+			return { ok: false, error: { code: err.code || "unknown", message: err.message || "未知错误" } };
+		}
+
 		/** 拉一次状态（force=true 仅由「重试」触发; 普通路径受 store.started 幂等保护） */
 		function loadStatus(force) {
 			if (store.started && !force) return Promise.resolve(store);
 			store.started = true;
-			patch({ phase: "loading", error: null });
+			if (force) setRpcMode(null, "手动重试：重新尝试 /api 面"); // 重试同样先试新面、失败回落旧面
+			patch({ phase: "loading", error: null, refreshError: null });
 			return hostCompatRpc("status", {}).then(function (res) {
-				if (res && res.ok === true && res.value && typeof res.value === "object") {
-					var v = res.value;
-					var plugins = Array.isArray(v.plugins) ? v.plugins : [];
-					// §7 空态: 无状态文件（无任何分片 ⇒ plugins 空且无 probedAt）
-					var empty = plugins.length === 0 && !v.probedAt;
-					patch({ status: v, error: null, phase: empty ? "empty" : "ready" });
+				var r = interpretStatus(res);
+				if (r.ok) patch({ status: r.status, error: null, phase: r.phase, refreshError: null });
+				else patch({ status: null, phase: "error", error: r.error });
+				return store;
+			});
+		}
+
+		/** ★0.1.12 手动刷新（清单区「刷新」）：保留旧数据不闪空；失败只置 refreshError，不清已读行 */
+		function refreshStatus() {
+			if (store.refreshing || (store.phase === "loading" && !store.status)) return Promise.resolve(store);
+			setRpcMode(null, "手动刷新：重新尝试 /api 面"); // 每次刷新都先走 /api；失败由 hostCompatRpc 回落旧通道
+			patch({ refreshing: true, refreshError: null });
+			return hostCompatRpc("status", {}).then(function (res) {
+				var r = interpretStatus(res);
+				if (r.ok) {
+					patch({ status: r.status, error: null, phase: r.phase, refreshing: false, refreshError: null, started: true });
 				} else {
-					var err = (res && res.error) || {};
-					patch({
-						status: null,
-						phase: "error",
-						error: { code: err.code || "unknown", message: err.message || "未知错误" }
-					});
+					patch({ refreshing: false, refreshError: r.error });
 				}
 				return store;
 			});
@@ -287,6 +342,61 @@ window.__ModuleLoader__.load({
 			var n = 0;
 			for (var i = 0; i < (plugins || []).length; i++) if (plugins[i] && plugins[i].state !== "OK") n++;
 			return n;
+		}
+
+		// ---------- ★0.1.12「已接入插件」清单：纯归一 / 筛选 / 搜索（只做展示层，不改载荷） ----------
+		var KIND_LABEL = { plugin: "插件", lib: "库", "not-loaded": "未加载" };
+		var LIST_FILTERS = [
+			{ id: "all", label: "全部" },
+			{ id: "nonok", label: "只看非 OK" },
+			{ id: "plugin", label: "只看插件" },
+			{ id: "lib", label: "只看库与未加载" }
+		];
+		/** 类型归一：旧数据缺 kind 按 plugin；未知值也按 plugin（不臆造新类型） */
+		function kindOf(p) {
+			var k = p && p.kind;
+			return k === "lib" || k === "not-loaded" ? k : "plugin";
+		}
+		/** 库与未加载：kind=lib/not-loaded，或被版本门停用（与摘要 hintText 的「库/未加载」同口径） */
+		function isLibOrUnloaded(p) {
+			if (!p) return false;
+			if (kindOf(p) !== "plugin") return true;
+			return p.state === "DISABLED-BY-PREFLIGHT";
+		}
+		/** 摘要计数：总数 / OK / DEGRADED / BLOCKED / 未适配 / 库与未加载（与 hintText 同口径） */
+		function listSummary(plugins) {
+			var out = { total: 0, OK: 0, DEGRADED: 0, BLOCKED: 0, notAdapted: 0, libUnloaded: 0 };
+			for (var i = 0; i < (plugins || []).length; i++) {
+				var p = plugins[i];
+				if (!p) continue;
+				out.total += 1;
+				if (p.state === "OK") out.OK += 1;
+				else if (p.state === "DEGRADED") out.DEGRADED += 1;
+				else if (p.state === "BLOCKED") out.BLOCKED += 1;
+				if (p.state === "NOT-INSTRUMENTED" && kindOf(p) === "plugin") out.notAdapted += 1;
+				if (isLibOrUnloaded(p)) out.libUnloaded += 1;
+			}
+			return out;
+		}
+		/** 关键词：匹配 id / version / note / missing（大小写不敏感；空串恒真） */
+		function listMatches(p, query) {
+			var q = String(query == null ? "" : query).trim().toLowerCase();
+			if (!q) return true;
+			if (!p) return false;
+			var miss = Array.isArray(p.missing) ? p.missing.join(" ") : "";
+			var hay = [p.id, p.version, p.note, miss].map(function (x) { return String(x == null ? "" : x); }).join("\n").toLowerCase();
+			return hay.indexOf(q) >= 0;
+		}
+		/** 筛选 + 搜索后按 id 排序的新数组（不改原载荷） */
+		function listFilter(plugins, filterId, query) {
+			var arr = (plugins || []).filter(function (p) {
+				if (!p) return false;
+				if (filterId === "nonok") return p.state !== "OK";
+				if (filterId === "plugin") return !isLibOrUnloaded(p);
+				if (filterId === "lib") return isLibOrUnloaded(p);
+				return true;
+			}).filter(function (p) { return listMatches(p, query); });
+			return arr.slice().sort(function (a, b) { return String(a && a.id).localeCompare(String(b && b.id)); });
 		}
 
 		/** 摘要槽文案（用户 D3 裁定；契约 r8：降级只算 DEGRADED/BLOCKED，未适配/库/未加载单列） */
@@ -526,6 +636,151 @@ window.__ModuleLoader__.load({
 				h("span", { className: "lp-badge", key: "badge" }, "本地插件"),
 				h("span", { className: "lp-hint", key: "hint" }, hintText())
 			]);
+		}
+
+		/* ═══════════════════════════════════════════════════════════════════════════
+		   ★0.1.12 页内「已接入插件」清单区（批三；展示层）
+		   —— 入口与页壳不变（左栏入口仍默认隐藏、「更多」菜单兜底不变）；
+		      详情页适配状态段（HostCompatDetailSection）**一字不动**，本区只挂在 main 面板页。
+		   数据源 = 现有 store.status.plugins（id/version/kind/state/missing/blocked/note），
+		      **不新增字段、不改 RPC 载荷、不改状态文件结构**；逐行探测时间取聚合 probedAt
+		      （载荷没有逐行值，用 † 标注，绝不伪造独立探测时间）。
+		   三态：读取中 / 尚未探测（含筛选无匹配）/ 读取失败（含错误码与重试）；
+		      刷新失败保留旧数据，只加一条可重试的错误条（不清已读行）。
+		   ═══════════════════════════════════════════════════════════════════════════ */
+		function listCountChip(key, label, n) {
+			return h("span", { className: "hc-sum", "data-hc-count": key, key: "sum-" + key },
+				h("span", { className: "hc-sum-k", key: "k" }, label),
+				h("span", { className: "hc-sum-v", key: "v", "data-hc-count-value": String(n) }, String(n)));
+		}
+		/** 状态徽标：OK/DEGRADED/BLOCKED 用契约色；其余状态用中性徽标（禁假装成 DEGRADED） */
+		function listStateBadge(p) {
+			var st = String((p && p.state) || "");
+			if (STATE_COLOR[st]) return stateBadge(st, "hc-st");
+			return h("span", { className: "hc-st", "data-state": "MUTED", key: "st" }, st || "UNKNOWN");
+		}
+		/** 一行：状态徽标 / 插件名 / 版本 / 类型 / 缺失能力 / 备注 / 探测时间 */
+		function listRow(p, i, aggProbedAt) {
+			var own = typeof (p && p.probedAt) === "string" && p.probedAt ? p.probedAt : null;
+			var iso = own || aggProbedAt || "";
+			var note = p && p.note ? String(p.note) : "—";
+			return h("div", {
+				className: "hc-prow", key: "r" + i, "data-hc-row": "1",
+				"data-hc-id": String((p && p.id) || ""),
+				"data-hc-state": String((p && p.state) || ""),
+				"data-hc-kind": kindOf(p)
+			},
+				h("div", { className: "hc-prow-l1", key: "l1" },
+					listStateBadge(p),
+					h("span", { className: "hc-id", key: "id" }, String((p && p.id) || "(未命名)")),
+					h("span", { className: "hc-ver", key: "v" }, "v" + String((p && p.version) || "—")),
+					h("span", { className: "hc-kind", key: "k" }, KIND_LABEL[kindOf(p)]),
+					h("span", {
+						className: "hc-time", key: "t", "data-hc-probed": own ? "own" : "agg",
+						title: own ? "该行探测时间" : "该行未下发独立 probedAt，取聚合探测时间（RPC 载荷无逐行值）"
+					}, "探测 " + fmtProbedAt(iso) + (own ? "" : "†"))
+				),
+				h("div", { className: "hc-prow-l2", key: "l2" },
+					h("span", { className: "hc-miss", key: "m" }, missingText(p && p.missing)),
+					h("span", { className: "hc-prow-note hc-note", key: "n", title: note }, note)
+				)
+			);
+		}
+		function listSection(phase, children) {
+			return h("section", { className: "hc-list", "data-hc-list": "1", "data-hc-list-phase": phase, key: "hc-list" }, children);
+		}
+		function HostCompatListSection(_props) {
+			useStore();
+			var fS = React.useState("all"); var filter = fS[0], setFilter = fS[1];
+			var qS = React.useState(""); var query = qS[0], setQuery = qS[1];
+			React.useEffect(function () { loadStatus(false); }, []);
+			var v = store.status;
+			var plugins = (v && Array.isArray(v.plugins)) ? v.plugins : [];
+			var counts = listSummary(plugins);
+			var rows = listFilter(plugins, filter, query);
+			var qText = String(query == null ? "" : query).trim();
+			var activeFilterLabel = "全部";
+			for (var fi = 0; fi < LIST_FILTERS.length; fi++) if (LIST_FILTERS[fi].id === filter) activeFilterLabel = LIST_FILTERS[fi].label;
+			var children = [];
+			// ① 区头：标题 + 刷新（任何状态都可用；刷新失败不清旧数据）
+			children.push(h("div", { className: "hc-list-head", key: "head" },
+				h("div", { className: "hc-list-title", key: "t" }, "已接入插件"),
+				h("button", {
+					className: "hc-btn hc-list-refresh", type: "button", key: "rf", "data-hc-refresh": "1",
+					disabled: store.refreshing === true,
+					onClick: function () { refreshStatus(); }
+				}, store.refreshing === true ? "刷新中…" : "刷新")
+			));
+			if (store.refreshError) {
+				var re = store.refreshError;
+				children.push(h("div", { className: "hc-err", key: "rerr", "data-hc-refresh-error": String(re.code) },
+					h("div", { className: "hc-err-t" }, "⚠ 刷新失败"),
+					h("div", null, "错误码 ", h("code", null, String(re.code)), "：", String(re.message), "；下方为上一次成功读取的数据"),
+					h("div", { className: "hc-err-a" },
+						h("button", { className: "hc-btn", type: "button", key: "rr", onClick: function () { refreshStatus(); } }, "重试"))
+				));
+			}
+			// ② 读取强失败（无旧数据）：错误码 + 重试
+			if (store.phase === "error" && !v) {
+				var e = store.error || {};
+				children.push(h("div", { className: "hc-err", key: "err", "data-hc-list-state": "error" },
+					h("div", { className: "hc-err-t" }, "⚠ 读取失败"),
+					h("div", null, "RPC ", h("code", null, "/api/host-compat/status"), "（失败回落 ", h("code", null, CHANNEL + "/status"), "）返回 ",
+						h("code", null, "{ code:\"" + String(e.code) + "\", message:\"" + String(e.message) + "\" }")),
+					h("div", { className: "hc-err-a" },
+						h("button", { className: "hc-btn", type: "button", key: "retry", onClick: function () { loadStatus(true); } }, "重试"))
+				));
+				return listSection("error", children);
+			}
+			// ③ 读取中（不空白）
+			if (!v) {
+				children.push(h("div", { className: "hc-list-state", key: "loading", "data-hc-list-state": "loading" },
+					"读取中…（向 ", h("code", null, "/api/host-compat/status"), " 拉取，失败回落旧通道 ", h("code", null, CHANNEL + "/status"), "）"));
+				return listSection("loading", children);
+			}
+			// ④ 摘要：总数 / OK / DEGRADED / BLOCKED / 未适配 / 库与未加载
+			children.push(h("div", { className: "hc-sums", key: "sums", "data-hc-sums": "1" },
+				listCountChip("total", "总数", counts.total),
+				listCountChip("OK", "OK", counts.OK),
+				listCountChip("DEGRADED", "DEGRADED", counts.DEGRADED),
+				listCountChip("BLOCKED", "BLOCKED", counts.BLOCKED),
+				listCountChip("notAdapted", "未适配", counts.notAdapted),
+				listCountChip("libUnloaded", "库与未加载", counts.libUnloaded)
+			));
+			// ⑤ 筛选 + 关键词（匹配 id / version / note / missing）
+			children.push(h("div", { className: "hc-tools", key: "tools" },
+				h("div", { className: "hc-filters", key: "f" }, LIST_FILTERS.map(function (x) {
+					return h("button", {
+						key: x.id, type: "button", className: "hc-fbtn", "data-hc-filter": x.id,
+						"aria-pressed": filter === x.id ? "true" : "false",
+						onClick: function () { setFilter(x.id); }
+					}, x.label);
+				})),
+				h("input", {
+					key: "q", type: "search", className: "hc-search", "data-hc-search": "1",
+					placeholder: "搜索 id / 版本 / 备注 / 缺失能力", "aria-label": "搜索已接入插件",
+					value: query,
+					onChange: function (ev) { setQuery(String((ev && ev.target && ev.target.value) || "")); }
+				})
+			));
+			children.push(h("div", { className: "hc-list-state", key: "rc", "data-hc-row-count": String(rows.length), "data-hc-row-total": String(plugins.length) },
+				"显示 " + rows.length + " / " + plugins.length + " 行" +
+				(filter !== "all" ? "（" + activeFilterLabel + "）" : "") +
+				(qText ? "（关键词 " + qText + "）" : "")));
+			if (!plugins.length) {
+				children.push(h("div", { className: "hc-list-state", key: "none0", "data-hc-list-empty": "empty" },
+					h("b", null, "尚未探测"), h("div", null, "无 ", h("code", null, "compat-status.json"), " 记录（各插件尚未上报）；点「刷新」可重试。")));
+			} else if (!rows.length) {
+				children.push(h("div", { className: "hc-list-state", key: "nonef", "data-hc-list-empty": "filtered" },
+					h("b", null, "没有匹配的行"),
+					h("div", null, "当前筛选「" + activeFilterLabel + "」" + (qText ? "与关键词「" + qText + "」" : "") + "下 0 行；清空搜索或切回「全部」可看 " + plugins.length + " 行。")));
+			} else {
+				children.push(h("div", { className: "hc-list-rows", key: "rows", "data-hc-rows": "1" },
+					rows.map(function (p, i) { return listRow(p, i, v.probedAt); })));
+				children.push(h("p", { className: "hc-list-foot", key: "foot" },
+					"† 行内探测时间取状态聚合 probedAt（RPC 载荷只下发聚合值，未下发逐行 probedAt）；有独立值时显示自身。"));
+			}
+			return listSection(store.phase === "empty" ? "empty" : "ready", children);
 		}
 
 		/* ═══════════════════════════════════════════════════════════════════════════
@@ -876,7 +1131,11 @@ window.__ModuleLoader__.load({
 								pph("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
 							])
 						]),
-						pph("div", { className: "dsh-pp-body", key: "b" }, pph(EntryCard, props))
+						pph("div", { className: "dsh-pp-body", key: "b" }, [
+							/* ★0.1.12：页内「已接入插件」清单区（挂在入口卡上方；入口卡与详情段组件不变） */
+							pph(HostCompatListSection, { key: "hc-list" }),
+							pph(EntryCard, Object.assign({}, props, { key: "card" }))
+						])
 					])
 				]);
 			};
@@ -977,6 +1236,15 @@ window.__ModuleLoader__.load({
 			exports.__test = {
 				HostCompatCard: HostCompatCard,
 				HostCompatSummary: HostCompatSummary,
+				/* ★0.1.12：清单区（渲染与纯函数；供离线 harness 真渲染对撞，不构成真机旁路） */
+				HostCompatListSection: HostCompatListSection,
+				listSummary: listSummary,
+				listFilter: listFilter,
+				listMatches: listMatches,
+				kindOf: kindOf,
+				LIST_FILTERS: LIST_FILTERS,
+				refreshStatus: refreshStatus,
+				interpretStatus: interpretStatus,
 				fmtProbedAt: fmtProbedAt,
 				hintText: hintText,
 				hostScroll: function () { return hostScrollService; },

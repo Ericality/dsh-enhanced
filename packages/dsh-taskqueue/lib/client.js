@@ -42,6 +42,7 @@ window.__ModuleLoader__.load({
 
 		var NS = "ui-taskqueue";
 		var PKG = "@ericality/dsh-taskqueue"; // bundle 页配置卡 key = 包名
+		var pluginCtx = null; // v0.16.1: apply 时捕获（模型目录读取用）
 
 		// ---------- 文案 ----------
 		var zh = {
@@ -58,6 +59,10 @@ window.__ModuleLoader__.load({
 			statusMissing: "未安装 · 消息将直发",
 			descErr: "拦截器未安装：高峰消息会直发（按高峰价），请强刷页面。",
 			saved: "✓ 已保存",
+			// v0.16.1: 宿主模型目录（下拉选择，与会话内模型菜单同源）
+			modelSelectLabel: "模型", modelInherit: "不覆盖（继承入队时模型）", modelHostFollow: "跟随宿主新会话默认",
+			modelCatalogLoading: "模型目录加载中…", modelCatalogError: "模型目录加载失败：", modelCatalogRetry: "重试",
+			modelCatalogEmpty: "模型目录为空（宿主未返回可用模型）", modelCatalogCurrent: "（当前值，目录中未找到）",
 			// ★v0.12.0 胶囊「七段文字」(用户 #A273 定案；配色见 --dsh-tq-c-* 与 [data-tq-text] 分支)
 			//   · 「暂停中」逐字沿用 pillPaused「⏸ 暂停中」(用户令保留)；`data-tq-text` 键 = 不带符号的七段文字
 			//   · 「未启用」附说明句 offHint；时段信息(高峰/平峰)不进胶囊(用户裁: 文字照预览稿)
@@ -868,7 +873,22 @@ window.__ModuleLoader__.load({
 			var autoPeakBusy = React.useRef(false);
 			var [autoPeakFlash, setAutoPeakFlash] = React.useState(false);
 			// ★批四: 派发文案（开头/结尾）本地编辑态；进入卡时从服务端 config.get 回填
-			var [tpl, setTpl] = React.useState({ loaded: false, busy: false, prefix: "", suffix: "", defaults: null, limits: null, error: "", warnings: [], flash: false });
+			var [tpl, setTpl] = React.useState({ loaded: false, busy: false, prefix: "", suffix: "", defaults: null, limits: null, error: "", warnings: [], flash: false,
+				// v0.16.0: 三类模板 + 全局派发默认模型（null = 跟随宿主）
+				templates: { offpeak: { prefix: "", suffix: "" }, at: { prefix: "", suffix: "" }, restart: { prefix: "", suffix: "" } },
+				model: null, hostDefault: null, efforts: [], modelSource: "host", modelBusy: false, modelFlash: false, modelError: "" });
+			// v0.16.1: 全局派发默认模型的目录（与会话内模型菜单同源）
+			var catState = React.useState({ status: "idle", value: null, error: null });
+			var cat = catState[0];
+			function loadCatalog() {
+				if (typeof props.getModelCatalog !== "function") { catState[1]({ status: "error", value: null, error: "未注入模型目录（宿主未提供）" }); return; }
+				catState[1]({ status: "loading", value: cat && cat.value ? cat.value : null, error: null });
+				Promise.resolve(props.getModelCatalog()).then(function (res) {
+					if (res && res.ok === true) catState[1]({ status: "ready", value: res.value, error: null });
+					else catState[1]({ status: "error", value: null, error: String((res && res.error) || "unknown") });
+				}, function (err) { catState[1]({ status: "error", value: null, error: String((err && err.message) || err) }); });
+			}
+			React.useEffect(function () { loadCatalog(); }, []);
 			var tplMounted = React.useRef(true);
 			React.useEffect(function () {
 				tplMounted.current = true;
@@ -878,6 +898,9 @@ window.__ModuleLoader__.load({
 					if (!alive) return;
 					if (res && res.ok && res.value) {
 						var s = res.value.settings || {};
+						var tmpl = s.templates && typeof s.templates === "object" ? s.templates : {};
+						var normType = function (v) { var o = v && typeof v === "object" ? v : {}; return { prefix: typeof o.prefix === "string" ? o.prefix : "", suffix: typeof o.suffix === "string" ? o.suffix : "" }; };
+						var mdl = s.model && typeof s.model === "object" ? s.model : null;
 						setTpl(function (prev) {
 							return Object.assign({}, prev, {
 								loaded: true,
@@ -885,6 +908,11 @@ window.__ModuleLoader__.load({
 								suffix: typeof s.suffix === "string" ? s.suffix : "",
 								defaults: res.value.defaults || null,
 								limits: res.value.limits || null,
+								templates: { offpeak: normType(tmpl.offpeak), at: normType(tmpl.at), restart: normType(tmpl.restart) },
+								model: mdl,
+								hostDefault: res.value.hostDefault || null,
+								efforts: Array.isArray(res.value.efforts) ? res.value.efforts : ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+								modelSource: res.value.modelSource || (mdl ? "file" : "host"),
 								warnings: Array.isArray(res.value.warnings) ? res.value.warnings : [],
 								error: res.value.invalid ? t("tplLoadFailed") + ": " + String(res.value.invalid) : ""
 							});
@@ -898,13 +926,66 @@ window.__ModuleLoader__.load({
 			function onTplChange(field, value) {
 				setTpl(function (prev) { var n = Object.assign({}, prev); n[field] = String(value == null ? "" : value); n.flash = false; return n; });
 			}
+			function onTplTypeChange(type, field, value) {
+				setTpl(function (prev) {
+					var n = Object.assign({}, prev);
+					var tpls = Object.assign({}, n.templates);
+					var one = Object.assign({}, tpls[type] || { prefix: "", suffix: "" });
+					one[field] = String(value == null ? "" : value);
+					tpls[type] = one;
+					n.templates = tpls;
+					n.flash = false;
+					return n;
+				});
+			}
+			function onModelChange(field, value) {
+				setTpl(function (prev) {
+					var n = Object.assign({}, prev);
+					n.model = Object.assign({ provider: "", model: "", reasoningEffort: "" }, n.model || {});
+					n.model[field] = String(value == null ? "" : value);
+					n.modelFlash = false; n.modelError = "";
+					return n;
+				});
+			}
+			function saveModel() {
+				if (tpl.modelBusy || typeof props.setDispatchConfig !== "function") return;
+				var m = Object.assign({}, tpl.model || {});
+				var provider = String(m.provider || "").trim();
+				var model = String(m.model || "").trim();
+				var effort = String(m.reasoningEffort || "").trim();
+				if (!provider || !model) { setTpl(function (prev) { return Object.assign({}, prev, { modelError: t("toast.needModel"), modelFlash: false }); }); return; }
+				var payload = { provider: provider, model: model };
+				if (effort) payload.reasoningEffort = effort;
+				setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: true, modelError: "", modelFlash: false }); });
+				props.setDispatchConfig({ model: payload }).then(function (res) {
+					if (res && res.ok && res.value) {
+						var s2 = (res.value && res.value.settings) || {};
+						setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: false, modelFlash: true, model: s2.model || payload, modelSource: res.value.modelSource || "file", hostDefault: res.value.hostDefault || prev.hostDefault }); });
+					} else {
+						setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: false, modelError: t("tplSaveFailed") + ": " + String((res && res.error && res.error.message) || "unknown") }); });
+					}
+				}, function (err) { setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: false, modelError: t("tplSaveFailed") + ": " + String((err && err.message) || err) }); }); });
+			}
+			function followHostModel() {
+				if (tpl.modelBusy || typeof props.setDispatchConfig !== "function") return;
+				setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: true, modelError: "", modelFlash: false }); });
+				props.setDispatchConfig({ model: null }).then(function (res) {
+					if (res && res.ok && res.value) {
+						setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: false, modelFlash: true, model: null, modelSource: "host", hostDefault: res.value.hostDefault || prev.hostDefault }); });
+					} else {
+						setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: false, modelError: t("tplSaveFailed") + ": " + String((res && res.error && res.error.message) || "unknown") }); });
+					}
+				}, function (err) { setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: false, modelError: t("tplSaveFailed") + ": " + String((err && err.message) || err) }); }); });
+			}
 			function saveTpl() {
 				if (tpl.busy || typeof props.setDispatchConfig !== "function") return;
 				setTpl(function (prev) { return Object.assign({}, prev, { busy: true, error: "", flash: false }); });
-				props.setDispatchConfig({ prefix: tpl.prefix, suffix: tpl.suffix }).then(function (res) {
+				props.setDispatchConfig({ prefix: tpl.prefix, suffix: tpl.suffix, templates: tpl.templates }).then(function (res) {
 					if (res && res.ok && res.value) {
 						var s = (res.value && res.value.settings) || {};
-						setTpl(function (prev) { return Object.assign({}, prev, { busy: false, flash: true, prefix: typeof s.prefix === "string" ? s.prefix : prev.prefix, suffix: typeof s.suffix === "string" ? s.suffix : prev.suffix, warnings: Array.isArray(res.value.warnings) ? res.value.warnings : [], error: "" }); });
+						var tmpl2 = s.templates && typeof s.templates === "object" ? s.templates : {};
+						var nt = function (v) { var o = v && typeof v === "object" ? v : {}; return { prefix: typeof o.prefix === "string" ? o.prefix : "", suffix: typeof o.suffix === "string" ? o.suffix : "" }; };
+						setTpl(function (prev) { return Object.assign({}, prev, { busy: false, flash: true, prefix: typeof s.prefix === "string" ? s.prefix : prev.prefix, suffix: typeof s.suffix === "string" ? s.suffix : prev.suffix, templates: { offpeak: nt(tmpl2.offpeak), at: nt(tmpl2.at), restart: nt(tmpl2.restart) }, warnings: Array.isArray(res.value.warnings) ? res.value.warnings : [], error: "" }); });
 					} else {
 						setTpl(function (prev) { return Object.assign({}, prev, { busy: false, error: t("tplSaveFailed") + ": " + String((res && res.error && res.error.message) || "unknown") }); });
 					}
@@ -1093,6 +1174,53 @@ window.__ModuleLoader__.load({
 							tpl.error ? React.createElement("span", { className: "dsh-tq-tpl-msg", "data-tq": "tpl-error", "data-state": "err", key: "err" }, tpl.error) : null
 						]),
 						(tpl.warnings && tpl.warnings.length) ? React.createElement("p", { className: "dsh-tq-tpl-msg", "data-tq": "tpl-warnings", "data-state": "warn", key: "warn" }, tpl.warnings.join("；")) : null
+					]),
+					// v0.16.0: 三类模板（留空 = 该字段回落全局默认）
+					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "type-templates", key: "type-templates" }, [
+						React.createElement("b", { key: "tt", style: { fontSize: "13px", fontWeight: 500 } }, t("tplTypeTitle")),
+						React.createElement("p", { className: "dsh-tq-hint", key: "th" }, t("tplTypeHint")),
+						["offpeak", "at", "restart"].map(function (type) {
+							var cur = (tpl.templates && tpl.templates[type]) || { prefix: "", suffix: "" };
+							return React.createElement("div", { className: "dsh-tq-tpl-row", key: "type-" + type, "data-tq": "type-tpl-" + type }, [
+								React.createElement("span", { key: "l" }, t("tplType." + type)),
+								React.createElement("textarea", {
+									key: "p", rows: 2, spellCheck: false, "data-tq": "type-tpl-" + type + "-prefix",
+									placeholder: tpl.prefix || (tpl.defaults && tpl.defaults.prefix) || "",
+									value: cur.prefix,
+									onChange: function (ev) { onTplTypeChange(type, "prefix", ev && ev.target ? ev.target.value : ""); }
+								}),
+								React.createElement("textarea", {
+									key: "s", rows: 2, spellCheck: false, "data-tq": "type-tpl-" + type + "-suffix",
+									placeholder: tpl.suffix || (tpl.defaults && tpl.defaults.suffix) || "",
+									value: cur.suffix,
+									onChange: function (ev) { onTplTypeChange(type, "suffix", ev && ev.target ? ev.target.value : ""); }
+								})
+							]);
+						}),
+						React.createElement("div", { className: "dsh-tq-tpl-actions", key: "type-actions" }, [
+							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "tpl-save", disabled: tpl.busy || !tpl.loaded, onClick: saveTpl, key: "save" }, t("tplSave"))
+						])
+					]),
+					// v0.16.0: 全局派发默认模型（默认跟随宿主新会话默认，可固定，可一键恢复跟随）
+					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "dispatch-model", key: "dispatch-model" }, [
+						React.createElement("b", { key: "t", style: { fontSize: "13px", fontWeight: 500 } }, t("modelTitle")),
+						React.createElement("p", { className: "dsh-tq-hint", "data-tq": "model-host", key: "h" }, t("modelHostNow") + (function () {
+							var d = (cat && cat.value && cat.value.default) || tpl.hostDefault;
+							if (!d || (!d.provider && !d.model)) return t("tasks.modelSource.none");
+							return String(d.provider || "") + "/" + String(d.model || "") + (d.reasoningEffort ? " · " + d.reasoningEffort : "");
+						})() + " · " + (tpl.modelSource === "file" ? t("tasks.modelSource.global") : t("tasks.modelFollowHost")) + " · " + t("modelFollowHostHint")),
+						React.createElement("div", { className: "dsh-tq-tpl-row", key: "fields" }, [
+							React.createElement("span", { key: "l" }, t("modelSelectLabel")),
+							tqModelSelect({ t: t, catalog: cat && cat.value, provider: (tpl.model && tpl.model.provider) || "", model: (tpl.model && tpl.model.model) || "", noneLabel: t("modelHostFollow"), tag: "model-select", ariaLabel: t("modelSelectLabel"), onChange: function (p2, m2) { onModelChange("provider", p2); onModelChange("model", m2); onModelChange("reasoningEffort", ""); } }),
+							tqEffortSelect({ t: t, efforts: tqCatalogEfforts(cat && cat.value, (tpl.model && tpl.model.provider) || "", (tpl.model && tpl.model.model) || ""), value: (tpl.model && tpl.model.reasoningEffort) || "", disabled: !(tpl.model && tpl.model.provider && tpl.model.model), tag: "model-effort-select", onChange: function (e) { onModelChange("reasoningEffort", e); } })
+						]),
+						tqCatalogStatus({ t: t, status: cat && cat.status, error: cat && cat.error, catalog: cat && cat.value, onRetry: loadCatalog }),
+						React.createElement("div", { className: "dsh-tq-tpl-actions", key: "actions" }, [
+							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "model-save", disabled: tpl.modelBusy || !tpl.loaded, onClick: saveModel, key: "save" }, t("modelSave")),
+							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "model-follow-host", disabled: tpl.modelBusy || !tpl.loaded, onClick: followHostModel, key: "follow" }, t("modelFollowHost")),
+							tpl.modelFlash ? React.createElement("span", { className: "dsh-tq-tpl-msg", "data-tq": "model-flash", "data-state": "ok", key: "flash" }, t("modelSaved")) : null,
+							tpl.modelError ? React.createElement("span", { className: "dsh-tq-tpl-msg", "data-tq": "model-error", "data-state": "err", key: "err" }, tpl.modelError) : null
+						])
 					])
 				])
 			]);
@@ -1338,7 +1466,33 @@ window.__ModuleLoader__.load({
 			"cancel.keep": "保留任务", "cancel.confirm": "确认取消",
 			"toast.created": "任务 #%s 已创建", "toast.saved": "任务 #%s 已保存", "toast.cancelled": "任务 #%s 已取消", "toast.ran": "任务 #%s 已立即派发",
 			"toast.needContent": "先填任务内容", "toast.needTime": "先选时间", "toast.needSession": "先选择会话",
-			"toast.failed": "操作失败：", "toast.loaded": "已加载更多"
+			"toast.failed": "操作失败：", "toast.loaded": "已加载更多",
+			// v0.16.0: 目标三态 / 重复与推迟 / 模型与模板
+			"toast.needModel": "模型覆盖需同时填 provider 与 model（只填一个无法保存）",
+			"toast.needRepeat": "重复间隔与次数需为正数",
+			"new.targetNewOnce": "新建并复用", "new.targetNewEach": "每次派发新建", "new.targetPick": "指定会话",
+			"tasks.targetOnce": "新建并复用", "tasks.targetEach": "每次派发新建", "tasks.targetSession": "指定会话",
+			"tasks.targetPending": "待创建（到点派发时建）", "tasks.targetEachNth": "第 %s 次新建",
+			"tasks.repeat": "重复", "tasks.repeatOn": "开启重复", "tasks.repeatOff": "不重复（只执行一次）",
+			"tasks.repeatEvery": "间隔", "tasks.repeatTimes": "次数", "tasks.repeatAlways": "始终重复", "tasks.repeatCount": "次",
+			"tasks.unit.minute": "分钟", "tasks.unit.hour": "小时", "tasks.unit.day": "天", "tasks.unit.week": "周",
+			"tasks.defer": "推迟到低谷", "tasks.repeatSkipped": "已跳过", "tasks.deferOn": "开：高峰等到下一个低谷再发", "tasks.deferOff": "关：到点即发（可能按高峰价）",
+			"tasks.deferHint": "开启后：到点若为高峰，等到下一个低谷再派发；等待期间更密的发生点只保留最近一次，其余记为已跳过（也消耗次数）；关闭则到点即发，可能按高峰价执行。",
+			"tasks.model": "派发模型", "tasks.modelFollowHost": "跟随模型默认", "tasks.modelProvider": "provider", "tasks.modelName": "model", "tasks.modelEffort": "档位",
+			"tasks.modelSource.task": "任务覆盖", "tasks.modelSource.global": "队列全局默认", "tasks.modelSource.inherited": "入队继承", "tasks.modelSource.host": "宿主默认", "tasks.modelSource.none": "未取到",
+			"tasks.modelHint": "只覆盖本任务：新建会话会用它建会话，已有会话在派发前切换并保持（官方模型选择在会话内可见）。",
+			"tasks.template": "派发模板", "tasks.templatePrefix": "开头（留空 = 不覆盖）", "tasks.templateSuffix": "结尾（留空 = 不覆盖）",
+			"tasks.templateHint": "留空 = 按「任务 > 类型（等低谷/指定时间/重启后）> 全局默认」逐字段回落；占位符 {id} {content}。",
+			"tasks.templateOverride": "任务覆盖", "tasks.templateInherit": "按类型/全局",
+			"tplTypeTitle": "分类模板", "tplTypeHint": "留空 = 该字段回落到全局默认；三类模板只覆盖各自触发方式。",
+			"tplType.offpeak": "等低谷", "tplType.at": "指定时间", "tplType.restart": "重启后",
+			"modelTitle": "全局派发默认模型", "modelFollowHostHint": "全局默认当前跟随宿主新会话默认；固定后可一键恢复跟随。",
+			"modelSave": "保存模型", "modelFollowHost": "恢复跟随宿主", "modelHostNow": "宿主当前默认：",
+			"modelSaved": "✓ 模型设置已保存", "modelFollowed": "✓ 已恢复跟随宿主",
+			"modelEffortDefault": "跟随模型默认",
+			"modelSelectLabel": "模型", "modelInherit": "不覆盖（继承入队时模型）", "modelHostFollow": "跟随宿主新会话默认",
+			"modelCatalogLoading": "模型目录加载中…", "modelCatalogError": "模型目录加载失败：", "modelCatalogRetry": "重试",
+			"modelCatalogEmpty": "模型目录为空（宿主未返回可用模型）", "modelCatalogCurrent": "（当前值，目录中未找到）"
 		});
 		Object.assign(PANEL_DICT.en, {
 			"tab.tasks": "Tasks", "tab.settings": "Settings",
@@ -1368,7 +1522,32 @@ window.__ModuleLoader__.load({
 			"cancel.keep": "Keep task", "cancel.confirm": "Cancel task",
 			"toast.created": "Task #%s created", "toast.saved": "Task #%s saved", "toast.cancelled": "Task #%s canceled", "toast.ran": "Task #%s dispatched",
 			"toast.needContent": "Enter task content first", "toast.needTime": "Pick a time first", "toast.needSession": "Pick a session first",
-			"toast.failed": "Action failed: ", "toast.loaded": "Loaded more"
+			"toast.failed": "Action failed: ", "toast.loaded": "Loaded more",
+			"toast.needModel": "Model override needs both provider and model",
+			"toast.needRepeat": "Repeat interval and count must be positive",
+			"new.targetNewOnce": "Create once & reuse", "new.targetNewEach": "New session each run", "new.targetPick": "Specific session",
+			"tasks.targetOnce": "Create once & reuse", "tasks.targetEach": "New session each run", "tasks.targetSession": "Specific session",
+			"tasks.targetPending": "to be created at dispatch", "tasks.targetEachNth": "created on run %s",
+			"tasks.repeat": "Repeat", "tasks.repeatOn": "Repeat", "tasks.repeatOff": "Once",
+			"tasks.repeatEvery": "Every", "tasks.repeatTimes": "Times", "tasks.repeatAlways": "Always", "tasks.repeatCount": "",
+			"tasks.unit.minute": "min", "tasks.unit.hour": "hour", "tasks.unit.day": "day", "tasks.unit.week": "week",
+			"tasks.defer": "Defer to off-peak", "tasks.repeatSkipped": "skipped", "tasks.deferOn": "On: wait for next off-peak", "tasks.deferOff": "Off: dispatch on time (peak price possible)",
+			"tasks.deferHint": "When on: if it is peak time, wait for the next off-peak window; denser occurrences during the wait keep only the latest one and the rest count as skipped (they also consume the count); when off, dispatch on time at peak price.",
+			"tasks.model": "Dispatch model", "tasks.modelFollowHost": "model default", "tasks.modelProvider": "provider", "tasks.modelName": "model", "tasks.modelEffort": "effort",
+			"tasks.modelSource.task": "task override", "tasks.modelSource.global": "queue global", "tasks.modelSource.inherited": "inherited at enqueue", "tasks.modelSource.host": "host default", "tasks.modelSource.none": "unknown",
+			"tasks.modelHint": "Applies to this task only: new sessions are created with it; existing sessions switch before dispatch and keep it.",
+			"tasks.template": "Dispatch template", "tasks.templatePrefix": "Prefix (empty = no override)", "tasks.templateSuffix": "Suffix (empty = no override)",
+			"tasks.templateHint": "Empty fields fall back per field: task > type (off-peak / at / restart) > global. Placeholders {id} {content}.",
+			"tasks.templateOverride": "task override", "tasks.templateInherit": "type/global",
+			"tplTypeTitle": "Per-type templates", "tplTypeHint": "Empty falls back to the global default; each type only overrides its own trigger.",
+			"tplType.offpeak": "Off-peak", "tplType.at": "Specific time", "tplType.restart": "After restart",
+			"modelTitle": "Global dispatch default model", "modelFollowHostHint": "Currently following the host new-session default; pin it or restore with one click.",
+			"modelSave": "Save model", "modelFollowHost": "Follow host", "modelHostNow": "Host default: ",
+			"modelSaved": "✓ Model setting saved", "modelFollowed": "✓ Following host again",
+			"modelEffortDefault": "model default",
+			"modelSelectLabel": "Model", "modelInherit": "No override (inherit at enqueue)", "modelHostFollow": "Follow host new-session default",
+			"modelCatalogLoading": "Loading model catalog…", "modelCatalogError": "Model catalog failed: ", "modelCatalogRetry": "Retry",
+			"modelCatalogEmpty": "Model catalog is empty (host returned no models)", "modelCatalogCurrent": " (current value, not in catalog)"
 		});
 		var PP_CSS = [
 			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary,#0f1115)}",
@@ -1544,18 +1723,197 @@ window.__ModuleLoader__.load({
 			if (task.status === "done") return { tone: "done", text: "已完成" };
 			return { tone: "cancel", text: "已取消" };
 		}
-		function tqCondText(task) {
+		// v0.16.0: 重复参数按"数值 + 四档单位"展示（内部只存 intervalMs）
+		var TQ_UNIT_MS = { minute: 60000, hour: 3600000, day: 86400000, week: 604800000 };
+		function tqRepeatParts(repeat) {
+			var ms = repeat && Number(repeat.intervalMs);
+			if (!ms || ms <= 0) return null;
+			var units = ["week", "day", "hour", "minute"];
+			for (var i = 0; i < units.length; i++) {
+				var size = TQ_UNIT_MS[units[i]];
+				if (ms % size === 0) return { value: ms / size, unit: units[i] };
+			}
+			return { value: ms / 60000, unit: "minute" };
+		}
+		function tqRepeatText(repeat, t) {
+			var p = tqRepeatParts(repeat);
+			if (!p) return "";
+			var unit = t ? t("tasks.unit." + p.unit) : p.unit;
+			var every = t ? t("tasks.repeatEvery") : "Every";
+			var text = every + " " + p.value + " " + unit;
+			if (repeat.count === null || repeat.count === undefined) text += " · " + (t ? t("tasks.repeatAlways") : "always");
+			else text += " · " + repeat.count + (t ? t("tasks.repeatCount") : "");
+			return text;
+		}
+		function tqCondText(task, t) {
 			if (task.trigger === "restart") return "容器重启后";
-			if (task.scheduledAt) return "指定时间 · " + tqTime(task.scheduledAt);
+			if (task.scheduledAt) {
+				var text = "指定时间 · " + tqTime(task.scheduledAt);
+				if (task.repeat) {
+					text += " · " + (task.repeatText || tqRepeatText(task.repeat, t));
+					if (typeof task.occurrence === "number") text += " · #" + task.occurrence;
+					if (task.skipped) text += " · " + (t ? t("tasks.repeatSkipped") : "skipped") + " " + task.skipped;
+					if (task.deferToOffpeak === true) text += " · " + (t ? t("tasks.defer") : "defer");
+				}
+				return text;
+			}
 			return "等低谷自动派发";
 		}
-		function tqTargetText(task, sessMap, fallbackShort) {
-			if (task.targetMode === "new") {
-				return task.sessionId ? "新建会话 · " + String(task.sessionId) : "新建会话 · 待创建（到点派发时建）";
+		function tqTargetModeOf(task) {
+			if (task.targetMode === "new_each") return "new_each";
+			if (task.targetMode === "new_once" || task.targetMode === "new") return "new_once";
+			if (task.targetMode === "session") return "session";
+			return task.sessionId ? "session" : "new_once";
+		}
+		function tqTargetText(task, sessMap, fallbackShort, t) {
+			var mode = tqTargetModeOf(task);
+			if (mode === "new_each") {
+				var n = task.sessionSerial || 1;
+				var tail = task.sessionId ? (tqFmt(t ? t("tasks.targetEachNth") : "run %s", n) + " · " + String(task.sessionId)) : (t ? t("tasks.targetPending") : "to be created at dispatch");
+				return (t ? t("tasks.targetEach") : "new session each run") + " · " + tail;
+			}
+			if (mode === "new_once") {
+				return (t ? t("tasks.targetOnce") : "new once") + " · " + (task.sessionId ? String(task.sessionId) : (t ? t("tasks.targetPending") : "pending"));
 			}
 			if (!task.sessionId) return "兜底会话 · " + String(fallbackShort || "—");
 			var title = sessMap && sessMap[task.sessionId] ? (sessMap[task.sessionId].displayTitle || sessMap[task.sessionId].title) : "";
 			return "复用会话 · " + (title ? title + " · " : "") + String(task.sessionId);
+		}
+		function tqModelText(task, t) {
+			var m = task.effectiveModel || null;
+			var label = { task: "任务覆盖", global: "队列全局默认", inherited: "入队继承", host: "宿主默认", none: "未取到" };
+			var text = m && (m.provider || m.model)
+				? (String(m.provider) + "/" + String(m.model) + (m.reasoningEffort ? " · " + m.reasoningEffort : ""))
+				: "跟随模型默认";
+			var src = m && m.source ? (label[m.source] || m.source) : "—";
+			return text + "（" + src + "）";
+		}
+		// ═══════════════════════════════════════════════════════════════════
+		// v0.16.1: 宿主模型目录（与会话内模型菜单**同源**）
+		//   `ctx.remote.session.modelCatalog()` → { ok, value:{ default, groups:[{id,name,models:[{id,name,
+		//   reasoning:{efforts:[{id,name,description?}],defaultEffort}}]}], failures? } }
+		//   面板只按返回的 groups/models/efforts 渲染，不写死任何 provider/model 列表。
+		//   加载中/失败给可读状态与「重试」，失败不回退成手填输入。
+		// ═══════════════════════════════════════════════════════════════════
+		var MODEL_CATALOG_TTL_MS = 60000;
+		var modelCatalogState = { at: 0, value: null, error: null, inflight: null };
+		function modelCatalogLoad(ctx) {
+			if (!ctx || !ctx.remote || !ctx.remote.session || typeof ctx.remote.session.modelCatalog !== "function") {
+				return Promise.resolve({ ok: false, error: "宿主未提供模型目录（remote.session.modelCatalog）" });
+			}
+			var now = Date.now();
+			if (modelCatalogState.value && now - modelCatalogState.at < MODEL_CATALOG_TTL_MS) return Promise.resolve({ ok: true, value: modelCatalogState.value });
+			if (modelCatalogState.inflight) return modelCatalogState.inflight;
+			var p = Promise.resolve().then(function () { return ctx.remote.session.modelCatalog(); }).then(function (res) {
+				if (res && res.ok === true && res.value && Array.isArray(res.value.groups)) {
+					modelCatalogState = { at: Date.now(), value: res.value, error: null, inflight: null };
+					try {
+						window.__dshTaskqueueDebug = window.__dshTaskqueueDebug || {};
+						window.__dshTaskqueueDebug.modelCatalog = {
+							at: Date.now(),
+							default: res.value.default || null,
+							groups: res.value.groups.map(function (g) {
+								return { id: g.id, name: g.name || g.id, models: (g.models || []).map(function (m) {
+									return {
+										id: m.id,
+										efforts: (m.reasoning && Array.isArray(m.reasoning.efforts) ? m.reasoning.efforts : []).map(function (e) { return e.id; }),
+										defaultEffort: m.reasoning ? (m.reasoning.defaultEffort === undefined ? null : m.reasoning.defaultEffort) : null
+									};
+								}) };
+							})
+						};
+					} catch (e) { /* 诊断镜像失败不影响功能 */ }
+					return { ok: true, value: res.value };
+				}
+				var msg = res && res.error ? (String(res.error.code || "error") + ": " + String(res.error.message || "")) : "模型目录返回形状异常";
+				modelCatalogState = { at: 0, value: null, error: msg, inflight: null };
+				return { ok: false, error: msg };
+			}, function (err) {
+				var msg = String((err && err.message) || err);
+				modelCatalogState = { at: 0, value: null, error: msg, inflight: null };
+				return { ok: false, error: msg };
+			});
+			modelCatalogState.inflight = p;
+			return p;
+		}
+		function tqCatalogGroups(cat) { return cat && Array.isArray(cat.groups) ? cat.groups : []; }
+		function tqCatalogFind(cat, provider, model) {
+			var groups = tqCatalogGroups(cat);
+			for (var i = 0; i < groups.length; i++) {
+				if (groups[i].id !== provider) continue;
+				var models = groups[i].models || [];
+				for (var j = 0; j < models.length; j++) if (models[j].id === model) return { group: groups[i], model: models[j] };
+			}
+			return null;
+		}
+		function tqCatalogEfforts(cat, provider, model) {
+			var hit = tqCatalogFind(cat, provider, model);
+			return hit && hit.model.reasoning && Array.isArray(hit.model.reasoning.efforts) ? hit.model.reasoning.efforts : [];
+		}
+		/** 模型下拉：首项由调用方给（不覆盖/跟随宿主），其余按目录 provider 分组；当前值不在目录 ⇒ 追加一项防丢。 */
+		function tqModelSelect(props) {
+			var t = props.t;
+			var cat = props.catalog;
+			var provider = props.provider || "";
+			var model = props.model || "";
+			var value = provider && model ? provider + "/" + model : "";
+			var nodes = [h("option", { key: "__none", value: "" }, props.noneLabel)];
+			var groups = tqCatalogGroups(cat);
+			for (var i = 0; i < groups.length; i++) {
+				var g = groups[i];
+				var models = g.models || [];
+				if (!models.length) continue;
+				nodes.push(h("optgroup", { key: "g-" + g.id, label: (g.name || g.id) + "（" + g.id + "）" }, models.map(function (m) {
+					return h("option", { key: g.id + "/" + m.id, value: g.id + "/" + m.id }, m.name || m.id);
+				})));
+			}
+			if (value && !tqCatalogFind(cat, provider, model)) {
+				nodes.push(h("option", { key: "__cur", value: value }, value + t("modelCatalogCurrent")));
+			}
+			return h("select", {
+				className: "dsh-tq-input",
+				"data-tq": props.tag || "model-select",
+				"aria-label": props.ariaLabel || props.noneLabel,
+				value: value,
+				onChange: function (ev) {
+					var v = String((ev && ev.target && ev.target.value) || "");
+					if (!v) { props.onChange("", ""); return; }
+					var at = v.indexOf("/");
+					if (at < 0) { props.onChange("", ""); return; }
+					props.onChange(v.slice(0, at), v.slice(at + 1));
+				}
+			}, nodes);
+		}
+		/** 档位下拉：只列该模型 reasoning.efforts；首项跟随模型默认；当前值不在列表 ⇒ 追加一项防丢。 */
+		function tqEffortSelect(props) {
+			var t = props.t;
+			var efforts = props.efforts || [];
+			var value = props.value || "";
+			var nodes = [h("option", { key: "__none", value: "" }, t("modelEffortDefault"))];
+			for (var i = 0; i < efforts.length; i++) nodes.push(h("option", { key: efforts[i].id, value: efforts[i].id }, efforts[i].name || efforts[i].id));
+			if (value && !efforts.some(function (e) { return e.id === value; })) nodes.push(h("option", { key: "__cur", value: value }, value + t("modelCatalogCurrent")));
+			return h("select", {
+				className: "dsh-tq-input",
+				"data-tq": props.tag || "model-effort-select",
+				"aria-label": props.ariaLabel || t("modelEffortDefault"),
+				disabled: props.disabled === true,
+				value: value,
+				onChange: function (ev) { props.onChange(String((ev && ev.target && ev.target.value) || "")); }
+			}, nodes);
+		}
+		/** 目录状态行（加载中 / 失败 + 重试 / 空目录）；失败**不**回退成手填输入。 */
+		function tqCatalogStatus(props) {
+			var t = props.t;
+			var st = props.status || "idle";
+			if (st === "loading" || st === "idle") return h("p", { className: "dsh-tq-hint", "data-tq": "model-catalog-status", "data-state": "loading", key: "cat-st" }, t("modelCatalogLoading"));
+			if (st === "error") {
+				return h("p", { className: "dsh-tq-hint", "data-tq": "model-catalog-status", "data-state": "error", key: "cat-st" }, [
+					h("span", { key: "e" }, t("modelCatalogError") + String(props.error || "") + " "),
+					h("button", { key: "r", type: "button", className: "dsh-tq-act", "data-tq": "model-catalog-retry", onClick: props.onRetry }, t("modelCatalogRetry"))
+				]);
+			}
+			if (!tqCatalogGroups(props.catalog).length) return h("p", { className: "dsh-tq-hint", "data-tq": "model-catalog-status", "data-state": "empty", key: "cat-st" }, t("modelCatalogEmpty"));
+			return null;
 		}
 		function tqSessions(props) {
 			var snap = null;
@@ -1570,10 +1928,68 @@ window.__ModuleLoader__.load({
 			}
 			return { list: list, map: snap.byId || {} };
 		}
-		function tqMatches(task, query, sessMap, fallbackShort) {
+		function tqMatches(task, query, sessMap, fallbackShort, t) {
 			if (!query) return true;
-			var hay = String(task.id) + " " + String(task.content || "") + " " + String(task.statusText || "") + " " + String(task.whenText || "") + " " + String(task.sessionShort || "") + " " + String(task.sessionId || "") + " " + tqTargetText(task, sessMap, fallbackShort);
+			var hay = String(task.id) + " " + String(task.content || "") + " " + String(task.statusText || "") + " " + String(task.whenText || "") + " " + String(task.sessionShort || "") + " " + String(task.sessionId || "") + " " + tqTargetText(task, sessMap, fallbackShort, t) + " " + tqCondText(task, t) + " " + tqModelText(task, t);
 			return hay.toLowerCase().indexOf(query.toLowerCase()) >= 0;
+		}
+
+		// v0.16.0: 任务表单（新建/编辑共用）—— 三态目标 / 重复 / 推迟 / 模型 / 模板
+		function tqTaskForm(task) {
+			var rep = tqRepeatParts(task && task.repeat);
+			var tpl = (task && task.template) || {};
+			var model = (task && task.model) || {};
+			return {
+				content: (task && task.content) || "",
+				trigger: task && task.trigger === "restart" ? "restart" : (task && task.scheduledAt ? "at" : "offpeak"),
+				at: tqLocalInput(task && task.scheduledAt),
+				targetMode: task ? tqTargetModeOf(task) : "new_once",
+				sessionId: (task && task.sessionId) || null,
+				sessionTitle: null,
+				repeatOn: !!(task && task.repeat),
+				repeatValue: rep ? String(rep.value) : "1",
+				repeatUnit: rep ? rep.unit : "hour",
+				repeatCountMode: task && task.repeat && (task.repeat.count === null || task.repeat.count === undefined) ? "always" : "count",
+				repeatCount: task && task.repeat && task.repeat.count !== null && task.repeat.count !== undefined ? String(task.repeat.count) : "3",
+				// 推迟开关：新表单默认开；旧任务缺该字段 ⇒ 关（保持 0.15.1 行为）
+				deferToOffpeak: !!(task && task.deferToOffpeak === true),
+				modelProvider: model.provider || "",
+				modelModel: model.model || "",
+				modelEffort: model.reasoningEffort || "",
+				tplPrefix: typeof tpl.prefix === "string" ? tpl.prefix : "",
+				tplSuffix: typeof tpl.suffix === "string" ? tpl.suffix : ""
+			};
+		}
+		function tqPayloadFromForm(f) {
+			var out = { content: String(f.content || "").trim(), trigger: f.trigger };
+			if (f.trigger === "at") out.at = String(f.at || "").replace("T", " ");
+			out.target = f.targetMode === "session" ? { mode: "session", sessionId: f.sessionId } : { mode: f.targetMode === "new_each" ? "new_each" : "new_once" };
+			var provider = String(f.modelProvider || "").trim();
+			var modelName = String(f.modelModel || "").trim();
+			var effort = String(f.modelEffort || "").trim();
+			if (provider || modelName || effort) {
+				if (!provider || !modelName) return { error: "needModel" };
+				out.model = { provider: provider, model: modelName };
+				if (effort) out.model.reasoningEffort = effort;
+			} else out.model = null;
+			var prefix = String(f.tplPrefix || "");
+			var suffix = String(f.tplSuffix || "");
+			if (prefix !== "" || suffix !== "") {
+				out.template = {};
+				if (prefix !== "") out.template.prefix = prefix;
+				if (suffix !== "") out.template.suffix = suffix;
+			} else out.template = null;
+			if (f.trigger === "at") {
+				if (f.repeatOn) {
+					var v = Number(f.repeatValue);
+					var cnt = f.repeatCountMode === "always" ? null : Number(f.repeatCount);
+					if (!isFinite(v) || v <= 0) return { error: "needRepeat" };
+					if (cnt !== null && (!isFinite(cnt) || cnt < 1 || Math.floor(cnt) !== cnt)) return { error: "needRepeat" };
+					out.repeat = { intervalMs: Math.round(v * (TQ_UNIT_MS[f.repeatUnit] || TQ_UNIT_MS.hour)), count: cnt };
+				} else out.repeat = null;
+				out.deferToOffpeak = f.deferToOffpeak === true;
+			}
+			return { payload: out };
 		}
 
 		function TaskQueuePanel(props) {
@@ -1583,6 +1999,18 @@ window.__ModuleLoader__.load({
 			function upd(patch) {
 				uiState[1](function (prev) { return Object.assign({}, prev, typeof patch === "function" ? patch(prev) : patch); });
 			}
+			// v0.16.1: 宿主模型目录（与会话内模型菜单同源；按返回的 groups/models/efforts 渲染）
+			var catState = React.useState({ status: "idle", value: null, error: null });
+			var cat = catState[0];
+			function loadCatalog() {
+				if (typeof props.getModelCatalog !== "function") { catState[1]({ status: "error", value: null, error: "未注入模型目录（宿主未提供）" }); return; }
+				catState[1]({ status: "loading", value: cat && cat.value ? cat.value : null, error: null });
+				Promise.resolve(props.getModelCatalog()).then(function (res) {
+					if (res && res.ok === true) catState[1]({ status: "ready", value: res.value, error: null });
+					else catState[1]({ status: "error", value: null, error: String((res && res.error) || "unknown") });
+				}, function (err) { catState[1]({ status: "error", value: null, error: String((err && err.message) || err) }); });
+			}
+			React.useEffect(function () { loadCatalog(); }, []);
 			var aliveRef = React.useRef(true);
 			var toastTimer = React.useRef(null);
 			React.useEffect(function () {
@@ -1614,18 +2042,18 @@ window.__ModuleLoader__.load({
 
 			function failText(res) { return (t("toast.failed") || "") + ((res && res.error && res.error.message) || ""); }
 			function openNew() {
-				upd({ modal: "new", form: { content: "", trigger: "offpeak", at: "", targetMode: "new", sessionId: null, sessionTitle: null }, pick: null });
+				var f = tqTaskForm(null);
+				f.deferToOffpeak = true; // 新建表单默认开启（旧任务缺字段仍按关闭读取）
+				upd({ modal: "new", form: f, pick: null });
 			}
 			function openEdit(task) {
 				Promise.resolve(props.editStart ? props.editStart(task.id) : { ok: true }).then(function (res) {
 					if (!res || res.ok !== true) { toast(failText(res)); return; }
 					var sess = tqSessions(props);
-					var tm = task.targetMode === "new" ? "new" : (task.sessionId ? "session" : "new");
-					upd({ editing: {
-						id: task.id, content: task.content, trigger: task.trigger === "restart" ? "restart" : (task.scheduledAt ? "at" : "offpeak"),
-						at: tqLocalInput(task.scheduledAt), targetMode: tm, sessionId: task.sessionId || null,
-						sessionTitle: task.sessionId && sess.map[task.sessionId] ? (sess.map[task.sessionId].displayTitle || "") : null
-					} });
+					var f = tqTaskForm(task);
+					f.id = task.id;
+					f.sessionTitle = task.sessionId && sess.map[task.sessionId] ? (sess.map[task.sessionId].displayTitle || "") : null;
+					upd({ editing: f });
 				}, function () { toast(failText(null)); });
 			}
 			function closeEdit(release) {
@@ -1638,9 +2066,9 @@ window.__ModuleLoader__.load({
 				if (!String(ed.content || "").trim()) { toast(t("toast.needContent")); return; }
 				if (ed.trigger === "at" && !ed.at) { toast(t("toast.needTime")); return; }
 				if (ed.targetMode === "session" && !ed.sessionId) { toast(t("toast.needSession")); return; }
-				var patch = { id: ed.id, content: String(ed.content).trim(), trigger: ed.trigger };
-				if (ed.trigger === "at") patch.at = String(ed.at).replace("T", " ");
-				patch.target = ed.targetMode === "new" ? { mode: "new" } : { mode: "session", sessionId: ed.sessionId };
+				var built = tqPayloadFromForm(ed);
+				if (built.error) { toast(t(built.error === "needModel" ? "toast.needModel" : "toast.needRepeat")); return; }
+				var patch = Object.assign({ id: ed.id }, built.payload);
 				Promise.resolve(props.editTask ? props.editTask(patch) : null).then(function (res) {
 					if (res && res.ok) { upd({ editing: null }); toast(tqFmt(t("toast.saved"), ed.id)); load(); }
 					else toast(failText(res));
@@ -1652,9 +2080,9 @@ window.__ModuleLoader__.load({
 				if (!String(f.content || "").trim()) { toast(t("toast.needContent")); return; }
 				if (f.trigger === "at" && !f.at) { toast(t("toast.needTime")); return; }
 				if (f.targetMode === "session" && !f.sessionId) { toast(t("toast.needSession")); return; }
-				var payload = { content: String(f.content).trim(), trigger: f.trigger };
-				if (f.trigger === "at") payload.at = String(f.at).replace("T", " ");
-				payload.target = f.targetMode === "new" ? { mode: "new" } : { mode: "session", sessionId: f.sessionId };
+				var built = tqPayloadFromForm(f);
+				if (built.error) { toast(t(built.error === "needModel" ? "toast.needModel" : "toast.needRepeat")); return; }
+				var payload = built.payload;
 				upd({ busy: true });
 				Promise.resolve(props.addTaskEx ? props.addTaskEx(payload) : null).then(function (res) {
 					if (!aliveRef.current) return;
@@ -1703,7 +2131,7 @@ window.__ModuleLoader__.load({
 				var out = [];
 				for (var i = 0; i < list.length; i++) {
 					var x = list[i];
-					if (!tqMatches(x, ui.query, sess.map, fallbackShort)) continue;
+					if (!tqMatches(x, ui.query, sess.map, fallbackShort, t)) continue;
 					if (filter === "pending" && x.status !== "pending") continue;
 					if (filter === "sent" && x.status !== "dispatched") continue;
 					if (x.status !== "pending" && x.status !== "dispatched") continue;
@@ -1714,7 +2142,7 @@ window.__ModuleLoader__.load({
 			function historyView() {
 				var out = [];
 				for (var i = 0; i < history.length; i++) {
-					if (tqMatches(history[i], ui.query, sess.map, fallbackShort)) out.push(history[i]);
+					if (tqMatches(history[i], ui.query, sess.map, fallbackShort, t)) out.push(history[i]);
 				}
 				return out;
 			}
@@ -1739,41 +2167,106 @@ window.__ModuleLoader__.load({
 						acts.length ? h("div", { className: "dsh-tq-acts", key: "acts" }, acts) : null
 					]),
 					h("div", { className: "dsh-tq-meta", key: "meta" }, [
-						h("span", { key: "c1" }, t("tasks.cond") + "：" + tqCondText(task)),
-						h("span", { key: "c2", className: task.deferredSession ? "warn" : "" }, t("tasks.target") + "：" + tqTargetText(task, sess.map, fallbackShort)),
-						h("span", { key: "c3" }, t("tasks.created") + "：" + tqTime(task.createdAt))
+						h("span", { key: "c1" }, t("tasks.cond") + "：" + tqCondText(task, t)),
+						h("span", { key: "c2", className: task.deferredSession ? "warn" : "" }, t("tasks.target") + "：" + tqTargetText(task, sess.map, fallbackShort, t)),
+						h("span", { key: "c3", "data-tq": "row-model" }, t("tasks.model") + "：" + tqModelText(task, t)),
+						task.template ? h("span", { key: "c4", "data-tq": "row-template" }, t("tasks.template") + "：" + t("tasks.templateOverride") + "（" + (typeof task.template.prefix === "string" && task.template.prefix !== "" ? "开头" : "") + (typeof task.template.suffix === "string" && task.template.suffix !== "" ? (typeof task.template.prefix === "string" && task.template.prefix !== "" ? " · " : "") + "结尾" : "") + "）") : null,
+						h("span", { key: "c5" }, t("tasks.created") + "：" + tqTime(task.createdAt))
 					]),
 					editing ? renderEditor() : null
 				]);
 			}
+			/** v0.16.0: 新建/编辑共用字段（三态目标 / 重复 / 推迟 / 模型 / 模板） */
+			function renderTaskFields(f, setF, mode) {
+				var nodes = [];
+				nodes.push(h("div", { className: "dsh-tq-field", key: "ct" }, [
+					h("span", { key: "l" }, t("tasks.contentLabel")),
+					h("textarea", { key: "ta", placeholder: mode === "new" ? t("new.contentPlaceholder") : undefined, value: f.content || "", onChange: function (e) { setF({ content: e.target.value }); } })
+				]));
+				var optDefs = [["offpeak", t("tasks.cond.offpeak")], ["at", t("tasks.cond.at")], ["restart", t("tasks.cond.restart")]];
+				nodes.push(h("div", { className: "dsh-tq-field", key: "tr" }, [
+					h("span", { key: "l" }, mode === "new" ? t("new.triggerLabel") : t("tasks.cond")),
+					h("div", { className: "dsh-tq-opts", key: "o" }, optDefs.map(function (d) {
+						return h("button", { key: d[0], type: "button", className: "dsh-tq-opt", "data-tq": "trigger-" + d[0], title: d[0] === "at" ? t("new.triggerAtDesc") : undefined, "aria-pressed": f.trigger === d[0] ? "true" : "false", onClick: function () { setF({ trigger: d[0] }); } }, d[1]);
+					})),
+					f.trigger === "at" ? h("input", { key: "at", type: "datetime-local", className: "dsh-tq-input", "data-tq": "at-input", value: f.at || "", onChange: function (e) { setF({ at: e.target.value }); } }) : null
+				]));
+				// 重复（只对指定时间开放）+ 推迟开关与后果说明（常显）
+				if (f.trigger === "at") {
+					var repOn = f.repeatOn === true;
+					var always = f.repeatCountMode === "always";
+					nodes.push(h("div", { className: "dsh-tq-field", key: "rp" }, [
+						h("span", { key: "l" }, t("tasks.repeat")),
+						h("div", { className: "dsh-tq-opts", key: "sw" }, [
+							h("span", { key: "txt", className: "dsh-tq-hint" }, repOn ? t("tasks.repeatOn") : t("tasks.repeatOff")),
+							h("button", {
+								key: "btn", type: "button", className: "dsh-pp-sw", role: "switch", "data-tq": "repeat-toggle",
+								"aria-checked": repOn ? "true" : "false", "aria-label": t("tasks.repeatOn"),
+								onClick: function () { setF({ repeatOn: !repOn }); }
+							})
+						]),
+						repOn ? h("div", { className: "dsh-tq-opts", key: "iv" }, [
+							h("span", { key: "l2" }, t("tasks.repeatEvery")),
+							h("input", { key: "v", type: "number", min: "1", step: "1", className: "dsh-tq-input", style: { width: "84px" }, "data-tq": "repeat-value", value: f.repeatValue, onChange: function (e) { setF({ repeatValue: e.target.value }); } }),
+							h("select", { key: "u", className: "dsh-tq-input", "data-tq": "repeat-unit", value: f.repeatUnit, onChange: function (e) { setF({ repeatUnit: e.target.value }); } }, ["minute", "hour", "day", "week"].map(function (u) {
+								return h("option", { key: u, value: u }, t("tasks.unit." + u));
+							})),
+							h("span", { key: "l3" }, t("tasks.repeatTimes")),
+							h("select", { key: "cm", className: "dsh-tq-input", "data-tq": "repeat-count-mode", value: f.repeatCountMode, onChange: function (e) { setF({ repeatCountMode: e.target.value }); } }, [
+								h("option", { key: "c", value: "count" }, t("tasks.repeatCount") + " N"),
+								h("option", { key: "a", value: "always" }, t("tasks.repeatAlways"))
+							]),
+							always ? null : h("input", { key: "n", type: "number", min: "1", step: "1", className: "dsh-tq-input", style: { width: "84px" }, "data-tq": "repeat-count", value: f.repeatCount, onChange: function (e) { setF({ repeatCount: e.target.value }); } }),
+							always ? h("span", { key: "al", className: "dsh-tq-hint" }, t("tasks.repeatAlways")) : null
+						]) : null,
+						h("div", { className: "dsh-tq-opts", key: "df" }, [
+							h("span", { key: "txt", className: "dsh-tq-hint" }, t("tasks.defer") + "：" + (f.deferToOffpeak === true ? t("tasks.deferOn") : t("tasks.deferOff"))),
+							h("button", {
+								key: "btn", type: "button", className: "dsh-pp-sw", role: "switch", "data-tq": "defer-switch",
+								"aria-checked": f.deferToOffpeak === true ? "true" : "false", "aria-label": t("tasks.defer"),
+								onClick: function () { setF({ deferToOffpeak: f.deferToOffpeak !== true }); }
+							})
+						]),
+						h("p", { className: "dsh-tq-hint", key: "dh", "data-tq": "defer-hint" }, t("tasks.deferHint"))
+					]));
+				}
+				// 目标三态
+				nodes.push(h("div", { className: "dsh-tq-field", key: "tg" }, [
+					h("span", { key: "l" }, mode === "new" ? t("new.targetLabel") : t("tasks.target")),
+					h("div", { className: "dsh-tq-opts", key: "o" }, [
+						h("button", { key: "once", type: "button", className: "dsh-tq-opt", "data-tq": "target-new_once", "aria-pressed": f.targetMode === "new_once" ? "true" : "false", onClick: function () { setF({ targetMode: "new_once", sessionId: null, sessionTitle: null }); } }, t("new.targetNewOnce")),
+						h("button", { key: "each", type: "button", className: "dsh-tq-opt", "data-tq": "target-new_each", "aria-pressed": f.targetMode === "new_each" ? "true" : "false", onClick: function () { setF({ targetMode: "new_each", sessionId: null, sessionTitle: null }); } }, t("new.targetNewEach")),
+						h("button", { key: "pick", type: "button", className: "dsh-tq-opt", "data-tq": "target-session", "aria-pressed": f.targetMode === "session" ? "true" : "false", onClick: function () { openPick(mode); } }, t("new.targetPick") + (f.targetMode === "session" && f.sessionId ? "：" + (f.sessionTitle || String(f.sessionId).slice(0, 18) + "…") : ""))
+					])
+				]));
+				// 派发模型（下拉选择，选项来自宿主模型目录；首项 = 不覆盖，继承入队时模型）
+				nodes.push(h("div", { className: "dsh-tq-field", key: "md" }, [
+					h("span", { key: "l" }, t("tasks.model")),
+					h("div", { className: "dsh-tq-opts", key: "o" }, [
+						tqModelSelect({ t: t, catalog: cat && cat.value, provider: f.modelProvider, model: f.modelModel, noneLabel: t("modelInherit"), tag: "model-select", ariaLabel: t("modelSelectLabel"), onChange: function (p2, m2) { setF({ modelProvider: p2, modelModel: m2, modelEffort: "" }); } }),
+						tqEffortSelect({ t: t, efforts: tqCatalogEfforts(cat && cat.value, f.modelProvider, f.modelModel), value: f.modelEffort, disabled: !f.modelProvider || !f.modelModel, tag: "model-effort-select", onChange: function (e) { setF({ modelEffort: e }); } })
+					]),
+					tqCatalogStatus({ t: t, status: cat && cat.status, error: cat && cat.error, catalog: cat && cat.value, onRetry: loadCatalog }),
+					h("p", { className: "dsh-tq-hint", key: "h" }, t("tasks.modelHint"))
+				]));
+				// 任务级模板覆盖（留空 = 不覆盖）
+				nodes.push(h("div", { className: "dsh-tq-field", key: "tp" }, [
+					h("span", { key: "l" }, t("tasks.template")),
+					h("textarea", { key: "p", rows: 2, spellCheck: false, placeholder: t("tasks.templatePrefix"), "data-tq": "task-tpl-prefix", value: f.tplPrefix || "", onChange: function (e) { setF({ tplPrefix: e.target.value }); } }),
+					h("textarea", { key: "s", rows: 2, spellCheck: false, placeholder: t("tasks.templateSuffix"), "data-tq": "task-tpl-suffix", value: f.tplSuffix || "", onChange: function (e) { setF({ tplSuffix: e.target.value }); } }),
+					h("p", { className: "dsh-tq-hint", key: "h" }, t("tasks.templateHint"))
+				]));
+				return nodes;
+			}
 			function renderEditor() {
 				var ed = ui.editing;
-				var optDefs = [["offpeak", t("tasks.cond.offpeak")], ["at", t("tasks.cond.at")], ["restart", t("tasks.cond.restart")]];
-				return h("div", { className: "dsh-tq-edit", key: "edit" }, [
-					h("div", { className: "dsh-tq-field", key: "ct" }, [
-						h("span", { key: "l" }, t("tasks.contentLabel")),
-						h("textarea", { key: "ta", value: ed.content || "", onChange: function (e) { setEd({ content: e.target.value }); } })
-					]),
-					h("div", { className: "dsh-tq-field", key: "tr" }, [
-						h("span", { key: "l" }, t("tasks.cond")),
-						h("div", { className: "dsh-tq-opts", key: "o" }, optDefs.map(function (d) {
-							return h("button", { key: d[0], type: "button", className: "dsh-tq-opt", "aria-pressed": ed.trigger === d[0] ? "true" : "false", onClick: function () { setEd({ trigger: d[0] }); } }, d[1]);
-						})),
-						ed.trigger === "at" ? h("input", { key: "at", type: "datetime-local", className: "dsh-tq-input", value: ed.at || "", onChange: function (e) { setEd({ at: e.target.value }); } }) : null
-					]),
-					h("div", { className: "dsh-tq-field", key: "tg" }, [
-						h("span", { key: "l" }, t("tasks.target")),
-						h("div", { className: "dsh-tq-opts", key: "o" }, [
-							h("button", { key: "new", type: "button", className: "dsh-tq-opt", "aria-pressed": ed.targetMode === "new" ? "true" : "false", onClick: function () { setEd({ targetMode: "new", sessionId: null, sessionTitle: null }); } }, t("tasks.newSession")),
-							h("button", { key: "pick", type: "button", className: "dsh-tq-opt", "aria-pressed": ed.targetMode === "session" ? "true" : "false", onClick: function () { openPick("edit"); } }, t("tasks.pickSession") + (ed.sessionId ? "：" + (ed.sessionTitle || String(ed.sessionId).slice(0, 18) + "…") : ""))
-						])
-					]),
+				return h("div", { className: "dsh-tq-edit", key: "edit" }, renderTaskFields(ed, setEd, "edit").concat([
 					h("div", { className: "dsh-tq-edit-actions", key: "ac" }, [
 						h("button", { key: "s", type: "button", className: "dsh-tq-pbtn", onClick: saveEdit }, t("tasks.save")),
 						h("button", { key: "c", type: "button", className: "dsh-tq-act", onClick: function () { closeEdit(true); } }, t("tasks.cancelEdit")),
 						h("span", { key: "h", className: "dsh-tq-hint" }, t("tasks.editHint"))
 					])
-				]);
+				]));
 			}
 			function renderPick() {
 				var p = ui.pick; if (!p) return null;
@@ -1804,34 +2297,9 @@ window.__ModuleLoader__.load({
 			}
 			function renderNewModal() {
 				var f = ui.form; if (!f) return null;
-				var trigDefs = [
-					["offpeak", t("new.triggerLabel") + " · " + t("tasks.cond.offpeak"), t("new.triggerOffpeakDesc")],
-					["at", t("tasks.cond.at"), t("new.triggerAtDesc")],
-					["restart", t("tasks.cond.restart"), t("new.triggerRestartDesc")]
-				];
 				return h("div", { className: "dsh-tq-mask", key: "new" }, h("div", { className: "dsh-tq-modal", role: "dialog" }, [
 					h("div", { className: "dsh-tq-modal-h", key: "h" }, [h("span", { key: "t" }, t("new.title")), h("button", { key: "x", type: "button", className: "dsh-tq-x", onClick: function () { upd({ modal: null, form: null }); } }, "✕")]),
-					h("div", { className: "dsh-tq-modal-b", key: "b" }, [
-						h("div", { className: "dsh-tq-field", key: "ct" }, [
-							h("span", { key: "l" }, t("tasks.contentLabel")),
-							h("textarea", { key: "ta", placeholder: t("new.contentPlaceholder"), value: f.content, onChange: function (e) { setForm({ content: e.target.value }); } })
-						]),
-						h("div", { className: "dsh-tq-field", key: "tr" }, [
-							h("span", { key: "l" }, t("new.triggerLabel")),
-							h("div", { className: "dsh-tq-opts", key: "o" }, trigDefs.map(function (d) {
-								return h("button", { key: d[0], type: "button", className: "dsh-tq-opt", title: d[2], "aria-pressed": f.trigger === d[0] ? "true" : "false", onClick: function () { setForm({ trigger: d[0] }); } }, d[1]);
-							})),
-							f.trigger === "at" ? h("input", { key: "at", type: "datetime-local", className: "dsh-tq-input", value: f.at, onChange: function (e) { setForm({ at: e.target.value }); } }) : null
-						]),
-						h("div", { className: "dsh-tq-field", key: "tg" }, [
-							h("span", { key: "l" }, t("new.targetLabel")),
-							h("div", { className: "dsh-tq-opts", key: "o" }, [
-								h("button", { key: "new", type: "button", className: "dsh-tq-opt", "aria-pressed": f.targetMode === "new" ? "true" : "false", onClick: function () { setForm({ targetMode: "new", sessionId: null, sessionTitle: null }); } }, t("new.targetNew")),
-								h("button", { key: "pick", type: "button", className: "dsh-tq-opt", "aria-pressed": f.targetMode === "session" ? "true" : "false", onClick: function () { openPick("new"); } }, t("new.targetPick") + (f.sessionId ? "：" + (f.sessionTitle || String(f.sessionId).slice(0, 18) + "…") : ""))
-							])
-						]),
-						h("div", { key: "hint", className: "dsh-tq-hint" }, t("new.hint"))
-					]),
+					h("div", { className: "dsh-tq-modal-b", key: "b" }, renderTaskFields(f, setForm, "new")),
 					h("div", { className: "dsh-tq-modal-f", key: "f" }, [
 						h("button", { key: "c", type: "button", className: "dsh-tq-act", onClick: function () { upd({ modal: null, form: null }); } }, t("new.cancel")),
 						h("button", { key: "s", type: "button", className: "dsh-tq-pbtn", disabled: ui.busy, onClick: submitNew }, t("new.submit"))
@@ -1969,11 +2437,12 @@ window.__ModuleLoader__.load({
 		}
 		// ── 左栏常驻入口与统一页壳结束 ──
 		// ---------- 注册 ----------
-		var inject = ["slots", "locale", "connection", "sessions", "layout"];
+		var inject = ["slots", "locale", "connection", "sessions", "layout", "remote", "remote.session"];
 
 		function apply(ctx) {
 			// (D, 2026-09-10) 2026-09-09 的临时停用 return 已移除: 服务端已根治重放(E 熔断+终态+claim 驱动),
 			// 客户端恢复"错峰拦截 + 队列面板 + 输入框状态条"。拦截器本身完全防御式(任何异常回退原发送)。
+			pluginCtx = ctx; // v0.16.1: 面板/设置卡的模型目录（remote.session.modelCatalog）读取用
 			injectCss();
 			injectPageCss();
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: zh, en: en }); }, "ui-taskqueue: dictionaries");
@@ -2012,6 +2481,8 @@ window.__ModuleLoader__.load({
 					},
 					// ★批5 `T38`（`#A335`）：点击前**现读服务端真值**用（`refresh(true)` 强制不吃 TTL 缓存；幂等、只读）
 					refreshStatus: function () { return controller.refresh(true); },
+					// v0.16.1: 宿主模型目录（与会话内模型菜单同源；失败返回 {ok:false,error}，由面板显示可读状态与重试）
+					getModelCatalog: function () { return modelCatalogLoad(pluginCtx); },
 					savePluginUi: controller.saveUi,
 					pageT: tPage,
 					entryT: tPage

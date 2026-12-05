@@ -9,7 +9,7 @@ A shared compatibility base that probes host capabilities and reports capability
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-host-compat@0.1.11
+dsh plugin --profile web add @ericality/dsh-host-compat@0.1.12
 ```
 
 其余插件把本包列为普通依赖（安装时自动带入代码，无需先手动预装）；同一 profile 内共用同一份实装，保持单实例。也可先显式安装本包以钉版本。
@@ -29,6 +29,7 @@ const result = probe(["eventTypeRegistry"], "my-plugin", "0.1.0");
 - 三态降级：缺失必需能力报 BLOCKED，缺失可选能力报 DEGRADED，全部就绪为 OK。
 - 状态汇总：把各插件登记的适配状态合并为一份总览，按最差状态呈现。
 - 插件页展示：在插件页的宿主适配层查看每个插件的能力状态、缺失项与建议。
+- 接入清单：在左栏宿主适配层页列出全部已接入插件与状态，可筛选、搜索、刷新，区分插件、共享库与未加载条目。
 - 降级横幅：整层状态不为 OK 时，在会话中显示可折叠的状态卡，列出受影响插件。
 - 状态分类：区分在加载的插件、共享库与已装未加载条目，只有真正降级才计入降级数。
 - 共享函数库：提供只读会话事件、回合结束解析、事件类型注册、RPC 通道等纯函数接口，供其他插件复用。

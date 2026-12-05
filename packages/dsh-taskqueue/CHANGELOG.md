@@ -2,6 +2,35 @@
 
 本文件记录 @ericality/dsh-taskqueue 的版本变更。版本记录依据公开 registry 发布时间、私有分发安装包与仓库记录，格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.16.1] - 2026-12-05
+
+### 修改
+
+- 派发模型改为**下拉选择**（纯客户端件）：任务表单与设置 Tab 的全局派发默认模型不再手填 provider/model，改为按宿主模型目录 `ctx.remote.session.modelCatalog()`（与会话内模型菜单同源）渲染 provider 分组与模型列表；选中模型后档位下拉只列该模型的 `reasoning.efforts`，首项「跟随模型默认」。
+- 任务表单首项「不覆盖（继承入队时模型）」；任务当前 model 不在目录时追加一个显示当前值的选项，避免保存时丢失。设置 Tab 首项「跟随宿主新会话默认」，并显示目录 `default` 作为宿主当前默认提示。
+- 目录加载中/失败给可读状态与「重试」；失败不影响其它设置保存，且不回退成手填输入。
+- 客户端 `inject` 增 `remote` 与 `remote.session`；RPC 载荷与编码不变（仍为 `{provider, model, reasoningEffort?}`），服务端逻辑未改。
+
+## [0.16.0] - 2026-12-05
+
+### 新增
+
+- 指定时间重复任务（只对 trigger=at）：`repeat { intervalMs, count }`（count=null 表示始终重复）、`deferToOffpeak` 推迟开关、`occurrence`（发生点序号，从 1 起）、`skipped`（已跳过数）、`seriesId` / `seriesTotal` / `seriesBaseAt`。间隔四档（分钟/小时/天/周），次数 N 或始终。
+- 重复语义：开关关闭 ⇒ 到点即发（保持 0.15.1 行为）；开关开启 + 低谷 ⇒ 派发；开关开启 + 高峰 ⇒ 不派发，越过下一次发生点则把当前发生点推进到最近一次、中间发生点计入 skipped 并视为已触发，到低谷派发保留的那一次。次数按发生点计（跳过的也消耗），次数用尽后最后保留的一次仍等低谷派发再结束；始终重复不自动结束，取消排队任务即停整条序列。派发成功后克隆下一条 pending 任务（内容/目标/模型/模板/重复参数/seriesId），scheduledAt 取第一个严格晚于 now 的发生点。
+- 会话目标三态：`targetMode` = `new_once`（新建并复用，旧 `new` 读作 new_once）/ `new_each`（每次派发新建）/ `session`（指定会话）。面板新建与编辑三选，目标文案区分待创建、第 N 次新建、复用会话。
+- 头尾模板层级：任务级 `task.template` > 类型模板 `settings.templates[offpeak|at|restart]` > 全局默认 `settings.prefix/suffix`，字段级回落；设置 Tab 可编辑全局默认与三类模板，任务表单可覆盖（留空=不覆盖，保存前按组合后模板校验）。
+- 派发模型与档位：优先级 `task.model` > `settings.model`（全局派发默认）> 入队时捕获的 `task.modelInherited`；档位 off/minimal/low/medium/high/xhigh/max，留空跟随模型默认。新建会话与 resume 把 provider/model/reasoningEffort 放进 agentOptions；已有会话派发前调用 `agent.model.select` 并保持。模型不存在或 select 失败按派发异常处理（进 failCount/lastFailReason，不静默换模型）。面板显示实际模型、档位与来源；设置 Tab 可固定全局默认并一键恢复跟随宿主。
+
+### 修改
+
+- `config.get` / `config.set` 的 settings 结构扩展为 `prefix` / `suffix` / `templates.offpeak|at|restart` / `model`，schemaVersion 升为 2；旧 settings 文件（schemaVersion 1）读取兼容并在启动时自动迁移写回。
+- `/queue` RPC `add` 与 `edit` 新增 `repeat` / `deferToOffpeak` / `model` / `template` 载荷，`target` 接受三值（旧 `new` 等价 new_once）；`list` 新增 repeat/deferToOffpeak/occurrence/skipped/seriesId/seriesTotal/sessionSerial/model/modelInherited/template/effectiveModel 只读回显，`targetMode` 回显三值。
+- 默认配置下派发消息与 0.15.1 字节一致（模板默认值未变）；不传新载荷的旧调用行为不变，新增键全部 additive。
+
+### 修复
+
+- 无。
+
 ## [0.15.1] - 2026-12-04
 
 ### 修改

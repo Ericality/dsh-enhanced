@@ -201,13 +201,26 @@ const DISPATCH_TRAILING_HINT =
  * · 实时读取：`dispatchTask` 每次派发前读一次 ⇒ 改动**下次派发生效**（无需重启）。 */
 // 位置 = <DSH_HOME>/plugin-data/taskqueue/taskqueue-settings.json；`DSH_TASKQUEUE_SETTINGS_FILE` 仅测试/隔离场重定向用（生产不设）。
 const DISPATCH_SETTINGS_FILE = process.env.DSH_TASKQUEUE_SETTINGS_FILE || joinPath(PLUGIN_DATA, "taskqueue-settings.json");
-const DISPATCH_SETTINGS_SCHEMA = 1;
+// v0.16.0: schemaVersion 2 —— 增 templates(offpeak/at/restart 三类) 与 model(全局派发默认)。
+//   旧文件 (schemaVersion 1 / 无该字段) 读取时按 v2 归一并在 apply 期自动迁移写回 (migrateDispatchSettingsFile)。
+const DISPATCH_SETTINGS_SCHEMA = 2;
 const DISPATCH_PLACEHOLDERS = ["id", "content"];
 const DISPATCH_TEMPLATE_LIMITS = { prefix: 500, suffix: 2000, total: 20000 };
 const DISPATCH_TEMPLATE_DEFAULTS = Object.freeze({
 	prefix: "[任务队列] 【自动调度任务 #{id}】 {content}",
 	suffix: DISPATCH_TRAILING_HINT
 });
+/** v0.16.0: 模板层级的三类触发 (任务级 > 类型模板 > 全局默认, 字段级回落)。 */
+const DISPATCH_TEMPLATE_TYPES = ["offpeak", "at", "restart"];
+/** v0.16.0: 会话目标三态 (旧 "new" 读作 new_once)。 */
+const TARGET_MODE_VALUES = ["new_once", "new_each", "session"];
+/** v0.16.0: 派发档位取值 (留空 = 跟随模型默认)。 */
+const MODEL_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** v0.16.0: 指定时间重复 —— 间隔四档 (分钟/小时/天/周) 与次数边界。 */
+const REPEAT_UNIT_MS = Object.freeze({ minute: 60 * 1000, hour: 60 * 60 * 1000, day: 24 * 60 * 60 * 1000, week: 7 * 24 * 60 * 60 * 1000 });
+const REPEAT_MIN_INTERVAL_MS = 60 * 1000;
+const REPEAT_MAX_INTERVAL_MS = 366 * 24 * 60 * 60 * 1000;
+const REPEAT_MAX_COUNT = 10000;
 /** 批四纯函数：单遍替换合法占位符（{id}/{content}）；未知/非法占位符原样保留（不吞、不改写）。 */
 export function applyDispatchPlaceholders(template, vars) {
 	const tpl = typeof template === "string" ? template : String(template ?? "");
@@ -249,28 +262,236 @@ export function validateDispatchTemplates(input = {}) {
 	if (rendered.length > DISPATCH_TEMPLATE_LIMITS.total) errors.push(`模板渲染后长度 ${rendered.length} 超上限 ${DISPATCH_TEMPLATE_LIMITS.total}`);
 	return { ok: errors.length === 0, errors, warnings, normalized: { prefix, suffix } };
 }
-/** 批四：配置归一（缺失字段回默认值；schemaVersion 恒写 1）。 */
+/** 模型选择归一（provider/model/reasoningEffort 三串；全空 ⇒ null）。 */
+export function normalizeModelObject(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
+	const model = typeof raw.model === "string" ? raw.model.trim() : "";
+	const effortRaw = typeof raw.reasoningEffort === "string" ? raw.reasoningEffort.trim() : "";
+	if (!provider && !model && !effortRaw) return null;
+	return { provider, model, ...(effortRaw ? { reasoningEffort: effortRaw } : {}) };
+}
+
+/** v0.16.0：模型覆盖载荷校验（要覆盖就必须给 provider 与 model；档位可选但必须在取值表内）。 */
+export function validateModelPayload(raw) {
+	if (raw === null || raw === undefined) return { model: null, error: null };
+	if (typeof raw !== "object" || Array.isArray(raw)) return { model: null, error: "model 必须是对象或 null（null = 清除覆盖）" };
+	const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
+	const model = typeof raw.model === "string" ? raw.model.trim() : "";
+	const effort = typeof raw.reasoningEffort === "string" ? raw.reasoningEffort.trim() : "";
+	if (!provider || !model) return { model: null, error: "model 需要 provider 与 model 两个非空字符串" };
+	if (effort && !MODEL_EFFORTS.includes(effort)) return { model: null, error: `model.reasoningEffort 必须是 ${MODEL_EFFORTS.join(" / ")} 之一（留空 = 跟随模型默认）` };
+	return { model: { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }, error: null };
+}
+
+/** v0.16.0：配置归一（schemaVersion 2；templates 三类逐字段归一，空串 = 未配置 ⇒ 回落全局默认）。 */
 export function normalizeDispatchSettings(raw) {
 	const src = raw && typeof raw === "object" ? raw : {};
+	const tpl = src.templates && typeof src.templates === "object" && !Array.isArray(src.templates) ? src.templates : {};
+	const normType = (v) => {
+		const o = v && typeof v === "object" && !Array.isArray(v) ? v : {};
+		return {
+			prefix: typeof o.prefix === "string" ? o.prefix : "",
+			suffix: typeof o.suffix === "string" ? o.suffix : ""
+		};
+	};
 	return {
 		schemaVersion: DISPATCH_SETTINGS_SCHEMA,
 		prefix: typeof src.prefix === "string" ? src.prefix : DISPATCH_TEMPLATE_DEFAULTS.prefix,
-		suffix: typeof src.suffix === "string" ? src.suffix : DISPATCH_TEMPLATE_DEFAULTS.suffix
+		suffix: typeof src.suffix === "string" ? src.suffix : DISPATCH_TEMPLATE_DEFAULTS.suffix,
+		templates: { offpeak: normType(tpl.offpeak), at: normType(tpl.at), restart: normType(tpl.restart) },
+		model: normalizeModelObject(src.model)
 	};
+}
+/** v0.16.0：整份配置校验 —— 全局默认 + 三类模板各自的**组合后**模板都按 validateDispatchTemplates 同口径校验。 */
+export function validateDispatchSettings(raw) {
+	const s = normalizeDispatchSettings(raw);
+	const errors = [];
+	const warnings = [];
+	const g = validateDispatchTemplates({ prefix: s.prefix, suffix: s.suffix });
+	errors.push(...g.errors);
+	warnings.push(...g.warnings);
+	for (const type of DISPATCH_TEMPLATE_TYPES) {
+		const t = s.templates[type];
+		const composed = { prefix: t.prefix !== "" ? t.prefix : s.prefix, suffix: t.suffix !== "" ? t.suffix : s.suffix };
+		const v = validateDispatchTemplates(composed);
+		for (const e of v.errors) errors.push(`${type} 模板：${e}`);
+		for (const w of v.warnings) warnings.push(`${type} 模板：${w}`);
+	}
+	if (s.model) {
+		const m = validateModelPayload(s.model);
+		if (m.error) errors.push(`全局派发默认模型：${m.error}`);
+	}
+	return { ok: errors.length === 0, errors, warnings: [...new Set(warnings)], normalized: s };
 }
 /** 批四：读取配置（缺失=默认可继续；解析/校验失败 ⇒ 默认 + ok:false，由派发方记 diag 后继续）。 */
 export async function readDispatchSettings() {
 	try {
 		const raw = JSON.parse(await readFile(DISPATCH_SETTINGS_FILE, "utf8"));
 		const settings = normalizeDispatchSettings(raw);
-		const v = validateDispatchTemplates(settings);
-		if (!v.ok) return { ok: false, reason: `invalid:${v.errors.join("；")}`, settings: { ...DISPATCH_TEMPLATE_DEFAULTS }, source: "default", warnings: [] };
-		return { ok: true, settings, source: "file", warnings: v.warnings };
+		const v = validateDispatchSettings(settings);
+		if (!v.ok) return { ok: false, reason: `invalid:${v.errors.join("；")}`, settings: normalizeDispatchSettings(null), source: "default", warnings: [] };
+		const legacy = !Number.isInteger(raw?.schemaVersion) || raw.schemaVersion < DISPATCH_SETTINGS_SCHEMA;
+		return { ok: true, settings, source: "file", warnings: v.warnings, legacySchema: legacy ? (Number.isInteger(raw?.schemaVersion) ? raw.schemaVersion : 1) : null };
 	} catch (err) {
-		if (err && err.code === "ENOENT") return { ok: true, settings: { ...DISPATCH_TEMPLATE_DEFAULTS }, source: "default", warnings: [] };
-		return { ok: false, reason: `${err?.code ?? "parse"}:${String(err?.message ?? err).slice(0, 120)}`, settings: { ...DISPATCH_TEMPLATE_DEFAULTS }, source: "default", warnings: [] };
+		if (err && err.code === "ENOENT") return { ok: true, settings: normalizeDispatchSettings(null), source: "default", warnings: [] };
+		return { ok: false, reason: `${err?.code ?? "parse"}:${String(err?.message ?? err).slice(0, 120)}`, settings: normalizeDispatchSettings(null), source: "default", warnings: [] };
 	}
 };
+/** v0.16.0：旧 settings 文件自动迁移到 schemaVersion 2（幂等；apply 期调用一次；失败只记 diag 不阻断）。 */
+export async function migrateDispatchSettingsFile() {
+	try {
+		const raw = JSON.parse(await readFile(DISPATCH_SETTINGS_FILE, "utf8"));
+		const ver = Number.isInteger(raw?.schemaVersion) ? raw.schemaVersion : 1;
+		if (ver >= DISPATCH_SETTINGS_SCHEMA) return { ok: true, migrated: false, schemaVersion: ver };
+		const next = normalizeDispatchSettings(raw);
+		const v = validateDispatchSettings(next);
+		if (!v.ok) return { ok: false, migrated: false, reason: v.errors.join("；") };
+		await ensurePluginDataDir();
+		const tmp = `${DISPATCH_SETTINGS_FILE}.tmp`;
+		await writeFile(tmp, JSON.stringify(next, null, 2), { encoding: "utf8", mode: 0o600 });
+		try { await chmod(tmp, 0o600); } catch { /* 非 root/无权限 ⇒ 忽略（mode 已在 writeFile 生效） */ }
+		await rename(tmp, DISPATCH_SETTINGS_FILE);
+		return { ok: true, migrated: true, from: ver, schemaVersion: DISPATCH_SETTINGS_SCHEMA };
+	} catch (err) {
+		if (err && err.code === "ENOENT") return { ok: true, migrated: false, schemaVersion: DISPATCH_SETTINGS_SCHEMA };
+		return { ok: false, migrated: false, reason: `${err?.code ?? "parse"}:${String(err?.message ?? err).slice(0, 120)}` };
+	}
+}
+
+// ---------- v0.16.0: 目标三态 / 头尾模板层级 / 派发模型 / 指定时间重复 (纯函数, 导出供判据) ----------
+/** 触发类型（模板层级用）：容器重启 / 指定时间 / 等低谷。 */
+export function taskTriggerType(task) {
+	if (task?.trigger === "restart") return "restart";
+	if (typeof task?.scheduledAt === "string" && task.scheduledAt) return "at";
+	return "offpeak";
+}
+/** 目标三态归一：旧 "new" 读作 new_once；无 targetMode 按"有 sessionId = session / 无 = new_once"。 */
+export function normalizeTargetMode(task) {
+	const mode = task?.targetMode;
+	if (mode === "new_each") return "new_each";
+	if (mode === "new" || mode === "new_once") return "new_once";
+	if (mode === "session") return "session";
+	return task?.sessionId ? "session" : "new_once";
+}
+/** RPC target 载荷归一：接受 new / new_once / new_each / session（旧 "new" 等价 new_once）。 */
+export function normalizeTargetPayload(raw) {
+	if (raw === null || raw === undefined) return { target: null, error: null };
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { target: null, error: "target 必须是对象" };
+	const mode = raw.mode === "new" ? "new_once" : raw.mode;
+	if (!TARGET_MODE_VALUES.includes(mode)) return { target: null, error: `target.mode 必须是 ${TARGET_MODE_VALUES.join(" / ")}（旧值 new 等价 new_once）` };
+	if (mode === "session") {
+		const sid = typeof raw.sessionId === "string" ? raw.sessionId.trim() : "";
+		if (!sid) return { target: null, error: "target.mode=session 需要 target.sessionId" };
+		return { target: { mode: "session", sessionId: sid }, error: null };
+	}
+	return { target: { mode, sessionId: null }, error: null };
+}
+/** v0.16.0：重复载荷归一（只对 trigger=at 开放；count=null = 始终重复）。 */
+export function normalizeRepeatPayload(raw) {
+	if (raw === null || raw === undefined) return { repeat: null, error: null };
+	if (typeof raw !== "object" || Array.isArray(raw)) return { repeat: null, error: "repeat 必须是对象或 null" };
+	const intervalMs = Number(raw.intervalMs);
+	if (!Number.isFinite(intervalMs) || intervalMs < REPEAT_MIN_INTERVAL_MS || intervalMs > REPEAT_MAX_INTERVAL_MS) {
+		return { repeat: null, error: `repeat.intervalMs 需为 ${REPEAT_MIN_INTERVAL_MS}~${REPEAT_MAX_INTERVAL_MS} 毫秒（分钟/小时/天/周四档，最小 1 分钟）` };
+	}
+	const c = raw.count;
+	if (c === null || c === undefined) return { repeat: { intervalMs, count: null }, error: null };
+	const n = Number(c);
+	if (!Number.isInteger(n) || n < 1 || n > REPEAT_MAX_COUNT) return { repeat: null, error: `repeat.count 需为 1~${REPEAT_MAX_COUNT} 的整数，或 null 表示始终重复` };
+	return { repeat: { intervalMs, count: n }, error: null };
+}
+/** v0.16.0：重复参数的人话摘要（面板/命令/横幅共用口径）。 */
+export function repeatSummary(repeat) {
+	const ms = Number(repeat?.intervalMs);
+	if (!Number.isFinite(ms) || ms <= 0) return "";
+	const units = [["week", "周", REPEAT_UNIT_MS.week], ["day", "天", REPEAT_UNIT_MS.day], ["hour", "小时", REPEAT_UNIT_MS.hour], ["minute", "分钟", REPEAT_UNIT_MS.minute]];
+	let text = `每 ${Math.round(ms / 60000)} 分钟`;
+	for (const [, label, size] of units) {
+		if (ms % size === 0) { text = `每 ${ms / size} ${label}`; break; }
+	}
+	const count = repeat?.count;
+	return `${text} · ${count === null || count === undefined ? "始终重复" : count + " 次"}`;
+}
+/** v0.16.0：任务级模板归一（只允许 prefix/suffix 两串；空串 = 该字段不覆盖）。 */
+export function normalizeTaskTemplate(raw) {
+	if (raw === null || raw === undefined) return { template: null, error: null };
+	if (typeof raw !== "object" || Array.isArray(raw)) return { template: null, error: "template 必须是对象或 null" };
+	const out = {};
+	if (typeof raw.prefix === "string") out.prefix = raw.prefix;
+	if (typeof raw.suffix === "string") out.suffix = raw.suffix;
+	if (!Object.keys(out).length) return { template: null, error: "template 只接受 prefix / suffix 字符串（留空 = 不覆盖）" };
+	return { template: out, error: null };
+}
+/** v0.16.0：头尾模板层级解析 —— 任务级 > 类型模板 > 全局默认；字段级回落。 */
+export function resolveDispatchTemplates(task, settings) {
+	const type = taskTriggerType(task);
+	const s = normalizeDispatchSettings(settings);
+	const typeTpl = (s.templates && s.templates[type]) || { prefix: "", suffix: "" };
+	const taskTpl = task && task.template && typeof task.template === "object" && !Array.isArray(task.template) ? task.template : {};
+	const pick = (field) => {
+		if (typeof taskTpl[field] === "string" && taskTpl[field] !== "") return { value: taskTpl[field], source: "task" };
+		if (typeof typeTpl[field] === "string" && typeTpl[field] !== "") return { value: typeTpl[field], source: "type" };
+		const g = typeof s[field] === "string" ? s[field] : DISPATCH_TEMPLATE_DEFAULTS[field];
+		return { value: g, source: "global" };
+	};
+	const p = pick("prefix");
+	const sf = pick("suffix");
+	return { type, prefix: p.value, suffix: sf.value, prefixSource: p.source, suffixSource: sf.source };
+}
+/** v0.16.0：派发模型优先级 —— task.model > settings.model(全局派发默认) > task.modelInherited(入队继承) > 宿主默认。 */
+export function resolveEffectiveModel(task, settings, hostDefault) {
+	const layers = [
+		["task", normalizeModelObject(task?.model)],
+		["global", normalizeModelObject(settings?.model)],
+		["inherited", normalizeModelObject(task?.modelInherited)],
+		["host", normalizeModelObject(hostDefault)]
+	];
+	for (const [source, m] of layers) if (m) return { ...m, source };
+	return { provider: "", model: "", reasoningEffort: "", source: "none" };
+}
+/** v0.16.0：模型展示文案（面板/RPC 用）。 */
+export function effectiveModelText(m) {
+	if (!m || (!m.provider && !m.model)) return "跟随宿主默认";
+	return `${m.provider}/${m.model}${m.reasoningEffort ? " · " + m.reasoningEffort : ""}`;
+}
+/**
+ * v0.16.0：重复任务在"高峰等待"期间的发生点推进（纯函数）。
+ * 语义（计划 c.2 ③）：已越过下一次发生点 ⇒ 把当前发生点推进到最近一次，中间发生点计入 skipped 并视为已触发。
+ * 返回 null = 不需要推进；否则 { occurrence, skippedDelta, scheduledAt }。次数按发生点计，跳过的也消耗。
+ */
+export function repeatHoldAdvance(task, nowMs = Date.now()) {
+	const interval = Number(task?.repeat?.intervalMs);
+	const curAt = Date.parse(task?.scheduledAt ?? "");
+	const cur = Number.isInteger(task?.occurrence) ? task.occurrence : 1;
+	if (!Number.isFinite(interval) || interval <= 0 || !Number.isFinite(curAt)) return null;
+	const passed = Math.floor((nowMs - curAt) / interval);
+	if (passed < 1) return null;
+	let occurrence = cur + passed;
+	const count = task?.repeat?.count;
+	if (count !== null && count !== undefined) occurrence = Math.min(occurrence, Math.max(1, Number(count)));
+	const delta = occurrence - cur;
+	if (delta < 1) return null;
+	return { occurrence, skippedDelta: delta, scheduledAt: new Date(curAt + delta * interval).toISOString() };
+}
+/**
+ * v0.16.0：派发成功后计算下一条 pending 任务（纯函数）。
+ * 返回 null = 序列结束；{ end:true, skippedDelta } = 次数用尽且剩余发生点全部落在过去（计入 skipped）；
+ * 否则 { index, scheduledAt, skippedDelta }，scheduledAt = **第一个严格晚于 now** 的发生点。
+ */
+export function repeatNextAfterDispatch(task, nowMs = Date.now()) {
+	const interval = Number(task?.repeat?.intervalMs);
+	if (!Number.isFinite(interval) || interval <= 0) return null;
+	const base = Date.parse(task?.seriesBaseAt ?? task?.scheduledAt ?? "");
+	if (!Number.isFinite(base)) return null;
+	const cur = Number.isInteger(task?.occurrence) ? task.occurrence : 1;
+	const count = task?.repeat?.count ?? null;
+	if (count !== null && cur >= count) return null; // 次数用尽（当前就是最后保留的一次）
+	let index = Math.floor((nowMs - base) / interval) + 2;
+	if (index <= cur) index = cur + 1;
+	if (count !== null && index > count) return { end: true, skippedDelta: Math.max(0, count - cur) };
+	return { index, scheduledAt: new Date(base + (index - 1) * interval).toISOString(), skippedDelta: Math.max(0, index - cur - 1) };
+}
 
 // 内置兜底 (2026-08-23 官方: 周一至周五 9-12/14-18 高峰, 其余空闲)
 const FALLBACK_WINDOWS = { weekdaysOnly: true, windows: [[9, 12], [14, 18]] };
@@ -612,16 +833,35 @@ function serializedDispatchSettings(fn) {
 	dispatchSettingsChain = p.then(() => {}, () => {});
 	return p;
 }
-/** 串行读改写：只覆盖 patch 里出现的字段（前缀/结尾），值不变也写（配置面允许显式保存默认值）。 */
+/** 串行读改写：只覆盖 patch 里出现的字段（prefix/suffix/templates/model），值不变也写（配置面允许显式保存默认值）。 */
 async function writeDispatchSettings(patch) {
 	return serializedDispatchSettings(async () => {
 		const cur = await readDispatchSettings();
-		const base = cur.ok ? cur.settings : { ...DISPATCH_TEMPLATE_DEFAULTS };
-		const nextRaw = { ...base };
+		const base = cur.ok ? cur.settings : normalizeDispatchSettings(null);
+		const nextRaw = { ...base, templates: { offpeak: { ...base.templates.offpeak }, at: { ...base.templates.at }, restart: { ...base.templates.restart } } };
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "prefix")) nextRaw.prefix = patch.prefix;
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "suffix")) nextRaw.suffix = patch.suffix;
+		if (patch && Object.prototype.hasOwnProperty.call(patch, "model")) nextRaw.model = patch.model;
+		if (patch && Object.prototype.hasOwnProperty.call(patch, "templates") && patch.templates && typeof patch.templates === "object") {
+			for (const type of DISPATCH_TEMPLATE_TYPES) {
+				if (!Object.prototype.hasOwnProperty.call(patch.templates, type)) continue;
+				const t = patch.templates[type];
+				if (t === null) { nextRaw.templates[type] = { prefix: "", suffix: "" }; continue; }
+				if (typeof t !== "object" || Array.isArray(t)) return { ok: false, error: { code: "bad-request", message: `templates.${type} 必须是对象` } };
+				const merged = { ...nextRaw.templates[type] };
+				if (Object.prototype.hasOwnProperty.call(t, "prefix")) {
+					if (typeof t.prefix !== "string") return { ok: false, error: { code: "bad-request", message: `templates.${type}.prefix 必须是字符串` } };
+					merged.prefix = t.prefix;
+				}
+				if (Object.prototype.hasOwnProperty.call(t, "suffix")) {
+					if (typeof t.suffix !== "string") return { ok: false, error: { code: "bad-request", message: `templates.${type}.suffix 必须是字符串` } };
+					merged.suffix = t.suffix;
+				}
+				nextRaw.templates[type] = merged;
+			}
+		}
 		const next = normalizeDispatchSettings(nextRaw);
-		const v = validateDispatchTemplates(next);
+		const v = validateDispatchSettings(next);
 		if (!v.ok) return { ok: false, error: { code: "bad-request", message: v.errors.join("；") } };
 		try {
 			await ensurePluginDataDir();
@@ -821,19 +1061,11 @@ function parseAt(value, now = new Date()) {
 // ---------- 面板扩展 (2026-12-04): 运行条件与目标会话 ----------
 // /queue add|edit 的可选载荷: trigger("offpeak"|"at"|"restart") + at("YYYY-MM-DD HH:mm")
 // + target({mode:"new"|"session", sessionId?})。缺省时全部保持旧语义(绑 sessionId, 等低谷)。
-/** 归一 target 载荷; 返回 { target: null|{mode,sessionId}, error } */
+/** 归一 target 载荷; 返回 { target: null|{mode,sessionId}, error }
+ *  v0.16.0: 三态 new_once / new_each / session（旧 "new" 读作 new_once，旧调用行为不变）。 */
 function normalizePanelTarget(payload) {
 	if (!payload || !Object.prototype.hasOwnProperty.call(payload, "target")) return { target: null, error: null };
-	const raw = payload.target;
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { target: null, error: "target 必须是对象" };
-	const mode = raw.mode;
-	if (mode !== "new" && mode !== "session") return { target: null, error: "target.mode 必须是 new 或 session" };
-	if (mode === "session") {
-		const sid = typeof raw.sessionId === "string" ? raw.sessionId.trim() : "";
-		if (!sid) return { target: null, error: "target.mode=session 需要 target.sessionId" };
-		return { target: { mode: "session", sessionId: sid }, error: null };
-	}
-	return { target: { mode: "new", sessionId: null }, error: null };
+	return normalizeTargetPayload(payload.target);
 }
 
 /** 归一 trigger 载荷; 返回 { trigger: null|"offpeak"|"at"|"restart", at: null|ISO, error } */
@@ -1270,17 +1502,117 @@ export async function apply(ctx, config) {
 	// 否则恢复/新建的 agent 缺工具集、{{model}} 无值, 无法正常执行 (v0.2.5 踩坑)。
 	// ⚠️ 建会话后必须 attach 到 cwd 对应 workspace, 否则 GUI 侧边栏落在"未分组"。
 	const taskSessionHandles = new Map(); // sessionId -> AgentHandle (取消任务时销毁)
-/** 面板新建的"新建会话"任务: 入队不建会话, 首次派发时才创建 (创建即绑定, 持久化后重试不重复建)。 */
-async function ensureDeferredSession(state, task) {
-	if (!task || task.targetMode !== "new" || task.sessionId) return null;
-	const created = await createTaskSession(task.cwd || process.cwd());
+/** 宿主"新会话默认模型"现读（取不到返回 null —— 不猜）。 */
+function hostDefaultSelection() {
+	try {
+		const sel = ctx.get?.("agentDefaultModel")?.currentSelection?.();
+		return sel && typeof sel === "object" ? sel : null;
+	} catch { return null; }
+}
+/** v0.16.0: 某任务此刻的派发模型（task.model > settings.model > modelInherited > 宿主默认）。 */
+function dispatchModelOf(task, settings) {
+	return resolveEffectiveModel(task, settings, hostDefaultSelection());
+}
+/** v0.16.0: 派发模型落地的宿主调用 —— 已有会话在派发前 select（覆盖后保持）；失败即抛（不静默换模型）。 */
+async function applyDispatchModel(agent, task, settings) {
+	const eff = dispatchModelOf(task, settings);
+	if (eff.source !== "task" && eff.source !== "global") return { applied: false, model: eff };
+	const payload = { provider: eff.provider, model: eff.model, ...(eff.reasoningEffort ? { reasoningEffort: eff.reasoningEffort } : {}) };
+	const mod = agent?.model;
+	if (!mod || typeof mod.select !== "function") throw new Error(`模型覆盖失败: 目标会话不支持 agent.model.select（${eff.provider}/${eff.model}）`);
+	try {
+		await mod.select(payload);
+	} catch (err) {
+		throw new Error(`模型覆盖失败（${eff.provider}/${eff.model}${eff.reasoningEffort ? " · " + eff.reasoningEffort : ""}）: ${String(err?.message ?? err)}`);
+	}
+	task.appliedModel = { ...payload, source: eff.source, at: new Date().toISOString() };
+	void appendDiag({ event: "dispatch.model-select", taskId: task.id, provider: eff.provider, model: eff.model, effort: eff.reasoningEffort ?? null, source: eff.source });
+	return { applied: true, model: eff };
+}
+/**
+ * v0.16.0 面板"新建会话"任务: 入队不建会话, 首次派发时才创建 (创建即绑定, 持久化后重试不重复建)。
+ * 三态语义: new_once = 首次建 + 整条序列复用; new_each = 每次派发前清掉上一次 sessionId 并新建;
+ * session = 指定会话, 不建。新建时把派发模型的 provider/model/reasoningEffort 放进 agentOptions。
+ */
+async function ensureDispatchSession(state, task, settings) {
+	if (!task) return null;
+	const mode = normalizeTargetMode(task);
+	if (mode === "session") return null;
+	if (mode === "new_once" && task.sessionId) return null; // 沿用首次派发的会话
+	if (mode === "new_each") {
+		// 每次派发新建: 清掉上一次会话绑定 (该次 sessionId 仍留在派发记录里, 供历史查看)
+		delete task.sessionId;
+		delete task.ownSession;
+		delete task.taskSession;
+		delete task.confirmMessageId;
+	}
+	const eff = settings === undefined ? dispatchModelOf(task, normalizeDispatchSettings(null)) : dispatchModelOf(task, settings);
+	const created = await createTaskSession(task.cwd || process.cwd(), eff.source === "none" ? null : eff);
 	task.sessionId = created.sessionId;
 	task.ownSession = true;
 	task.taskSession = true;
+	task.targetMode = mode;
 	task.createdSessionAt = new Date().toISOString();
+	task.sessionSerial = (Number.isInteger(task.sessionSerial) ? task.sessionSerial : 0) + 1;
 	await writeState(state);
-	void appendDiag({ event: "dispatch.deferred-session", taskId: task.id, sessionId: shortSession(task.sessionId) });
+	void appendDiag({ event: "dispatch.deferred-session", taskId: task.id, sessionId: shortSession(task.sessionId), targetMode: mode, serial: task.sessionSerial });
 	return created;
+}
+/** v0.16.0: 下一条任务 id (同 0.15.1 取法)。 */
+function nextTaskId(state) {
+	return state.tasks.length ? Math.max(...state.tasks.map((t) => t.id)) + 1 : 1;
+}
+/**
+ * v0.16.0: 派发成功后克隆下一条 pending 任务（内容/目标/模型/模板/重复参数/seriesId 全带）。
+ * new_once / session 复制 sessionId（整条序列复用同一会话）；new_each 清空（下次派发重新建）。
+ */
+function buildNextRepeatTask(state, task, plan) {
+	const mode = normalizeTargetMode(task);
+	const next = {
+		id: nextTaskId(state),
+		content: task.content,
+		createdAt: new Date().toISOString(),
+		status: "pending",
+		scheduledAt: plan.scheduledAt,
+		targetMode: mode,
+		repeat: { intervalMs: task.repeat.intervalMs, count: task.repeat.count ?? null },
+		deferToOffpeak: task.deferToOffpeak === true,
+		occurrence: Number.isInteger(plan.index) ? plan.index : (Number.isInteger(task.occurrence) ? task.occurrence + 1 : 2),
+		skipped: (Number.isInteger(task.skipped) ? task.skipped : 0) + (Number.isInteger(plan.skippedDelta) ? plan.skippedDelta : 0),
+		seriesId: task.seriesId ?? null,
+		seriesTotal: task.seriesTotal ?? (task.repeat.count ?? null),
+		seriesBaseAt: task.seriesBaseAt ?? task.scheduledAt,
+		cwd: task.cwd ?? process.cwd()
+	};
+	if ((mode === "new_once" || mode === "session") && task.sessionId) {
+		next.sessionId = task.sessionId;
+		if (mode === "new_once") {
+			next.ownSession = true;
+			next.taskSession = true;
+			next.createdSessionAt = task.createdSessionAt;
+			next.sessionSerial = Number.isInteger(task.sessionSerial) ? task.sessionSerial : 1;
+		}
+	}
+	if (task.model) next.model = { ...task.model };
+	if (task.modelInherited) next.modelInherited = { ...task.modelInherited };
+	if (task.template) next.template = { ...task.template };
+	return next;
+}
+/** v0.16.0: 派发成功后推进序列（次数用尽/始终重复两分支）；返回新任务或 null。 */
+function advanceRepeatSeries(state, task, nowMs = Date.now()) {
+	if (!task?.repeat || !task.scheduledAt) return null;
+	const plan = repeatNextAfterDispatch(task, nowMs);
+	if (!plan) return null; // 次数用尽（当前即最后保留的一次）
+	if (plan.end) {
+		task.skipped = (Number.isInteger(task.skipped) ? task.skipped : 0) + (plan.skippedDelta || 0);
+		task.seriesEnded = true;
+		void appendDiag({ event: "dispatch.repeat-series-end", taskId: task.id, seriesId: task.seriesId ?? null, skipped: task.skipped, total: task.seriesTotal ?? null });
+		return null;
+	}
+	const next = buildNextRepeatTask(state, task, plan);
+	state.tasks.push(next);
+	void appendDiag({ event: "dispatch.repeat-next", taskId: task.id, nextTaskId: next.id, occurrence: next.occurrence, skippedDelta: plan.skippedDelta || 0, scheduledAt: next.scheduledAt, targetMode: next.targetMode });
+	return next;
 }
 
 /** 取消时把"队列自有会话"的标题纯代码改成 已取消：任务 #N (不调模型、不改内容、不删会话)。 */
@@ -1303,9 +1635,11 @@ async function renameQueueSessionForCancel(task) {
 	}
 }
 
-	async function createTaskSession(cwd) {
+	async function createTaskSession(cwd, model = null) {
 		const sessionId = `session-${randomUUID()}`;
-		const defaultModel = ctx.get?.("agentDefaultModel")?.currentSelection?.() ?? {};
+		// v0.16.0: 派发模型覆盖时把 provider/model/reasoningEffort 带进 agentOptions（未覆盖则沿用宿主新会话默认）。
+		const defaultModel = hostDefaultSelection() ?? {};
+		const chosen = model && model.provider && model.model ? model : defaultModel;
 		const presets = ctx.get?.("agentPresets");
 		let agentPreset;
 		if (presets) {
@@ -1316,8 +1650,9 @@ async function renameQueueSessionForCancel(task) {
 		const handle = await ctx.agents.create({
 			sessionId,
 			agentOptions: {
-				...(defaultModel.provider ? { provider: defaultModel.provider } : {}),
-				...(defaultModel.model ? { model: defaultModel.model } : {})
+				...(chosen.provider ? { provider: chosen.provider } : {}),
+				...(chosen.model ? { model: chosen.model } : {}),
+				...(chosen.reasoningEffort ? { reasoningEffort: chosen.reasoningEffort } : {})
 			},
 			meta: {
 				cwd,
@@ -1396,7 +1731,7 @@ async function renameQueueSessionForCancel(task) {
 	// 产生真实 turn/start → 侧边栏可见、离开不消失、不会被 connectWorkspace 当
 	// 新会话复用。确认 turn 只回一句"已创建, 等待派发", 不执行任何操作。
 	// config.ownSession=true 时保留 v0.3.0 行为: 排队即新建专属会话。
-	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null }) {
+	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null, repeat = null, deferToOffpeak = false, model = null, template = null, targetMode = null }) {
 		const explicit = explicitSessionId ?? null;
 		// v0.8.4: 只给 sessionId 的调用方 (高峰期客户端拦截 RPC add) 内部反查 live agent ——
 		// 否则拿不到 session ⇒ blank 判定(转正) 与队列横幅都会静默丢失
@@ -1404,15 +1739,45 @@ async function renameQueueSessionForCancel(task) {
 		const session = agent?.session;
 		// v0.7.0: RPC add (客户端错峰拦截) 无 agent 但带明确 sessionId → 优先用显式会话绑定
 		const sessionId = explicit ?? agent?.id ?? session?.id ?? null;
+		// v0.16.0: 入队时捕获"继承模型" —— 绑会话取该会话 agent.model.current()；新建会话取宿主新会话默认；取不到留空。
+		const inheritedModel = (() => {
+			try {
+				if (agent?.model && typeof agent.model.current === "function") {
+					const cur = agent.model.current();
+					const norm = normalizeModelObject(cur);
+					if (norm) return norm;
+				}
+			} catch { /* 读不到 ⇒ 留空（不猜） */ }
+			if (!sessionId) return normalizeModelObject(hostDefaultSelection());
+			return null;
+		})();
+		// v0.16.0: 指定时间重复 —— 只有 trigger=at 才有重复；seriesId/seriesBaseAt/occurrence/skipped 一次定好。
+		const repeatSpec = at && repeat ? { intervalMs: repeat.intervalMs, count: repeat.count === undefined ? null : repeat.count } : null;
 		const task = {
 			id, content, createdAt: new Date().toISOString(), status: "pending",
 			...(sessionId ? { sessionId } : {}),
 			...(at ? { scheduledAt: at } : {}),
 			// v0.6.0: when="restart" → 容器重启后派发 (trigger 字段, 不入 scheduledAt)
-			...(when === "restart" ? { trigger: "restart" } : {})
+			...(when === "restart" ? { trigger: "restart" } : {}),
+			// v0.16.0: 三态目标 / 重复 / 推迟 / 模型 / 模板（全部 additive，缺省键不写 ⇒ 旧行为字节不变）
+			...(targetMode ? { targetMode } : {}),
+			// v0.16.0 裁决（2026-12-05 仲裁）：推迟开关对**任意 trigger=at** 生效（单次与重复都算）；
+			//   发生点推进/跳过仍只对重复任务生效。字段必须在 repeatSpec 之外落盘，否则单次 at 会被丢弃。
+			...(at && deferToOffpeak === true ? { deferToOffpeak: true } : {}),
+			...(repeatSpec ? {
+				repeat: repeatSpec,
+				occurrence: 1,
+				skipped: 0,
+				seriesId: randomUUID(),
+				seriesTotal: repeatSpec.count,
+				seriesBaseAt: at
+			} : {}),
+			...(model ? { model: { ...model } } : {}),
+			...(template ? { template: { ...template } } : {}),
+			...(inheritedModel ? { modelInherited: inheritedModel } : {})
 		};
 		const whenText = at
-			? `于 ${beijingNowString(new Date(at))}`
+			? `于 ${beijingNowString(new Date(at))}${repeatSpec ? ` 起${repeatSummary(repeatSpec)}${deferToOffpeak === true ? "（推迟到低谷）" : ""}` : ""}`
 			: when === "restart"
 				? "容器重启后"
 				: "等低谷时段自动执行";
@@ -1785,6 +2150,17 @@ async function renameQueueSessionForCancel(task) {
 		}
 	});
 
+	// v0.16.0: 旧 settings 文件（schemaVersion 1 / 无字段）自动迁移到 schemaVersion 2（幂等；失败只记 diag，不阻断派发）
+	void migrateDispatchSettingsFile().then((r) => {
+		if (r && r.migrated === true) {
+			ctx.logger?.info?.(`dsh-taskqueue: 派发配置已迁移到 schemaVersion ${r.schemaVersion}（from ${r.from}）`);
+			void appendDiag({ event: "dispatch.settings-migrated", from: r.from, to: r.schemaVersion });
+		} else if (r && r.ok === false) {
+			ctx.logger?.warn?.(`dsh-taskqueue: 派发配置迁移失败（不影响派发）: ${r.reason}`);
+			void appendDiag({ event: "dispatch.settings-migrate-failed", reason: r.reason });
+		}
+	}, () => { /* 迁移异常不影响主流程 */ });
+
 	async function dispatchTask(state, task, agent, opts = {}) {
 		const force = opts.force === true;
 		// E 硬门闩: 自动路径只允许 pending; 历史/终态任务必须人工 force 显式重排 (防任何未来 bug 造成重放)
@@ -1812,12 +2188,19 @@ async function renameQueueSessionForCancel(task) {
 		}
 		// ★批四（2026-11-24 用户要求）: 开头/结尾模板**每次派发前实时读取**（改配置下次派发生效）。
 		//   读取失败/文件损坏 ⇒ 回落默认模板 + 可见 diag，绝不阻断派发（fail-safe）。
-		const dispatchSettingsRes = await readDispatchSettings();
+		//   v0.16.0: tick/runnow 一次读到的 settings 可经 opts.settings 传入（同一轮多任务共用一次读）。
+		const dispatchSettingsRes = opts.settings && typeof opts.settings === "object"
+			? { ok: true, settings: opts.settings, source: "cache", warnings: [] }
+			: await readDispatchSettings();
 		if (!dispatchSettingsRes.ok) {
 			ctx.logger?.warn?.(`dsh-taskqueue: 派发文案配置不可用 (${dispatchSettingsRes.reason}) ⇒ 本次回落默认模板`);
 			void appendDiag({ event: "dispatch.settings-invalid", reason: dispatchSettingsRes.reason, action: "fallback-default" });
 		}
-		const dispatchText = renderDispatchMessage(task, dispatchSettingsRes.settings);
+		// v0.16.0: 派发模型落地（任务覆盖/全局默认 ⇒ 已有会话派发前 select；失败按派发异常抛出，不静默换模型）
+		await applyDispatchModel(agent, task, dispatchSettingsRes.settings);
+		// v0.16.0: 头尾模板层级 —— 任务级 > 类型模板 > 全局默认（字段级回落）
+		const tplResolved = resolveDispatchTemplates(task, dispatchSettingsRes.settings);
+		const dispatchText = renderDispatchMessage(task, { prefix: tplResolved.prefix, suffix: tplResolved.suffix });
 		const message = createUserMessage({
 			// 批四：正文 = 可配置开头模板（默认 `[任务队列] 【自动调度任务 #{id}】 {content}`）+ 可配置结尾模板
 			//   （默认 = 批前 DISPATCH_TRAILING_HINT：要求 agent 首次回答用 session_rename 改标题；空结尾=不追加）。
@@ -1909,6 +2292,11 @@ async function renameQueueSessionForCancel(task) {
 				task.failReason = ft.failReason ?? task.failReason;
 			}
 		} catch { /* 读回失败则按内存状态落盘 */ }
+		// v0.16.0: 指定时间重复 —— 派发成功后若还有发生点, 创建下一条 pending 任务（同一次落盘）。
+		//   · new_once/ session: 复制 sessionId（整条序列复用）；new_each: 清空（下次派发重新建）。
+		//   · 中间漏掉的发生点计入 skipped；次数按发生点计，用尽后序列结束。
+		//   · 人工 force 重排历史任务不推进序列（opts.seriesAdvance=false），避免复活已结束的序列。
+		if (opts.seriesAdvance !== false && (task.status === "dispatched" || task.status === "done")) advanceRepeatSeries(state, task);
 		const ok = await writeState(state);
 		if (!ok) ctx.logger?.warn?.(`dsh-taskqueue: 任务 #${task.id} 已派发但状态落盘失败, 重启后可能重复派发`);
 		ctx.logger?.info?.(`dsh-taskqueue: 已派发任务 #${task.id} 到 agent ${agent.id} (round=${roundId.slice(0, 8)}, by=${task.dispatchedBy})`);
@@ -1997,19 +2385,22 @@ async function renameQueueSessionForCancel(task) {
 		void appendDiag({ event: "dispatch.gate-unavailable", reason: key, action: "skip-all-keep-pending" });
 	}
 	/** 纯代码恢复某会话的 live agent (带默认模型与部署 preset); 失败返回 null, 不落其它会话。 */
-	async function resumeSessionAgent(sessionId) {
+	async function resumeSessionAgent(sessionId, model = null) {
 		if (!sessionId) return null;
 		try {
 			// resume 必须带 agentOptions(provider/model) 和 setup(挂载默认 preset):
 			// 否则恢复出来的 agent 没有 preset(standard-fetch) 组合, 工具集只剩插件工具、
 			// 系统提示词 {{model}} 无值, 无法正常执行。与宿主冷恢复路径
 			// (createApiRemoteAgentResolver + composeAgent) 保持一致。
-			const defaultModel = ctx.get?.("agentDefaultModel")?.currentSelection?.() ?? {};
+			// v0.16.0: 任务有派发模型覆盖时, provider/model/reasoningEffort 一并带进 agentOptions。
+			const defaultModel = hostDefaultSelection() ?? {};
+			const chosen = model && model.provider && model.model ? model : defaultModel;
 			const handle = await ctx.agents.resume?.({
 				resumeSessionId: sessionId,
 				agentOptions: {
-					...(defaultModel.provider ? { provider: defaultModel.provider } : {}),
-					...(defaultModel.model ? { model: defaultModel.model } : {})
+					...(chosen.provider ? { provider: chosen.provider } : {}),
+					...(chosen.model ? { model: chosen.model } : {}),
+					...(chosen.reasoningEffort ? { reasoningEffort: chosen.reasoningEffort } : {})
 				},
 				setup: async (agentCtx) => {
 					// 挂载部署默认 preset (当前 standard-fetch), 恢复的 agent 才能
@@ -2029,13 +2420,15 @@ async function renameQueueSessionForCancel(task) {
 		return null;
 	}
 
-	async function findTargetAgent(state, task) {
+	async function findTargetAgent(state, task, settings = null) {
 		const agents = ctx.agents;
 		const boundId = task?.sessionId ?? state.targetSessionId;
 		if (boundId) {
 			const a = agents.get(boundId);
 			if (a) return a;
-			const restored = await resumeSessionAgent(boundId);
+			// v0.16.0: resume 时把派发模型带进 agentOptions（取不到 settings ⇒ 沿用宿主默认，行为不变）
+			const eff = settings ? dispatchModelOf(task, settings) : null;
+			const restored = await resumeSessionAgent(boundId, eff && eff.source !== "none" ? eff : null);
 			if (restored) return restored;
 		}
 		if (state.targetSessionId && state.targetSessionId !== boundId) {
@@ -2120,13 +2513,38 @@ async function renameQueueSessionForCancel(task) {
 				ctx.logger?.warn?.(`dsh-taskqueue: 批一 b.5 自补偿 — 已请求取消的遗留任务置 cancelled: [${cancelRecovered.join(", ")}]`);
 				void appendDiag({ event: "dispatch.cancel-recovered", taskIds: cancelRecovered, action: "terminal-cancelled-no-redispatch" });
 			}
+			// v0.16.0: 本轮派发用的配置读一次 (模板层级 + 全局模型 + 重复任务的"等低谷"判定口径)
+			let dispatchSettings = (await readDispatchSettings()).settings;
+			// v0.16.0 指定时间重复: **高峰等待期间的发生点推进**（在 due 之前做，保证本轮看到的是推进后的发生点）。
+			//   语义（计划 c.2 ③）：开关开 + 当前高峰 + 已越过下一次发生点 ⇒ 当前发生点推进到最近一次，
+			//   中间发生点计入 skipped 并视为已触发；次数用尽后最后保留的一次仍等到低谷派发。
+			//   ⚠️ 只在 trigger=at 且带 repeat 的任务上生效，不影响等低谷与重启后任务。
+			if (gate.ok && gate.peakEff === true) {
+				for (const t of state.tasks) {
+					if (t.status !== "pending" || t.cancelRequested === true) continue;
+					if (!t.repeat || t.trigger === "restart" || typeof t.scheduledAt !== "string") continue;
+					if (t.deferToOffpeak !== true) continue;
+					if (isTaskLocked(state, t)) continue;
+					if (!(now >= Date.parse(t.scheduledAt))) continue;
+					const adv = repeatHoldAdvance(t, now);
+					if (!adv) continue;
+					const before = t.occurrence;
+					t.occurrence = adv.occurrence;
+					t.skipped = (Number.isInteger(t.skipped) ? t.skipped : 0) + adv.skippedDelta;
+					t.scheduledAt = adv.scheduledAt;
+					changed = true;
+					void appendDiag({ event: "dispatch.repeat-hold-advance", taskId: t.id, from: before, to: t.occurrence, skippedDelta: adv.skippedDelta, scheduledAt: t.scheduledAt, seriesId: t.seriesId ?? null });
+				}
+			}
 			// 时间到达条件（blocked 判定在下面逐任务做，不在这里）；--at 只看时间（b.1: 指定时间任务不受等待规则影响）
+			// v0.16.0: 指定时间 + 重复 + deferToOffpeak ⇒ 高峰时**不派发**，保留发生点等低谷（不阻塞其它任务）。
 			const due = (autoDisabled || !gate.ok) ? [] : state.tasks.filter((t) => t.status === "pending"
 				&& t.cancelRequested !== true
 				&& !isTaskLocked(state, t)
 				&& (t.trigger === "restart"
 					? (t.armed === true)
-					: (t.scheduledAt ? now >= Date.parse(t.scheduledAt) : true)));
+					: (t.scheduledAt ? (now >= Date.parse(t.scheduledAt)
+						&& !(t.deferToOffpeak === true && gate.peakEff === true)) : true)));
 			if (autoDisabled) reportGateUnavailable(`auto-disabled:${autoDisabledReason ?? "unknown"}`);
 			else if (!gate.ok) reportGateUnavailable(gate.reason);
 			let blockedBound = 0, blockedTarget = 0;
@@ -2142,11 +2560,12 @@ async function renameQueueSessionForCancel(task) {
 						continue;
 					}
 					// ①b 面板新建会话任务: 入队不建会话, 首次到点派发时才创建 (随后按真实落点复核)
-					if (task.targetMode === "new" && !task.sessionId) {
-						await ensureDeferredSession(state, task);
-						changed = true;
+					//     v0.16.0: 三态 —— new_once 首次建后复用; new_each 每次派发前清掉上一次并新建。
+					if (task.targetMode === "new" || task.targetMode === "new_once" || task.targetMode === "new_each") {
+						const created = await ensureDispatchSession(state, task, dispatchSettings);
+						if (created) changed = true;
 					}
-					const agent = await findTargetAgent(state, task);
+					const agent = await findTargetAgent(state, task, dispatchSettings);
 					if (!agent) continue; // 该任务无可用会话, 下次再试 (armed 保留, 下轮可派发时继续找)
 					// ② 可发后**复核实际落点**：落点被 blocked ⇒ 保持 pending 不投递（宁可不发，不可错发）
 					if (!atTask && isDispatchBlocked({ mode: gate.mode, peakEff: gate.peakEff, sessionId: agent.id })) {
@@ -2156,7 +2575,7 @@ async function renameQueueSessionForCancel(task) {
 					}
 					// ③ 真正尝试派发即消费"重启已就绪"标记 (每次重启只尝试一次)
 					if (task.trigger === "restart" && task.armed === true) { delete task.armed; delete task.armedAt; changed = true; }
-					const sent = await dispatchTask(state, task, agent);
+					const sent = await dispatchTask(state, task, agent, { settings: dispatchSettings });
 					if (sent) changed = true;
 				} catch (err) {
 					// E 熔断: 派发异常 → 任务失败计数 + 全局连续异常计数(按异常次数累加); 达限即停发
@@ -2998,11 +3417,18 @@ async function renameQueueSessionForCancel(task) {
 			return await mutateState(async (state) => {
 				const t = state.tasks.find((x) => x.id === args.id && (x.status === "pending" || force));
 				if (!t) throw new Error(`未找到排队中的任务 #${args.id} (历史/终态任务需 force=true)`);
-				if (t.status !== "pending") requeueForManualForce(t);
+				const wasTerminal = t.status !== "pending";
+				if (wasTerminal) requeueForManualForce(t);
 				if (isTaskLocked(state, t)) throw new Error(`任务 #${args.id} 正在编辑中, 暂不能派发 (保存或取消编辑后再试)`);
-				const agent = await findTargetAgent(state, t);
+				const settingsNow = (await readDispatchSettings()).settings;
+				const tmode = normalizeTargetMode(t);
+				if (tmode !== "session" && (tmode === "new_each" || !t.sessionId)) {
+					try { await ensureDispatchSession(state, t, settingsNow); }
+					catch (err) { throw new Error(`创建任务会话失败: ${String(err?.message ?? err)}`); }
+				}
+				const agent = await findTargetAgent(state, t, settingsNow);
 				if (!agent) return { text: `任务 #${t.id} 绑定会话已离线且无兜底会话, 保持排队` };
-				await dispatchTask(state, t, agent, { force: true });
+				await dispatchTask(state, t, agent, { force: true, settings: settingsNow, seriesAdvance: !wasTerminal });
 				// v0.4.2: 派发反馈注入横幅卡片 (完整内容)
 				appendQueueBanner(exec?.agent?.session, {
 					anchorSeq: anchorSeqFor(exec?.agent?.session),
@@ -3041,6 +3467,8 @@ async function renameQueueSessionForCancel(task) {
 				const windowsNow = await resolveWindows();
 				const modeNow = await readMode();
 				const peak = effectivePeak(modeNow, windowsNow);
+				const settingsNow = (await readDispatchSettings()).settings;
+				const hostSel = hostDefaultSelection();
 				cleanupStaleLocks(state);
 				const tasks = state.tasks.map((t) => ({
 					id: t.id,
@@ -3054,9 +3482,23 @@ async function renameQueueSessionForCancel(task) {
 					sessionShort: shortSession(t.sessionId),
 					// 2026-12-04 面板扩展: 目标模式与完整会话 id (面板要回填编辑与"待创建"标记; 旧消费方忽略新增键)
 					sessionId: t.sessionId ?? null,
-					targetMode: t.targetMode ?? null,
-					deferredSession: t.targetMode === "new" && !t.sessionId,
+					// v0.16.0: targetMode 三值（旧 "new" 读作 new_once；无该字段按有无 sessionId 归一）
+					targetMode: normalizeTargetMode(t),
+					deferredSession: normalizeTargetMode(t) !== "session" && !t.sessionId,
 					ownedSession: !!(t.ownSession === true || t.taskSession === true), // 队列自有会话 (取消时改名)
+					// v0.16.0 只读回显: 重复参数 / 推迟开关 / 已发生点与已跳过数 / 序列标识 / 任务级模型与模板 / 实际派发模型
+					repeat: t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,
+					repeatText: t.repeat ? repeatSummary(t.repeat) : "",
+					deferToOffpeak: t.deferToOffpeak === true,
+					occurrence: Number.isInteger(t.occurrence) ? t.occurrence : (t.repeat ? 1 : null),
+					skipped: Number.isInteger(t.skipped) ? t.skipped : (t.repeat ? 0 : null),
+					seriesId: t.seriesId ?? null,
+					seriesTotal: t.seriesTotal ?? (t.repeat ? (t.repeat.count ?? null) : null),
+					sessionSerial: Number.isInteger(t.sessionSerial) ? t.sessionSerial : null,
+					model: t.model ? { ...t.model } : null,
+					modelInherited: t.modelInherited ? { ...t.modelInherited } : null,
+					template: t.template ? { ...t.template } : null,
+					effectiveModel: (() => { const m = resolveEffectiveModel(t, settingsNow, hostSel); return { ...m, text: effectiveModelText(m) }; })(),
 					// ★批5 `T27`：RPC `list` 带上 `dropCause`（`"restart"`／`"removed"`／缺省 `null`）——
 					//   消费侧**早已在位**（`dsh-notice-banner` 队列面板 `lib/client.js:2124`：`status==="cancelled" && dropCause==="restart"` ⇒ 标签「已取消 · 重启丢弃」）
 					//   ⇒ 只增服务端一侧，**不改 notice-banner**；缺省 `null` 显式给键（形状恒在，`E22`）
@@ -3068,7 +3510,7 @@ async function renameQueueSessionForCancel(task) {
 							? (isDispatchBlocked({ mode: modeNow, peakEff: peak, sessionId: t.sessionId ?? state.targetSessionId }) ? "重启后 · 等低谷" : "重启后 · 待派发")
 							: "等待容器重启")
 						: (t.scheduledAt
-							? `定于 ${beijingNowString(new Date(t.scheduledAt)).slice(5, 16)}`
+							? `定于 ${beijingNowString(new Date(t.scheduledAt)).slice(5, 16)}${t.repeat ? ` · ${repeatSummary(t.repeat)}` : ""}${t.repeat && t.deferToOffpeak === true ? " · 推迟到低谷" : ""}`
 							: (isDispatchBlocked({ mode: modeNow, peakEff: peak, sessionId: t.sessionId ?? state.targetSessionId }) ? "等低谷" : "立即派发")),
 					locked: isTaskLocked(state, t) // v0.4.3: 编辑锁标记 (客户端显示"编辑中")
 				}));
@@ -3089,8 +3531,13 @@ async function renameQueueSessionForCancel(task) {
 				const hasContent = !!payload && Object.prototype.hasOwnProperty.call(payload, "content");
 				const hasTrigger = !!payload && Object.prototype.hasOwnProperty.call(payload, "trigger");
 				const hasTarget = !!payload && Object.prototype.hasOwnProperty.call(payload, "target");
-				if (!hasContent && !hasTrigger && !hasTarget) {
-					return { ok: false, error: { code: "bad-request", message: "需要 content / trigger / target 至少一项" } };
+				// v0.16.0: 新增载荷（全部 additive：不传 = 不改动该字段）
+				const hasRepeat = !!payload && Object.prototype.hasOwnProperty.call(payload, "repeat");
+				const hasDefer = !!payload && Object.prototype.hasOwnProperty.call(payload, "deferToOffpeak");
+				const hasModel = !!payload && Object.prototype.hasOwnProperty.call(payload, "model");
+				const hasTemplate = !!payload && Object.prototype.hasOwnProperty.call(payload, "template");
+				if (!hasContent && !hasTrigger && !hasTarget && !hasRepeat && !hasDefer && !hasModel && !hasTemplate) {
+					return { ok: false, error: { code: "bad-request", message: "需要 content / trigger / target / repeat / deferToOffpeak / model / template 至少一项" } };
 				}
 				let content = null;
 				if (hasContent) {
@@ -3107,6 +3554,21 @@ async function renameQueueSessionForCancel(task) {
 					targetRes = normalizePanelTarget(payload);
 					if (targetRes.error) return { ok: false, error: { code: "bad-request", message: targetRes.error } };
 				}
+				let repeatRes = { repeat: null, error: null };
+				if (hasRepeat) {
+					repeatRes = normalizeRepeatPayload(payload.repeat);
+					if (repeatRes.error) return { ok: false, error: { code: "bad-request", message: repeatRes.error } };
+				}
+				let modelRes = { model: null, error: null };
+				if (hasModel) {
+					modelRes = validateModelPayload(payload.model);
+					if (modelRes.error) return { ok: false, error: { code: "bad-request", message: modelRes.error } };
+				}
+				let templateRes = { template: null, error: null };
+				if (hasTemplate) {
+					templateRes = normalizeTaskTemplate(payload.template);
+					if (templateRes.error) return { ok: false, error: { code: "bad-request", message: templateRes.error } };
+				}
 				return await mutateState(async (state) => {
 					const t = state.tasks.find((x) => x.id === id && x.status === "pending");
 					if (!t) return { ok: false, error: { code: "not-found", message: `未找到排队中的任务 #${id}` } };
@@ -3115,6 +3577,8 @@ async function renameQueueSessionForCancel(task) {
 						if (trigRes.trigger === "at") { t.scheduledAt = trigRes.at; delete t.trigger; }
 						else if (trigRes.trigger === "restart") { t.trigger = "restart"; delete t.scheduledAt; }
 						else { delete t.trigger; delete t.scheduledAt; }
+						// 换触发方式 ⇒ 重复与推迟只对指定时间有意义，一并清掉（如实不残留死字段）
+						if (trigRes.trigger !== "at") { delete t.repeat; delete t.occurrence; delete t.skipped; delete t.seriesId; delete t.seriesTotal; delete t.seriesBaseAt; delete t.deferToOffpeak; }
 					}
 					if (targetRes.target) {
 						if (targetRes.target.mode === "session") {
@@ -3125,15 +3589,58 @@ async function renameQueueSessionForCancel(task) {
 							delete t.ownSession;
 							delete t.confirmMessageId;
 							delete t.taskSession;
-							t.targetMode = "new";
+							delete t.sessionSerial;
+							t.targetMode = targetRes.target.mode; // new_once | new_each
 							t.cwd = t.cwd ?? process.cwd();
 						}
+					}
+					if (hasRepeat) {
+						if (repeatRes.repeat) {
+							if (!t.scheduledAt) return { ok: false, error: { code: "bad-request", message: "repeat 只对 trigger=at（指定时间）开放" } };
+							const same = !!t.repeat && t.repeat.intervalMs === repeatRes.repeat.intervalMs && (t.repeat.count ?? null) === (repeatRes.repeat.count ?? null);
+							t.repeat = repeatRes.repeat;
+							if (!same) {
+								// 间隔/次数变了 ⇒ 序列重新起算（发生点从当前 scheduledAt 重新计数）
+								t.occurrence = 1;
+								t.skipped = 0;
+								t.seriesId = t.seriesId ?? randomUUID();
+								t.seriesTotal = repeatRes.repeat.count;
+								t.seriesBaseAt = t.scheduledAt;
+								delete t.seriesEnded;
+							}
+						} else {
+							delete t.repeat; delete t.occurrence; delete t.skipped; delete t.seriesId; delete t.seriesTotal; delete t.seriesBaseAt; delete t.deferToOffpeak;
+						}
+					}
+					if (hasDefer) {
+						if (payload.deferToOffpeak === true) {
+							if (!t.scheduledAt) return { ok: false, error: { code: "bad-request", message: "deferToOffpeak 只对 trigger=at（指定时间）开放" } };
+							t.deferToOffpeak = true;
+						} else delete t.deferToOffpeak;
+					}
+					if (hasModel) {
+						if (modelRes.model) t.model = modelRes.model;
+						else delete t.model;
+					}
+					if (hasTemplate) {
+						const settingsNow = (await readDispatchSettings()).settings;
+						if (templateRes.template) {
+							const probeTask = { ...t, template: templateRes.template };
+							const composed = resolveDispatchTemplates(probeTask, settingsNow);
+							const v = validateDispatchTemplates({ prefix: composed.prefix, suffix: composed.suffix });
+							if (!v.ok) return { ok: false, error: { code: "bad-request", message: `任务级模板校验失败: ${v.errors.join("；")}` } };
+							t.template = templateRes.template;
+						} else delete t.template;
 					}
 					if (state.locks) delete state.locks[id]; // 保存成功即释放编辑锁
 					return { ok: true, value: {
 						id: t.id, content: t.content,
 						trigger: t.trigger ?? null, scheduledAt: t.scheduledAt ?? null,
-						targetMode: t.targetMode ?? null, sessionId: t.sessionId ?? null
+						targetMode: normalizeTargetMode(t), sessionId: t.sessionId ?? null,
+						repeat: t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,
+						deferToOffpeak: t.deferToOffpeak === true,
+						model: t.model ?? null,
+						template: t.template ?? null
 					} };
 				});
 			}
@@ -3156,17 +3663,21 @@ async function renameQueueSessionForCancel(task) {
 				return await mutateState(async (state) => {
 					const t = state.tasks.find((x) => x.id === id && (x.status === "pending" || force));
 					if (!t) return { ok: false, error: { code: "not-found", message: `未找到排队中的任务 #${id}` } };
-					if (t.status !== "pending") requeueForManualForce(t);
+					const wasTerminal = t.status !== "pending";
+					if (wasTerminal) requeueForManualForce(t);
 					if (isTaskLocked(state, t)) {
 						return { ok: false, error: { code: "locked", message: `任务 #${id} 正在编辑中, 暂不能派发 (保存或取消编辑后再试)` } };
 					}
-					if (t.targetMode === "new" && !t.sessionId) {
-						try { await ensureDeferredSession(state, t); }
+					const settingsNow = (await readDispatchSettings()).settings;
+					const tmode = normalizeTargetMode(t);
+					if (tmode !== "session" && (tmode === "new_each" || !t.sessionId)) {
+						try { await ensureDispatchSession(state, t, settingsNow); }
 						catch (err) { return { ok: false, error: { code: "session-create-failed", message: `创建任务会话失败: ${String(err?.message ?? err)}` } }; }
 					}
-					const agent = await findTargetAgent(state, t);
+					const agent = await findTargetAgent(state, t, settingsNow);
 					if (!agent) return { ok: false, error: { code: "unavailable", message: "任务绑定会话已离线且无兜底会话, 稍后再试" } };
-					await dispatchTask(state, t, agent, { force: true });
+					// v0.16.0: 人工「立即派发」照常推进重复序列（历史/终态任务 force 重排不推进，避免复活已结束的序列）
+					await dispatchTask(state, t, agent, { force: true, settings: settingsNow, seriesAdvance: !wasTerminal });
 					// 段Q（#A117 §3 口径表 v3）：**面板按钮「立即派发」⇒ 独立卡**（唯一例外）。
 					appendQueueBanner(agent?.session, {
 						taskId: id,
@@ -3308,6 +3819,7 @@ async function renameQueueSessionForCancel(task) {
 			// config.set {prefix?, suffix?} → { settings, warnings } | { ok:false, error }
 			case "config.get": {
 				const r = await readDispatchSettings();
+				const hostSel = normalizeModelObject(hostDefaultSelection());
 				return { ok: true, value: {
 					settings: r.settings,
 					defaults: { ...DISPATCH_TEMPLATE_DEFAULTS },
@@ -3316,18 +3828,43 @@ async function renameQueueSessionForCancel(task) {
 					schemaVersion: DISPATCH_SETTINGS_SCHEMA,
 					source: r.source,
 					warnings: r.warnings ?? [],
-					invalid: r.ok ? null : r.reason
+					invalid: r.ok ? null : r.reason,
+					// v0.16.0 additive: 类型模板键集 / 当前宿主新会话默认（"跟随宿主"的显示基准）/ 档位取值
+					templateTypes: DISPATCH_TEMPLATE_TYPES,
+					hostDefault: hostSel,
+					efforts: MODEL_EFFORTS,
+					modelSource: r.settings.model ? "file" : "host",
+					legacySchema: r.legacySchema ?? null
 				} };
 			}
 			case "config.set": {
 				const patch = {};
 				if (payload && Object.prototype.hasOwnProperty.call(payload, "prefix")) patch.prefix = typeof payload.prefix === "string" ? payload.prefix : String(payload.prefix ?? "");
 				if (payload && Object.prototype.hasOwnProperty.call(payload, "suffix")) patch.suffix = typeof payload.suffix === "string" ? payload.suffix : String(payload.suffix ?? "");
-				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "需要 prefix 或 suffix（字符串）" } };
+				// v0.16.0: templates（三类，逐字段收窄）/ model（null = 恢复跟随宿主）
+				if (payload && Object.prototype.hasOwnProperty.call(payload, "templates")) {
+					if (payload.templates !== null && (typeof payload.templates !== "object" || Array.isArray(payload.templates))) {
+						return { ok: false, error: { code: "bad-request", message: "templates 必须是对象（或 null 表示全部恢复默认）" } };
+					}
+					patch.templates = payload.templates;
+				}
+				if (payload && Object.prototype.hasOwnProperty.call(payload, "model")) {
+					const m = validateModelPayload(payload.model);
+					if (m.error) return { ok: false, error: { code: "bad-request", message: m.error } };
+					patch.model = m.model;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "需要 prefix / suffix / templates / model 至少一项" } };
 				const r = await writeDispatchSettings(patch);
 				if (!r.ok) return { ok: false, error: r.error };
 				void appendDiag({ event: "dispatch.settings-set", fields: Object.keys(patch), prefixLen: r.settings.prefix.length, suffixLen: r.settings.suffix.length, warnings: (r.warnings ?? []).length });
-				return { ok: true, value: { settings: r.settings, defaults: { ...DISPATCH_TEMPLATE_DEFAULTS }, warnings: r.warnings ?? [] } };
+				return { ok: true, value: {
+					settings: r.settings,
+					defaults: { ...DISPATCH_TEMPLATE_DEFAULTS },
+					warnings: r.warnings ?? [],
+					hostDefault: normalizeModelObject(hostDefaultSelection()),
+					modelSource: r.settings.model ? "file" : "host",
+					schemaVersion: DISPATCH_SETTINGS_SCHEMA
+				} };
 			}
 			case "add": {
 				const content = typeof payload?.content === "string" ? payload.content.trim() : "";
@@ -3347,16 +3884,41 @@ async function renameQueueSessionForCancel(task) {
 				}
 				const at = trigRes.trigger === "at" ? trigRes.at : null;
 				const when = trigRes.trigger === "restart" ? "restart" : null;
+				// v0.16.0 新增载荷（additive）：repeat / deferToOffpeak / model / template
+				const hasRepeat = !!payload && Object.prototype.hasOwnProperty.call(payload, "repeat");
+				const hasDefer = !!payload && Object.prototype.hasOwnProperty.call(payload, "deferToOffpeak");
+				const hasModel = !!payload && Object.prototype.hasOwnProperty.call(payload, "model");
+				const hasTemplate = !!payload && Object.prototype.hasOwnProperty.call(payload, "template");
+				const repeatRes = hasRepeat ? normalizeRepeatPayload(payload.repeat) : { repeat: null, error: null };
+				if (repeatRes.error) return { ok: false, error: { code: "bad-request", message: repeatRes.error } };
+				if (repeatRes.repeat && trigRes.trigger !== "at") {
+					return { ok: false, error: { code: "bad-request", message: "repeat 只对 trigger=at（指定时间）开放" } };
+				}
+				const modelRes = hasModel ? validateModelPayload(payload.model) : { model: null, error: null };
+				if (modelRes.error) return { ok: false, error: { code: "bad-request", message: modelRes.error } };
+				const templateRes = hasTemplate ? normalizeTaskTemplate(payload.template) : { template: null, error: null };
+				if (templateRes.error) return { ok: false, error: { code: "bad-request", message: templateRes.error } };
+				if (hasDefer && payload.deferToOffpeak === true && trigRes.trigger !== "at") {
+					return { ok: false, error: { code: "bad-request", message: "deferToOffpeak 只对 trigger=at（指定时间）开放" } };
+				}
 				return await mutateState(async (state) => {
-					const id = state.tasks.length ? Math.max(...state.tasks.map((t) => t.id)) + 1 : 1;
+					const id = nextTaskId(state);
 					// 绑客户端传来的会话: 先查 live agent (有则走完整入队含转正/横幅), 无则仅绑会话 id
 					const agent = sessionId ? ctx.agents?.get?.(sessionId) ?? null : null;
-					const r = await enqueueTask({ state, id, content, at, when, agent, sessionId, panelTarget: targetRes.target ? targetRes.target.mode : null });
+					const r = await enqueueTask({
+						state, id, content, at, when, agent, sessionId,
+						panelTarget: targetRes.target ? targetRes.target.mode : null,
+						targetMode: targetRes.target ? targetRes.target.mode : null,
+						repeat: repeatRes.repeat,
+						deferToOffpeak: hasDefer && payload.deferToOffpeak === true,
+						model: modelRes.model,
+						template: templateRes.template
+					});
 					const t = state.tasks.find((x) => x.id === id);
 					if (t && targetRes.target) {
 						t.targetMode = targetRes.target.mode;
-						if (targetRes.target.mode === "new") {
-							// 面板"新建会话"任务: 入队不建会话, 到点派发时才建 (ensureDeferredSession)
+						if (targetRes.target.mode !== "session") {
+							// 面板"新建会话"任务: 入队不建会话, 到点派发时才建 (ensureDispatchSession)
 							delete t.sessionId;
 							delete t.ownSession;
 							delete t.taskSession;
@@ -3364,8 +3926,22 @@ async function renameQueueSessionForCancel(task) {
 							t.cwd = t.cwd ?? process.cwd();
 						}
 					}
+					if (t && templateRes.template) {
+						// 任务级模板保存前按"任务 > 类型 > 全局"组合后校验（与 batch 4 的 validateDispatchTemplates 同口径）
+						const settingsNow = (await readDispatchSettings()).settings;
+						const composed = resolveDispatchTemplates(t, settingsNow);
+						const v = validateDispatchTemplates({ prefix: composed.prefix, suffix: composed.suffix });
+						if (!v.ok) return { ok: false, error: { code: "bad-request", message: `任务级模板校验失败: ${v.errors.join("；")}` } };
+					}
 					// v0.8.4: 回传 engaged (blank 会话已发转正确认 turn) —— 客户端诊断用, 也可远程确证防串台机制生效
-					return { ok: true, value: { id: r.id, when: r.when, engaged: r.engaged === true, targetMode: t?.targetMode ?? null } };
+					return { ok: true, value: {
+						id: r.id, when: r.when, engaged: r.engaged === true,
+						targetMode: t ? normalizeTargetMode(t) : null,
+						repeat: t && t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,
+						deferToOffpeak: t ? t.deferToOffpeak === true : false,
+						model: t?.model ?? null,
+						template: t?.template ?? null
+					} };
 				});
 			}
 			default:
