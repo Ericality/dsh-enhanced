@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-tree",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "会话树用量聚合库：按父会话血缘汇总子 agent 的用量与费用，只读零依赖。",
   "type": "module",
   "main": "lib/index.js",

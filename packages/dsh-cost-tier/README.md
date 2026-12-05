@@ -8,7 +8,7 @@ Peak and off-peak pricing rules for DSH cost plugins.
 ## 安装
 
 ```sh
-npm i @ericality/dsh-cost-tier@0.1.1
+npm i @ericality/dsh-cost-tier@0.1.2
 ```
 
 本包不注册插件、不含客户端 bundle；随依赖它的插件自动带入，也可在 profile 顶层显式安装以钉版本（保持单实例）；消费方应使用动态 `import()` 加载并处理失败。

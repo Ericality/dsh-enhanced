@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-quick-insert",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "输入框上方的快捷插入按钮行，点击把文本插入光标处；按钮列表在插件配置页维护。",
   "type": "module",
   "main": "lib/index.js",

@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-bg-image",
-  "version": "8.1.1",
+  "version": "8.1.2",
   "description": "页面背景壁纸：每日图片、文件夹随机与自定义图片，服务端保存且各浏览器一致。",
   "type": "module",
   "main": "lib/index.js",

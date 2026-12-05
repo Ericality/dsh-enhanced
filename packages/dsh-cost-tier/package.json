@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-tier",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "时段规则库：高峰与低谷判定、节假日表与官方定价页锚点解析，纯函数零依赖。",
   "type": "module",
   "main": "lib/index.js",

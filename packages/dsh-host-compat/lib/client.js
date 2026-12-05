@@ -155,6 +155,40 @@ window.__ModuleLoader__.load({
 					".hc-sw:disabled{opacity:.5;cursor:default}",
 					".hc-sw i{display:block;width:16px;height:16px;border-radius:999px;background:#fff;transform:translate(0,0);transition:transform .15s}",
 					".hc-sw[aria-checked=\"true\"] i{transform:translate(16px,0)}",
+					// ---------- ★0.1.17 助手模式（B 线）：总开关 + 非官方插件逐项屏蔽 ----------
+					".hc-as{--hc-as-accent:var(--lp-accent,#818cf8);display:flex;flex-direction:column;gap:10px;min-width:0}",
+					".hc-as-master{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));border-radius:10px;padding:11px 12px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.05));min-width:0}",
+					".hc-as-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px}",
+					".hc-as-t{font-size:13px;font-weight:600;line-height:19px;color:var(--dsw-alias-label-primary,#eceff4)}",
+					".hc-as-d{font-size:11.5px;line-height:1.7;color:var(--dsw-alias-label-tertiary,#9aa3b2)}",
+					".hc-as-state{font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary,#9aa3b2);font-variant-numeric:tabular-nums}",
+					".hc-as-state[data-on=\"1\"]{color:color-mix(in srgb,var(--hc-as-accent) 72%,var(--dsw-alias-label-secondary,#9aa3b2))}",
+					".hc-as-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));border-radius:10px;overflow:hidden;min-width:0}",
+					".hc-as-row{display:flex;align-items:flex-start;gap:10px;padding:9px 11px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.05));min-width:0}",
+					".hc-as-row+.hc-as-row{border-top:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22))}",
+					".hc-as-rowmain{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}",
+					".hc-as-rowline{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}",
+					".hc-as-name{font-size:12.5px;font-weight:600;line-height:18px;overflow-wrap:anywhere}",
+					".hc-as-ver{flex:none;font-size:10.5px;line-height:16px;color:var(--dsw-alias-label-tertiary,#9aa3b2);font-variant-numeric:tabular-nums}",
+					".hc-as-badge{flex:none;font-size:10px;line-height:16px;border-radius:5px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));color:var(--dsw-alias-label-secondary,#9aa3b2);background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.14))}",
+					".hc-as-badge[data-kind=\"tools\"]{border-color:color-mix(in srgb,var(--hc-as-accent) 40%,transparent);color:var(--hc-as-accent);background:color-mix(in srgb,var(--hc-as-accent) 10%,transparent)}",
+					".hc-as-badge[data-kind=\"warn\"]{border-color:color-mix(in srgb,#f59e0b 45%,transparent);color:#b45309;background:color-mix(in srgb,#f59e0b 10%,transparent)}",
+					".hc-as-desc{font-size:11px;line-height:1.65;color:var(--dsw-alias-label-tertiary,#9aa3b2);overflow-wrap:anywhere}",
+					".hc-as-tools{font-size:10.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary,#9aa3b2);overflow-wrap:anywhere}",
+					".hc-as-foot{font-size:10.5px;line-height:1.7;color:var(--dsw-alias-label-tertiary,#9aa3b2);margin:0;overflow-wrap:anywhere}",
+					".hc-as-err{font-size:11.5px;line-height:1.7;color:#b45309;overflow-wrap:anywhere}",
+					/* 开关：qc-sw 式；未勾选=中性轨道+灰色滑块，勾选=本插件强调色轨道+白色滑块+白色勾；浅色主题下强调色略压深保证对比 */
+					".hc-asw{box-sizing:border-box;flex:none;position:relative;width:44px;height:24px;padding:0;border-radius:999px;cursor:pointer;border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.16));transition:background .15s,border-color .15s}",
+					".hc-asw:before{content:\"\";position:absolute;left:10px;top:50%;width:9px;height:5px;border-left:2px solid transparent;border-bottom:2px solid transparent;transform:translateY(-65%) rotate(-45deg);transition:border-color .15s}",
+					".hc-asw i{display:block;position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:999px;background:var(--dsw-alias-label-tertiary,#8b97a8);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+					".hc-asw[aria-checked=\"true\"]{background:var(--hc-as-accent);border-color:var(--hc-as-accent)}",
+					".hc-asw[aria-checked=\"true\"]:before{border-left-color:#fff;border-bottom-color:#fff}",
+					".hc-asw[aria-checked=\"true\"] i{left:22px;background:#fff}",
+					".hc-asw:disabled{opacity:.45;cursor:default}",
+					".hc-asw:focus-visible{outline:2px solid var(--hc-as-accent);outline-offset:2px}",
+					"body[data-ds-dark-theme] .hc-asw:not([aria-checked=\"true\"]){background:rgba(255,255,255,.16)}",
+					"body:not([data-ds-dark-theme]) .hc-asw[aria-checked=\"true\"]{background:color-mix(in srgb,var(--hc-as-accent) 80%,#000);border-color:color-mix(in srgb,var(--hc-as-accent) 80%,#000)}",
+					"@media (max-width:480px){.hc-as-rowline{gap:5px}.hc-as-state{font-size:10.5px}}",
 					".hc-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));margin:0 0 12px;min-width:0}",
 					".hc-tab{box-sizing:border-box;font:inherit;font-size:12.5px;font-weight:600;line-height:18px;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#9aa3b2);cursor:pointer;flex:none}",
 					".hc-tab:hover{color:var(--dsw-alias-label-primary,#eceff4)}",
@@ -1265,11 +1299,149 @@ window.__ModuleLoader__.load({
 		function makeEntryCard(runtime, Card, SwitchComp) {
 			return function EntryCard(props) { return pph(React.Fragment, null, [pph(SwitchComp, { key: "entry" }), pph(Card, Object.assign({}, props, { key: "card", runtime: runtime }))]); };
 		}
-		function makePanelPage(runtime, EntryCard, EntrySwitch, Icon) {
+		/* ═══ ★0.1.17 助手模式（B 线）：非官方插件屏蔽配置 runtime 与 pane ═══
+		   数据源 = 本插件自有端点 assistant.get / assistant.set（/api/host-compat/*；失败回落旧通道）。
+		   配置落 host-compat 的 ui.json 的 assistant 键（主入口写、preset 限制插件读同一文件）。
+		   语义：总开关关闭 ⇒ 不做任何屏蔽；开启 ⇒ 默认屏蔽全部非官方插件工具，逐项可手动开启。 */
+		function createAssistantRuntime(ctx) {
+			var state = { phase: "idle", error: null, busy: false, data: null };
+			var subs = new Set();
+			function emit() { subs.forEach(function (fn) { try { fn(state); } catch (e) { /* 单个订阅者异常不影响其它 */ } }); }
+			function call(method, payload) {
+				var conn = null;
+				try { conn = ctx.get("connection"); } catch (e) { conn = null; }
+				var rpc = conn && conn.rpc;
+				if (!rpc || typeof rpc.call !== "function") return Promise.resolve({ ok: false, error: { code: "unavailable", message: "connection 服务不可用" } });
+				var callApi = function () { return rpc.call("/api", "host-compat/" + method, payload || {}); };
+				var callLegacy = function () { return rpc.call("/host-compat", method, payload || {}); };
+				return Promise.resolve().then(callApi).catch(function () { return callLegacy(); }).then(function (res) {
+					return res && typeof res === "object" ? res : { ok: false, error: { code: "bad-response" } };
+				}).catch(function (err) { return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } }; });
+			}
+			function applyResult(res) {
+				if (res && res.ok && res.value) state = { phase: "ready", error: null, busy: false, data: res.value };
+				else {
+					var err = (res && res.error) || { code: "unknown", message: "" };
+					state = { phase: state.data ? "ready" : "error", error: { code: String(err.code || "unknown"), message: String(err.message || "") }, busy: false, data: state.data };
+				}
+				emit();
+				return res;
+			}
+			function save(patch) {
+				if (state.busy) return Promise.resolve({ ok: false, error: { code: "busy", message: "" } });
+				state = { phase: state.phase, error: state.error, busy: true, data: state.data };
+				emit();
+				return call("assistant.set", { assistant: patch || {} }).then(applyResult, applyResult);
+			}
+			var runtime = {
+				get: function () { return state; },
+				subscribe: function (fn) { subs.add(fn); return function () { subs.delete(fn); }; },
+				refresh: function () { return call("assistant.get", {}).then(applyResult, applyResult); },
+				setEnabled: function (enabled) { return save({ enabled: enabled === true }); },
+				setBlocked: function (id, blocked) {
+					var cfg = (state.data && state.data.assistant) || { allowed: [] };
+					var allowed = (cfg.allowed || []).slice();
+					if (blocked === true) allowed = allowed.filter(function (x) { return x !== id; });
+					else if (allowed.indexOf(id) < 0) allowed.push(id);
+					return save({ allowed: allowed });
+				}
+			};
+			runtime.refresh();
+			return runtime;
+		}
+
+		/** 助手模式 pane：总开关 + 摘要 + 逐项插件屏蔽开关 + 生效读数 + 说明。 */
+		function AssistantSection(props) {
+			var runtime = props && props.runtime;
+			if (!runtime) return pph("div", { className: "hc-empty", key: "no-rt" }, "运行时不可用，无法读取助手模式配置（刷新页面重试）");
+			var stS = React.useState(runtime.get());
+			var st = stS[0], setSt = stS[1];
+			React.useEffect(function () { return runtime.subscribe(function (next) { setSt(next); }); }, []);
+			React.useEffect(function () { try { runtime.refresh(); } catch (e) { /* 读取失败由状态行显示 */ } }, []);
+			if (!st.data) {
+				var msg = st.phase === "error"
+					? "读取失败（" + String((st.error && st.error.code) || "unknown") + "）"
+					: "读取中…";
+				return pph("div", { className: "hc-as", "data-hc-as": "1", "data-hc-as-phase": st.phase, key: "hc-as" }, [pph("div", { className: "hc-empty", key: "m" }, msg)]);
+			}
+			var data = st.data;
+			var cfg = data.assistant || { enabled: true, allowed: [] };
+			var plugins = Array.isArray(data.plugins) ? data.plugins : [];
+			var summary = data.summary || {};
+			var mapping = data.mapping || {};
+			var guard = data.guard || null;
+			var on = cfg.enabled === true;
+			var masterSwitch = pph("button", {
+				key: "master", type: "button", role: "switch", className: "hc-asw", "data-hc-as-master": "1",
+				"aria-checked": on ? "true" : "false", "aria-label": "助手模式总开关",
+				disabled: st.busy === true,
+				onClick: function () { if (st.busy) return; runtime.setEnabled(!on); }
+			}, pph("i", null));
+			var summaryText = on
+				? "已开启 · 屏蔽 " + String(summary.blocked || 0) + " 个插件的工具（" + String(summary.toolsBlocked || 0) + " 个工具名）· 已手动开启 " + String(summary.allowed || 0) + " 个"
+				: "已关闭 · 不做任何屏蔽（与标准会话工具面一致）";
+			var rows = plugins.map(function (p) {
+				if (!p) return null;
+				var blocked = p.blocked !== false;
+				var unsupported = p.supported !== true;
+				var badge = unsupported
+					? pph("span", { className: "hc-as-badge", "data-kind": "warn", key: "badge" }, "未纳入（无工具清单）")
+					: (p.toolCount ? pph("span", { className: "hc-as-badge", "data-kind": "tools", key: "badge" }, "工具 " + String(p.toolCount)) : pph("span", { className: "hc-as-badge", key: "badge" }, "无宿主工具"));
+				var toolsLine = unsupported
+					? "无工具清单：默认整体屏蔽，不能单独开启"
+					: (p.tools && p.tools.length ? "包含工具：" + p.tools.join("、") : "该插件未注册宿主工具，屏蔽无实际效果");
+				return pph("div", {
+					className: "hc-as-row", key: "row-" + p.id, "data-hc-as-row": p.id,
+					"data-hc-as-unsupported": unsupported ? "1" : "0", "data-hc-as-blocked": blocked ? "1" : "0"
+				}, [
+					pph("div", { className: "hc-as-rowmain", key: "m" }, [
+						pph("div", { className: "hc-as-rowline", key: "l1" }, [
+							pph("span", { className: "hc-as-name", key: "n" }, String(p.title || p.id) + " · " + String(p.id)),
+							p.version ? pph("span", { className: "hc-as-ver", key: "v" }, "v" + String(p.version)) : null,
+							badge
+						]),
+						p.description ? pph("div", { className: "hc-as-desc", key: "d" }, String(p.description)) : null,
+						pph("div", { className: "hc-as-tools", key: "t" }, toolsLine)
+					]),
+					pph("button", {
+						key: "sw", type: "button", role: "switch", className: "hc-asw", "data-hc-as-plugin": p.id,
+						"aria-checked": unsupported || blocked ? "true" : "false",
+						"aria-label": unsupported ? String(p.id) + "（未纳入，固定屏蔽）" : String(p.id) + " 的屏蔽开关",
+						disabled: st.busy === true || !on || unsupported,
+						onClick: function () { if (st.busy || !on || unsupported) return; runtime.setBlocked(p.id, !blocked); }
+					}, pph("i", null))
+				]);
+			});
+			var guardLine = null;
+			if (guard && typeof guard === "object") {
+				guardLine = pph("div", { className: "hc-as-tools", key: "gl", "data-hc-as-guard": "1" },
+					"预设作用域限制插件：" + (on ? "已生效屏蔽 " + String(guard.appliedCount || 0) + " 个工具" : "总开关关闭，未生效")
+					+ (guard.at ? " · 最近应用 " + String(guard.at) : "")
+					+ (guard.errors ? " · 错误 " + String(guard.errors) : ""));
+			}
+			var footText = on
+				? "配置保存在宿主适配层 ui.json 的 assistant 键；修改后限制插件 2 秒内重算并对新回合/新会话生效，无需重启。未纳入（无工具清单）的三方插件默认整体屏蔽且不能单独开启。工具名映射表生成于 " + String(mapping.generatedAt || "—") + "。"
+				: "总开关已关闭：助手 preset 会话不额外屏蔽任何插件工具；逐项开关停用，重新开启后恢复原配置。";
+			return pph("div", { className: "hc-as", "data-hc-as": "1", "data-hc-as-phase": "ready", key: "hc-as" }, [
+				pph("div", { className: "hc-as-master", key: "master" }, [
+					pph("div", { className: "hc-as-main", key: "m" }, [
+						pph("div", { className: "hc-as-t", key: "t" }, "助手模式"),
+						pph("div", { className: "hc-as-d", key: "d" }, "助手 preset 会话中不向模型提供未开启插件的工具；插件本体不卸载，标准 preset 会话不受影响。关闭总开关后本功能完全不动作。"),
+						pph("div", { className: "hc-as-state", key: "s", "data-hc-as-state": "1", "data-on": on ? "1" : "0" }, summaryText)
+					]),
+					masterSwitch
+				]),
+				pph("div", { className: "hc-as-list", key: "list", role: "group", "aria-label": "非官方插件屏蔽开关" }, rows.length ? rows : [pph("div", { className: "hc-empty", key: "empty" }, "没有发现非官方插件（清单来源：" + String((data.catalog && data.catalog.source) || "unknown") + "）")]),
+				guardLine,
+				pph("p", { className: "hc-as-foot", key: "foot", "data-hc-as-foot": "1" }, footText),
+				st.error ? pph("div", { className: "hc-as-err", key: "err" }, "读取/保存失败（" + String(st.error.code) + "：" + String(st.error.message) + "）") : null
+			]);
+		}
+
+		function makePanelPage(runtime, EntryCard, EntrySwitch, Icon, assistantRuntime) {
 			return function PanelPage(props) {
 				var t = runtime.t;
-				// ★0.1.15：插件自己的设置界面（左栏「宿主适配层」页）也分两个 tab：
-				//   「适配开关」（默认）与「已接入插件」（原面板清单）。用户口径：配置项与现有面板应分属两个 tab。
+				// 0.1.15：插件自己的设置界面（左栏「宿主适配层」页）分 tab；0.1.17（B 线）增第三个 tab「助手模式」。
 				var tabS = React.useState("config");
 				var tab = tabS[0], setTab = tabS[1];
 				var tabBtn = function (key, label) {
@@ -1277,22 +1449,30 @@ window.__ModuleLoader__.load({
 						type: "button", role: "tab", key: "tab-" + key,
 						className: "hc-tab", "data-hc-page-tab": key,
 						"aria-selected": tab === key ? "true" : "false",
-						onClick: function () { setTab(key); }
+						onClick: function () { setTab(key); if (key === "assistant" && assistantRuntime) { try { assistantRuntime.refresh(); } catch (e) { /* 状态行显示错误 */ } } }
 					}, label);
 				};
 				var tabbar = pph("div", { className: "hc-tabs", role: "tablist", "data-hc-page-tabs": "1", key: "tabs" }, [
 					tabBtn("config", "适配开关"),
+					tabBtn("assistant", "助手模式"),
 					tabBtn("list", "已接入插件")
 				]);
-				var body = tab === "config"
-					? pph("div", { className: "dsh-pp-body hc-page-config", "data-hc-page-pane": "config", key: "b" }, [
+				var body;
+				if (tab === "config") {
+					body = pph("div", { className: "dsh-pp-body hc-page-config", "data-hc-page-pane": "config", key: "b" }, [
 						pph(FeaturesSection, { runtime: runtime, key: "features" }),
 						EntrySwitch ? pph(EntrySwitch, { key: "entry" }) : null
-					])
-					: pph("div", { className: "dsh-pp-body", "data-hc-page-pane": "list", key: "b" }, [
+					]);
+				} else if (tab === "assistant") {
+					body = pph("div", { className: "dsh-pp-body hc-page-assistant", "data-hc-page-pane": "assistant", key: "b" }, [
+						pph(AssistantSection, { runtime: assistantRuntime, key: "assistant" })
+					]);
+				} else {
+					body = pph("div", { className: "dsh-pp-body", "data-hc-page-pane": "list", key: "b" }, [
 						/* ★0.1.12：页内「已接入插件」清单区（原面板，保持不动） */
 						pph(HostCompatListSection, { key: "hc-list" })
 					]);
+				}
 				return pph("div", { className: "dsh-pp-page", "data-pp-page": "@ericality/dsh-host-compat" }, [
 					pph("div", { className: "dsh-pp-inner", key: "in" }, [
 						pph("div", { className: "dsh-pp-head", key: "hh" }, [
@@ -1375,7 +1555,9 @@ window.__ModuleLoader__.load({
 			injectPageCss();
 			var EntrySwitchComp = makeEntrySwitch(entryRuntime);
 			var EntryCardComp = makeEntryCard(entryRuntime, HostCompatDetailSection, EntrySwitchComp);
-			var thisPage = makePanelPage(entryRuntime, EntryCardComp, EntrySwitchComp, HOST_COMPAT_ICON);
+			// ★0.1.17（B 线）：助手模式配置 runtime（只走本插件自有端点 assistant.get / assistant.set）
+			var assistantRuntime = createAssistantRuntime(ctx);
+			var thisPage = makePanelPage(entryRuntime, EntryCardComp, EntrySwitchComp, HOST_COMPAT_ICON, assistantRuntime);
 			syncSidebarEntry(ctx, entryRuntime, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, icon: HOST_COMPAT_ICON, menuRow: makeEntryMenuRow(HOST_COMPAT_ICON, ctx) });
 			ctx.slots.inject("main", function () {
 				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, 				inject: function () { return { pageT: entryRuntime.t, entryT: entryRuntime.t }; } }, thisPage);
@@ -1407,6 +1589,9 @@ window.__ModuleLoader__.load({
 				HostCompatSummary: HostCompatSummary,
 				/* ★0.1.12：清单区（渲染与纯函数；供离线 harness 真渲染对撞，不构成真机旁路） */
 				HostCompatListSection: HostCompatListSection,
+				/* ★0.1.17（B 线）：助手模式 pane 与 runtime 桩（离线 harness 真渲染用；生产无旁路） */
+				AssistantSection: AssistantSection,
+				createAssistantRuntime: createAssistantRuntime,
 				listSummary: listSummary,
 				listFilter: listFilter,
 				listMatches: listMatches,

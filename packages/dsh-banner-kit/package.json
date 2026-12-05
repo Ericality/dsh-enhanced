@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-banner-kit",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "横幅共享库：事件类型幂等注册与唯一 rev 语义，零第三方依赖，顶层不抛异常。",
   "type": "module",
   "main": "lib/index.js",

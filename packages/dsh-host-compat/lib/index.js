@@ -40,6 +40,7 @@ import {
 	setWebServerService,
 	webServerPrefix,
 } from "./seams.js";
+import { normalizeAssistant, readPluginCatalog, invalidateCatalog, readJsonFileSafe } from "./assistant-catalog.js";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -51,7 +52,7 @@ export const name = "dsh-host-compat";
 /** 宿主服务依赖：RPC 注册 + 客户端连接（apply 在 connection 就绪后执行，保证 §4.6 注册成功） */
 export const inject = ["connection", "webServer"];
 
-const VERSION = "0.1.15"; // 0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
+const VERSION = "0.1.17"; // 0.1.17（2026-12-06，B 线）：助手模式——ui.json 增 assistant 配置与 /api/host-compat/assistant.get|set 端点（非官方插件清单/默认全屏蔽/逐项开启）；cordis.patch.yml 增 assistant agent preset 与 preset 作用域限制插件 assistant-guard；0.1.16 未改代码、仅发布链路试点；0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
 const CHANNEL = "/host-compat"; // §6
 const BANNER_KIND = "compat"; // §8（RD-7）
 const OWN_ID = "dsh-host-compat";
@@ -97,8 +98,57 @@ function normalizeAdapt(raw) {
 	for (const key of ADAPT_KEYS) out[key] = typeof raw?.[key] === "boolean" ? raw[key] : null;
 	return out;
 }
-function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true, ...normalizeAdapt(raw) }; }
-function readUiPrefs() { try { return normalizeUi(JSON.parse(readFileSync(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS, ...normalizeAdapt(null) }; } }
+function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true, ...normalizeAdapt(raw), assistant: normalizeAssistant(raw?.assistant) }; }
+function readUiPrefs() { try { return normalizeUi(JSON.parse(readFileSync(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS, ...normalizeAdapt(null), assistant: normalizeAssistant(null) }; } }
+
+/* ------------------------------------------------------------------ 0.1.17 助手模式（B 线）配置与清单 */
+
+/**
+ * 助手模式配置：ui.json 的 assistant 键，与 lib/assistant-guard.js 共用同一份文件与规范化规则。
+ *   enabled: 总开关；关闭 ⇒ assistant preset 会话不做任何额外屏蔽（功能不动作）。
+ *   allowed: 显式手动开启的包名（缺省空数组 ⇒ 全部非官方插件默认屏蔽；新装插件也自动落回屏蔽）。
+ */
+function readAssistantPrefs() {
+	try { return normalizeAssistant(JSON.parse(readFileSync(UI_FILE, "utf8"))?.assistant); } catch { return normalizeAssistant(null); }
+}
+
+/** 读预设作用域限制插件写出的诊断文件（lib/assistant-guard.js 写；缺省 null）。 */
+function readGuardState() {
+	return readJsonFileSafe(join(statusRoot(), "assistant-guard.json"));
+}
+
+/** assistant.get / assistant.set 的统一载荷（配置 + 清单 + 生效读数；只读）。 */
+function assistantPayload() {
+	const cfg = readAssistantPrefs();
+	const catalog = readPluginCatalog({ rootCtx, fallbackStatus: buildStatus, force: true });
+	const plugins = catalog.plugins.map((p) => ({
+		...p,
+		// blocked = 该插件当前的屏蔽配置（与总开关无关；总开关关闭时另由 enabled=false 表达「不动作」）
+		blocked: p.supported ? !cfg.allowed.includes(p.id) : true,
+		canToggle: p.supported === true
+	}));
+	const blockedRows = plugins.filter((p) => p.blocked === true);
+	const toolsBlocked = blockedRows.reduce((n, p) => n + (p.toolCount || 0), 0);
+	return {
+		assistant: cfg,
+		enabled: cfg.enabled,
+		plugins,
+		summary: {
+			total: plugins.length,
+			supported: plugins.filter((p) => p.supported).length,
+			unsupported: plugins.filter((p) => !p.supported).length,
+			blocked: blockedRows.length,
+			allowed: plugins.filter((p) => p.supported && !p.blocked).length,
+			toolsBlocked
+		},
+		catalog: { source: catalog.source, error: catalog.error, at: catalog.at, profileDir: catalog.profileDir || "" },
+		mapping: catalog.mapping,
+		guard: readGuardState(),
+		hostVersion: (() => { try { return String(hostInfo()?.version ?? ""); } catch { return ""; } })(),
+		version: VERSION
+	};
+}
+
 /** 宿主版本是否在已适配清单内（当前只认 0.2.2-rc.5）。 */
 function hostVersionMatched(version) {
 	const v = String(version ?? "").trim().replace(/^v/i, "");
@@ -588,7 +638,7 @@ export function report(result) {
  *   · `inject` 保持 `["connection"]` 不变；**不新增 RPC 通道、不新增宿主能力 key**（additive 面）。
  *   · 保留名 `status` / `dismiss`（§6 内置端点）⇒ 注册被拒（`{ok:false, reason:"reserved"}`）。
  */
-const RESERVED_ENDPOINTS = Object.freeze(["status", "dismiss", "ui.get", "ui.set"]);
+const RESERVED_ENDPOINTS = Object.freeze(["status", "dismiss", "ui.get", "ui.set", "assistant.get", "assistant.set"]);
 const endpointRegistry = new Map();
 
 /**
@@ -729,6 +779,30 @@ function rpcHandler(endpoint, payload) {
 			if (!w.ok) return w;
 			const f = adaptFlags();
 			return { ok: true, value: { ui: f.ui, stored: f.stored, defaults: f.defaults, hostVersion: f.hostVersion, versionMatched: f.versionMatched } };
+		}
+		case "assistant.get": {
+			return { ok: true, value: assistantPayload() };
+		}
+		case "assistant.set": {
+			const raw = payload && payload.assistant && typeof payload.assistant === "object" ? payload.assistant : payload;
+			if (!raw || typeof raw !== "object") return badRequest("缺少 assistant 对象");
+			const cur = readAssistantPrefs();
+			const next = normalizeAssistant({
+				enabled: Object.prototype.hasOwnProperty.call(raw, "enabled") ? raw.enabled : cur.enabled,
+				allowed: Object.prototype.hasOwnProperty.call(raw, "allowed") ? raw.allowed : cur.allowed
+			});
+			if (Object.prototype.hasOwnProperty.call(raw, "enabled") && typeof raw.enabled !== "boolean") return badRequest("assistant.enabled 必须是布尔值");
+			if (Object.prototype.hasOwnProperty.call(raw, "allowed")) {
+				if (!Array.isArray(raw.allowed)) return badRequest("assistant.allowed 必须是字符串数组");
+				if (raw.allowed.some((v) => typeof v !== "string")) return badRequest("assistant.allowed 必须是字符串数组");
+			}
+			// 只保存已纳入且确实存在于当前清单的包名（未纳入固定屏蔽，不进 allowed；未知来源丢弃）
+			const known = new Set(readPluginCatalog({ rootCtx, fallbackStatus: buildStatus }).plugins.filter((p) => p.supported).map((p) => p.id));
+			next.allowed = next.allowed.filter((id) => known.has(id));
+			const w = writeUiPrefsSync({ assistant: next });
+			if (!w.ok) return w;
+			invalidateCatalog();
+			return { ok: true, value: assistantPayload() };
 		}
 		default: {
 			// P1-1 additive：**先查总线注册表**（通用端点注册；host-compat 不认识任何具体消费者）。
@@ -1355,6 +1429,9 @@ export async function apply(ctx) {
 			ensureFetchRoute("dismiss", rpcHandler);
 			ensureFetchRoute("ui.get", rpcHandler);
 			ensureFetchRoute("ui.set", rpcHandler);
+			// ★0.1.17（B 线）：助手模式端点（additive；与 status/dismiss/ui.* 同一 rpcHandler）
+			ensureFetchRoute("assistant.get", rpcHandler);
+			ensureFetchRoute("assistant.set", rpcHandler);
 		} catch (err) {
 			warn(`自身端点 Fetch 路由注册异常: ${String(err?.message ?? err)}`);
 		}

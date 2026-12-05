@@ -565,7 +565,7 @@ body {
 	display: inline-flex; align-items: center; gap: 6px;
 	font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); cursor: pointer;
 }
-.bgImg_radio input { accent-color: #14b8a6; cursor: pointer; }
+.bgImg_radio input { accent-color: var(--pp-accent, #14b8a6); cursor: pointer; }
 .bgImg_select {
 	height: 34px; padding: 0 10px; box-sizing: border-box;
 	border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px;
@@ -655,8 +655,8 @@ body {
 .bgImg_pageBody { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 9px; }
 @media (max-width: 640px) { .bgImg_page { padding: 12px; } }
 /* ── 8.1.0 Tab 布局 (用户 2026-12-04: 长页+折叠难找 ⇒ 外观/来源/图片列表/高级 分页) ── */
-.bgImg_card { --bgImgAccent: #14b8a6; --bgImgAccentSoft: rgba(20, 184, 166, .15); --bgImgAccentLine: rgba(20, 184, 166, .38);
-	--bgImgAccentText: #14b8a6; --bgImgAccentText: color-mix(in srgb, #14b8a6 62%, var(--dsw-alias-label-primary)); }
+.bgImg_card { --pp-accent: light-dark(#017f76, #02a69a); --bgImgAccent: var(--pp-accent, #14b8a6); --bgImgAccentSoft: color-mix(in srgb, var(--pp-accent, #14b8a6) 15%, transparent); --bgImgAccentLine: color-mix(in srgb, var(--pp-accent, #14b8a6) 38%, transparent);
+	--bgImgAccentText: var(--pp-accent, #14b8a6); --bgImgAccentText: color-mix(in srgb, var(--pp-accent, #14b8a6) 62%, var(--dsw-alias-label-primary)); }
 .bgImg_tabbar {
 	display: flex; gap: 2px; padding: 3px; margin: 2px 0 12px; border-radius: 10px;
 	border: 1px solid var(--dsw-alias-border-l2);
@@ -2218,6 +2218,7 @@ body {
 		};
 		var PP_CSS = [
 			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
+			"[data-pp-page=\"@ericality/dsh-bg-image\"],[data-pp-entry=\"@ericality/dsh-bg-image\"],.bgImg_card{--pp-accent:light-dark(#017f76,#02a69a)}",
 			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
 			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
 			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
@@ -2229,10 +2230,10 @@ body {
 			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
 			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
 			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
-			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:background .15s;padding:0}",
-			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
-			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}",
-			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.16));background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#81858c) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary,#61666b);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff)));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff))) 68%,transparent)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px;background:light-dark(#fff,#151517)}",
 			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
 			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
 		].join("");

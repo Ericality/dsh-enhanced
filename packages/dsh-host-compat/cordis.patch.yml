@@ -1,4 +1,40 @@
-# 批 1 发布包：单个 insert 行，不含任何部署相关默认值（敏感项一律留空，由使用方在配置页填写）。
+# 发布包：单个 insert 行，不含任何部署相关默认值（敏感项一律留空，由使用方在配置页填写）。
+# 0.1.17（B 线）追加 assistant agent preset 声明：问答助手 preset 只挂 person、tool-web（search+fetch）、
+# tool-ask-user、compaction 组与本包的 preset 作用域限制插件 assistant-guard；插件本体不卸载，
+# 只在该 preset 的 scope 链上 restrict 掉「助手模式」未手动开启的非官方插件工具。
 - insert:
     - id: host-compat
       name: '@ericality/dsh-host-compat'
+    - id: preset-assistant
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: assistant
+        name: 问答助手
+        description: 问答型助手：只保留官方联网搜索、抓取与提问工具；屏蔽宿主适配层未手动开启的三方插件工具。
+        order: 5
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: 你是部署在 DeepSeek Harness 里的中文问答助手。回答要直接、准确、简洁；需要事实时用 web_search 与 web_fetch 查证并给出链接；需要用户选择或补充信息时用 ask_user_question 提问。你不执行文件修改、命令执行或其它开发操作。
+              complete: true
+              includeRuntimeContext: false
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: assistant-guard
+            name: '@ericality/dsh-host-compat/assistant-guard'

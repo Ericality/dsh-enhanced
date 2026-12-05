@@ -444,10 +444,10 @@ window.__ModuleLoader__.load({
 			".dsh-nb-fk-row{display:flex;align-items:flex-start;gap:12px;justify-content:space-between}",
 			".dsh-nb-fk-tx{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:1.6}",
 			".dsh-nb-fk-hint{color:var(--dsw-alias-label-secondary,#9aa3b2);font-size:12px}",
-			".dsh-nb-fk-sw{position:relative;flex:none;width:42px;height:22px;border-radius:999px;border:0;padding:0;background:rgba(255,255,255,.18);cursor:pointer;transition:background .15s}",
-			".dsh-nb-fk-sw[data-on=\"true\"]{background:#22c55e}",
-			".dsh-nb-fk-knob{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}",
-			".dsh-nb-fk-sw[data-on=\"true\"] .dsh-nb-fk-knob{left:22px}",
+			".dsh-nb-fk-sw{position:relative;flex:none;width:42px;height:22px;border-radius:999px;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.16));padding:0;background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#81858c) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s}",
+			".dsh-nb-fk-sw[data-on=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff)));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff))) 68%,transparent)}",
+			".dsh-nb-fk-knob{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--dsw-alias-label-secondary,#61666b);transition:left .15s,background .15s}",
+			".dsh-nb-fk-sw[data-on=\"true\"] .dsh-nb-fk-knob{left:22px;background:light-dark(#fff,#151517)}",
 			/* v0.11.0 (期乙): 委托树/树分组小组件 — 「子 agent」徽标 + 树行文字基线 (细节内联样式) */
 			".dsh-ct-ag{display:inline-flex;align-items:center;gap:2px;flex:none;font-size:10.5px;font-weight:700;line-height:16px;padding:0 7px;border-radius:8px;background:var(--dsh-ct-ag-bg);border:1px solid var(--dsh-ct-ag-bd);color:var(--dsh-ct-ag-tx);letter-spacing:.3px;white-space:nowrap}",
 			".dsh-ct-g{flex:none;color:var(--dsh-ct-line);font-family:ui-monospace,\"SF Mono\",Consolas,monospace;font-size:11.5px;white-space:pre}",
@@ -7867,6 +7867,7 @@ React.useEffect(function () {
 		};
 		var PP_CSS = [
 			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
+			"[data-pp-page=\"@ericality/dsh-notice-banner\"],[data-pp-entry=\"@ericality/dsh-notice-banner\"],.dsh-nb-cfg{--pp-accent:light-dark(#727601,#959a00)}",
 			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
 			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
 			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
@@ -7878,10 +7879,10 @@ React.useEffect(function () {
 			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
 			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
 			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
-			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:background .15s;padding:0}",
-			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}",
-			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}",
-			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.16));background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#81858c) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary,#61666b);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff)));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff))) 68%,transparent)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px;background:light-dark(#fff,#151517)}",
 			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
 			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
 		].join("");

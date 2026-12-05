@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-reconcile",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "对账共享库：把回合结束变成可重放的对账，重启后不丢记账、提醒与通知。",
   "type": "module",
   "main": "lib/index.js",
