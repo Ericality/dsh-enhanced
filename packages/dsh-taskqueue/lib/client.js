@@ -1569,6 +1569,14 @@ window.__ModuleLoader__.load({
 			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
 			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
 		].join("");
+PP_CSS += [
+			".cfg-dep{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--dsw-alias-state-warn-primary,#d97706);border-left-width:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-1,#fff);padding:10px 12px;color:var(--dsw-alias-label-primary,#0f1115);font-size:12.5px;line-height:19px;margin:0 0 12px}",
+			".cfg-dep-ico{flex:none;font-size:13px;line-height:19px}",
+			".cfg-dep-body{min-width:0;display:flex;flex-direction:column;gap:3px}",
+			".cfg-dep-title{font-weight:500}",
+			".cfg-dep-text{color:var(--dsw-alias-label-secondary,#61666b)}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2,#f5f6f7);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:5px;padding:1px 5px;word-break:break-all}",
+		].join("");
 		// v0.15.0 面板样式（两 Tab / 列表 / 新建与编辑 / 会话选择 / 取消确认 / 轻提示）
 		PP_CSS += [
 			".dsh-tq-tabs{display:flex;gap:4px;margin:18px 0 14px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08))}",
@@ -1686,6 +1694,7 @@ window.__ModuleLoader__.load({
 				Promise.resolve(props.savePluginUi({ sidebarEntry: next === true })).then(function () { setBusy(false); }, function () { setBusy(false); });
 			}
 			return h(React.Fragment, null, [
+				depNotice(),
 				h(EntrySwitch, { key: "entry", t: t, on: on, busy: busy, onToggle: toggle }),
 				h(TaskQueueCard, Object.assign({}, props, { key: "card" }))
 			]);
@@ -2378,6 +2387,7 @@ window.__ModuleLoader__.load({
 							h("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
 						])
 					]),
+					depNotice(),
 					h("div", { className: "dsh-tq-tabs", key: "tabs", role: "tablist" }, [
 						h("button", { key: "tasks", type: "button", role: "tab", className: "dsh-tq-tab", "aria-selected": tab === "tasks" ? "true" : "false", onClick: function () { setTab("tasks"); } }, t("tab.tasks")),
 						h("button", { key: "settings", type: "button", role: "tab", className: "dsh-tq-tab", "aria-selected": tab === "settings" ? "true" : "false", onClick: function () { setTab("settings"); } }, t("tab.settings"))
@@ -2438,6 +2448,23 @@ window.__ModuleLoader__.load({
 		// ── 左栏常驻入口与统一页壳结束 ──
 		// ---------- 注册 ----------
 		var inject = ["slots", "locale", "connection", "sessions", "layout", "remote", "remote.session"];
+
+		/** 依赖缺失提示：横幅渲染方（dsh-notice-banner）不在位时如实告知，不静默。 */
+		function bannerRendererPresent() {
+			try { return typeof window !== "undefined" && !!window.__DSH_NOTICE_CLIENT_VER__; } catch (e) { return false; }
+		}
+		function depNotice() {
+			if (bannerRendererPresent()) return null;
+			var h = React.createElement;
+			return h("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", role: "note" }, [
+				h("span", { className: "cfg-dep-ico", key: "i" }, "⚠"),
+				h("div", { className: "cfg-dep-body", key: "b" }, [
+					h("span", { className: "cfg-dep-title", key: "t" }, "未检测到横幅卡片插件：会话内卡片不会显示"),
+					h("span", { className: "cfg-dep-text", key: "x" }, "队列照常运行（入队 / 派发 / 取消 / 立即派发都可用），只是会话内不再出现入队与任务卡；/queue list 可用文本查看，本页任务 Tab 也能看到全部任务。"),
+					h("span", { className: "cfg-dep-text", key: "c" }, ["安装后即恢复：", h("code", { className: "cfg-dep-code", key: "cmd" }, "dsh plugin add @ericality/dsh-notice-banner")])
+				])
+			]);
+		}
 
 		function apply(ctx) {
 			// (D, 2026-09-10) 2026-09-09 的临时停用 return 已移除: 服务端已根治重放(E 熔断+终态+claim 驱动),

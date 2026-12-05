@@ -29,6 +29,12 @@ window.__ModuleLoader__.load({
 			".cfg-input{box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);width:120px;height:32px;font:inherit;padding:0 10px;font-size:13px}",
 			".cfg-input:focus{border-color:var(--dsw-alias-state-business-primary);outline:none}",
 			".cfg-hint{color:var(--dsw-alias-label-tertiary);margin:0;font-size:12px;line-height:18px}",
+			".cfg-dep{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--dsw-alias-state-warn-primary,#d97706);border-left-width:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:19px;margin:0 0 4px}",
+			".cfg-dep-ico{flex:none;font-size:13px;line-height:19px}",
+			".cfg-dep-body{min-width:0;display:flex;flex-direction:column;gap:3px}",
+			".cfg-dep-title{font-weight:500}",
+			".cfg-dep-text{color:var(--dsw-alias-label-secondary)}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 5px;word-break:break-all}",
 			".cfg-switch{position:relative;display:inline-flex;flex:none;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:var(--dsw-alias-label-secondary)}",
 			".cfg-switch input{width:16px;height:16px;accent-color:var(--dsw-alias-state-business-primary);cursor:pointer;margin:0}",
 			".cfg-actions{border-top:1px solid var(--dsw-alias-border-l2);justify-content:flex-end;align-items:center;gap:10px;padding-top:14px;display:flex}",
@@ -142,6 +148,21 @@ window.__ModuleLoader__.load({
 		}
 
 		// ---------- 配置卡 ----------
+		/** 依赖缺失提示：横幅渲染方（dsh-notice-banner）不在位时如实告知，不静默。 */
+		function bannerRendererPresent() {
+			try { return typeof window !== "undefined" && !!window.__DSH_NOTICE_CLIENT_VER__; } catch (e) { return false; }
+		}
+		function depNotice() {
+			if (bannerRendererPresent()) return null;
+			return React.createElement("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", role: "note" }, [
+				React.createElement("span", { className: "cfg-dep-ico", key: "i" }, "⚠"),
+				React.createElement("div", { className: "cfg-dep-body", key: "b" }, [
+					React.createElement("span", { className: "cfg-dep-title", key: "t" }, "未检测到横幅卡片插件：本插件的会话卡片不会显示"),
+					React.createElement("span", { className: "cfg-dep-text", key: "x" }, "重启卡（含 [确认重启] / [取消] 按钮）由横幅插件渲染；缺失时改为文本二次确认：/graceful-restart confirm 确认，/graceful-restart cancel 取消。"),
+					React.createElement("span", { className: "cfg-dep-text", key: "c" }, ["安装后即恢复：", React.createElement("code", { className: "cfg-dep-code", key: "cmd" }, "dsh plugin add @ericality/dsh-notice-banner")])
+				])
+			]);
+		}
 		function ConfigCard(props) {
 			var t = props.t;
 			var state = props.usePluginCfg(function (s) { return s; });
@@ -234,6 +255,7 @@ window.__ModuleLoader__.load({
 
 			return React.createElement("div", { className: "cfg-card", "data-cfg-root": PKG }, [
 				React.createElement("p", { className: "cfg-intro", key: "intro" }, t("intro")),
+				depNotice(),
 				React.createElement("div", { className: "cfg-fields", key: "fields" }, rows),
 				React.createElement("div", { className: "cfg-actions", key: "actions" }, [
 					status,

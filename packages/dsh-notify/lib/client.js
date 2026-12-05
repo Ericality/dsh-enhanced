@@ -3274,6 +3274,12 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}",
 			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px}",
 			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			".cfg-dep{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--dsw-alias-state-warn-primary,#d97706);border-left-width:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-1,#fff);padding:10px 12px;color:var(--dsw-alias-label-primary,#0f1115);font-size:12.5px;line-height:19px;margin:0 0 12px}",
+			".cfg-dep-ico{flex:none;font-size:13px;line-height:19px}",
+			".cfg-dep-body{min-width:0;display:flex;flex-direction:column;gap:3px}",
+			".cfg-dep-title{font-weight:500}",
+			".cfg-dep-text{color:var(--dsw-alias-label-secondary,#61666b)}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2,#f5f6f7);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:5px;padding:1px 5px;word-break:break-all}",
 			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
 		].join("");
 		function injectPageCss() {
@@ -3442,6 +3448,27 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 			};
 		}
 
+		/** 依赖缺失提示：横幅渲染方（dsh-notice-banner）不在位时如实告知，不静默。 */
+		function bannerRendererPresent() {
+			try { return typeof window !== "undefined" && !!window.__DSH_NOTICE_CLIENT_VER__; } catch (e) { return false; }
+		}
+		function depNotice() {
+			if (bannerRendererPresent()) return null;
+			var h = react.createElement;
+			return h("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", role: "note" }, [
+				h("span", { className: "cfg-dep-ico", key: "i" }, "⚠"),
+				h("div", { className: "cfg-dep-body", key: "b" }, [
+					h("span", { className: "cfg-dep-title", key: "t" }, "未检测到横幅卡片插件：会话内卡片不会显示"),
+					h("span", { className: "cfg-dep-text", key: "x" }, "通知的发送与记录不受影响（Bark / 群晖推送照常），但会话内不再出现通知卡与发送结果；本设置页与推送日志仍可用。"),
+					h("span", { className: "cfg-dep-text", key: "c" }, ["安装后即恢复：", h("code", { className: "cfg-dep-code", key: "cmd" }, "dsh plugin add @ericality/dsh-notice-banner")])
+				])
+			]);
+		}
+
+		/** 在卡片/页面前插入依赖告警（缺横幅时）；在位时原样。 */
+		function withDepNotice(Comp) {
+			return function WithDepNotice(props) { return [depNotice(), react.createElement(Comp, props)]; };
+		}
 		function apply(ctx) {
 			injectCss();
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: dict, en: dict }); }, "ui-notify: settings card dictionaries");
@@ -3450,8 +3477,8 @@ var UI_V2_CSS = `/* ===== v0.9.3 布局整改（方案 A：四 Tab ＋ 抽屉；
 			ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-notify: panel dictionaries");
 			var entryRuntime = createEntryRuntime(ctx, function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } });
 			var NotifyEntrySwitch = makeEntrySwitch(entryRuntime);
-			var NotifyCardWrapped = makeSwitchWrap(NotifyCard, NotifyEntrySwitch);
-			var NotifyPageWrapped = makeSwitchWrap(NotifyPage, NotifyEntrySwitch);
+			var NotifyCardWrapped = makeSwitchWrap(withDepNotice(NotifyCard), NotifyEntrySwitch);
+			var NotifyPageWrapped = makeSwitchWrap(withDepNotice(NotifyPage), NotifyEntrySwitch);
 			syncSidebarEntry(ctx, entryRuntime, { id: PP_PANEL_ID, order: PP_PANEL_ORDER, ns: PANEL_NS, icon: NotifyPanelIcon, menuRow: makeEntryMenuRow(NotifyPanelIcon, ctx) });
 
 			// 配置卡迁到插件详情页（plugins.bundle.config，key = 包名）；旧「设置 > 本地插件」列已退役

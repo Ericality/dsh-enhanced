@@ -61,6 +61,18 @@ window.__ModuleLoader__.load({
 			".cfg-qdetail{white-space:pre-wrap;word-break:break-word;font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border-radius:8px;padding:6px 8px;margin:0}",
 			".cfg-qdetail[data-tone=error]{color:var(--dsw-alias-state-error-primary)}",
 			".cfg-qdetail[data-tone=ok]{color:var(--dsw-alias-state-success-primary)}",
+			".cfg-dep{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--dsw-alias-state-warn-primary,#d97706);border-left-width:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:19px;margin:0 0 4px}",
+			".cfg-dep-ico{flex:none;font-size:13px;line-height:19px}",
+			".cfg-dep-body{min-width:0;display:flex;flex-direction:column;gap:3px}",
+			".cfg-dep-title{font-weight:500}",
+			".cfg-dep-text{color:var(--dsw-alias-label-secondary)}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 5px;word-break:break-all}",
+			".dsh-ledger-fb{display:flex;align-items:center;gap:8px;box-sizing:border-box;max-width:100%;margin:8px 0 2px;padding:6px 11px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;font-variant-numeric:tabular-nums}",
+			".dsh-ledger-fb[data-fallback=\"1\"]{border-style:dashed}",
+			".dsh-ledger-fb-ico{flex:none;opacity:.75;font-size:12px;line-height:18px}",
+			".dsh-ledger-fb-main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+			".dsh-ledger-fb-amt{flex:none;font-weight:600;color:var(--dsw-alias-label-primary)}",
+			".dsh-ledger-fb-tag{flex:none;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary)}",
 			"@media (max-width:720px){.cfg-qrow{grid-template-columns:1fr 1fr;gap:6px}}"
 		].join("");
 
@@ -416,6 +428,7 @@ window.__ModuleLoader__.load({
 
 			return React.createElement("div", { className: "cfg-card", "data-cfg-root": PKG }, [
 				React.createElement("p", { className: "cfg-intro", key: "intro" }, tr("intro")),
+				depNotice(tr),
 				React.createElement("div", { className: "cfg-fields", key: "fields" }, rows),
 				quotaBlock,
 				React.createElement("div", { className: "cfg-actions", key: "actions" }, [
@@ -437,6 +450,87 @@ window.__ModuleLoader__.load({
 						onClick: save
 					}, busy ? tr("saving") : tr("save"))
 				])
+			]);
+		}
+
+		// ---------- 依赖缺失：设置卡提示 + 回合尾简版气泡（2026-12-05） ----------
+		// 背景（用户 2026-12-05 报）：卡片真实渲染方是 dsh-notice-banner —— 它提供 noticeState store
+		//   与 conversation 节点渲染。只装本插件不装它时，banner-kit.emit 经 host-compat.appendNotice
+		//   解析不到 sink ⇒ 返回 {ok:false,reason:"noticeState"} ⇒ 卡片既不落库也不上屏（静默失效）。
+		// 口径：可降级、不得静默 ⇒ ① 设置卡一行依赖告警；② 回合尾一行灰色简版气泡（本回合与累计金额），
+		//   数据走本插件自有 RPC /api/cost-ledger/history，不读宿主会话日志、不依赖横幅。
+		var NOTICE_BANNER_PKG = "@ericality/dsh-notice-banner";
+		/** 横幅渲染方是否在位：notice-banner 客户端模块在 factory 里写这个全局（只读探测，不碰宿主）。 */
+		function bannerRendererPresent() {
+			try { return typeof window !== "undefined" && !!window.__DSH_NOTICE_CLIENT_VER__; } catch (e) { return false; }
+		}
+		function depNotice(tr) {
+			if (bannerRendererPresent()) return null;
+			return React.createElement("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", role: "note" }, [
+				React.createElement("span", { className: "cfg-dep-ico", key: "i" }, "⚠"),
+				React.createElement("div", { className: "cfg-dep-body", key: "b" }, [
+					React.createElement("span", { className: "cfg-dep-title", key: "t" }, "未检测到横幅卡片插件：回合卡已降级为简版气泡"),
+					React.createElement("span", { className: "cfg-dep-text", key: "x" }, "完整回合卡（可折叠、峰谷拆分、额度快照、委托树）由 " + NOTICE_BANNER_PKG + " 渲染；缺失时每回合改为会话末尾一行灰色气泡，只含本回合与累计金额。记账、本设置页、/cost-now 与 session_cost 不受影响。"),
+					React.createElement("span", { className: "cfg-dep-text", key: "c" }, ["安装后即恢复完整卡：", React.createElement("code", { className: "cfg-dep-code", key: "cmd" }, "dsh plugin add " + NOTICE_BANNER_PKG)])
+				])
+			]);
+		}
+		/** 简版气泡取数：会话账本自有 RPC（最新在前），模块级短缓存 + 单飞。 */
+		var FB_CACHE = { sid: "", at: 0, entries: null, inflight: null };
+		function fetchLedgerEntries(connection, sessionId, force) {
+			var now = Date.now();
+			if (!force && FB_CACHE.sid === sessionId && FB_CACHE.entries && (now - FB_CACHE.at) < 5000) return Promise.resolve(FB_CACHE.entries);
+			if (!force && FB_CACHE.sid === sessionId && FB_CACHE.inflight) return FB_CACHE.inflight;
+			var rpc = connection && connection.rpc;
+			if (!rpc || typeof rpc.call !== "function") return Promise.resolve(null);
+			var p = Promise.resolve(rpc.call("/api", "cost-ledger/history", { sessionId: sessionId })).then(function (res) {
+				var v = res && res.ok && res.value ? res.value : null;
+				var arr = v && Array.isArray(v.entries) ? v.entries : null;
+				FB_CACHE.sid = sessionId; FB_CACHE.at = Date.now(); FB_CACHE.entries = arr; FB_CACHE.inflight = null;
+				return arr;
+			}, function () { FB_CACHE.inflight = null; return null; });
+			FB_CACHE.sid = sessionId; FB_CACHE.inflight = p;
+			return p;
+		}
+		function EntryForTurn(arr, turnNo) {
+			if (!arr) return null;
+			for (var i = 0; i < arr.length; i++) { if (arr[i] && arr[i].t === turnNo) return arr[i]; }
+			return null;
+		}
+		/** 回合尾简版气泡：仅在横幅渲染方缺失且有该回合账本条目时出现；有横幅时恒空。 */
+		function LedgerFallbackTail(props) {
+			var sid = props && typeof props.sessionId === "string" ? props.sessionId : "";
+			var turnNo = props && props.turn && typeof props.turn.turn === "number" ? props.turn.turn : null;
+			var entryS = React.useState(null);
+			var entry = entryS[0], setEntry = entryS[1];
+			React.useEffect(function () {
+				if (turnNo === null || !sid) return undefined;
+				var alive = true;
+				var tries = 0;
+				var timer = null;
+				function attempt() {
+					if (!alive) return;
+					fetchLedgerEntries(props.connection, sid, tries > 0).then(function (arr) {
+						if (!alive) return;
+						var hit = EntryForTurn(arr, turnNo);
+						if (hit) { setEntry(hit); return; }
+						// 账本写入晚于回合收尾（含额度快照 2.5s 自超时）⇒ 有限次重试，最多约 8s
+						tries += 1;
+						if (tries <= 5) timer = setTimeout(attempt, [300, 700, 1200, 2000, 3000][tries - 1] || 3000);
+					});
+				}
+				attempt();
+				return function () { alive = false; if (timer) clearTimeout(timer); };
+			}, [sid, turnNo]);
+			if (entry === null || bannerRendererPresent()) return null;
+			var total = entry.total ? String(entry.total) : "";
+			var delta = entry.delta ? String(entry.delta) : "";
+			var clock = entry.clock ? String(entry.clock) : "";
+			return React.createElement("div", { className: "dsh-ledger-fb", "data-fallback": "1", "data-ledger-turn": String(turnNo), title: "完整回合卡需要横幅卡片插件（" + NOTICE_BANNER_PKG + "）；当前为降级简版" }, [
+				React.createElement("span", { className: "dsh-ledger-fb-ico", key: "i" }, "◔"),
+				React.createElement("span", { className: "dsh-ledger-fb-main", key: "m" }, ["费用账本 · 本回合 ", delta ? delta : total, clock ? " · " + clock : ""]),
+				React.createElement("span", { className: "dsh-ledger-fb-amt", key: "a" }, (delta ? "累计 " : "") + total),
+				React.createElement("span", { className: "dsh-ledger-fb-tag", key: "t" }, "简版")
 			]);
 		}
 
@@ -658,6 +752,19 @@ window.__ModuleLoader__.load({
 					inject: cardInjected
 				}, EntryCardComp);
 			});
+			// 回合尾简版气泡（缺横幅渲染方时的降级显示；有横幅时该组件恒返回 null）。
+			// 槽不存在/更旧 ⇒ try/catch 静默跳过，只留设置卡告警，不崩槽。
+			try {
+				ctx.slots.inject("conversation.chat.turnTail", function () {
+					return ctx.slots.register({
+						name: "conversation.chat.turnTail",
+						id: "dsh-cost-ledger/fallback",
+						inject: function (sessionId) { return { sessionId: String(sessionId || ""), connection: ctx.get("connection") }; }
+					}, LedgerFallbackTail);
+				});
+			} catch (e) {
+				try { console.warn("[dsh-cost-ledger] turnTail 降级气泡注册跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
+			}
 		}
 
 		exports.inject = inject;

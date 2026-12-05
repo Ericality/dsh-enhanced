@@ -703,23 +703,44 @@ export const apply = (ctx) => {
 		return "scheduled";
 	}
 
-	// ---------- 命令: /graceful-restart [原因] (用户触发, 需按钮二次确认) ----------
+	// ---------- 命令: /graceful-restart [原因|confirm|cancel] (用户触发, 需二次确认) ----------
+	// 2026-12-05（用户拍板）：只装本插件、没装横幅插件（dsh-notice-banner）时，横幅按钮不存在 ⇒
+	//   二次确认没有入口（旧文案还在让你"点横幅"，等于静默失效）。降级 = 文本二次确认：
+	//   `/graceful-restart confirm` 等同点 [确认重启]，`/graceful-restart cancel` 等同点 [取消]。
+	//   ⚠️ 不走 `ctx.get("noticeState")` 探测横幅是否在位：cordis fiber 下未 inject 的服务一律解析不到，
+	//   而把 noticeState 写进 inject 会让本插件在缺横幅插件时**整个装载不出来**（正是要避免的静默失效）。
+	//   ⇒ 文案两条路都写（文本确认恒可用，装横幅时按钮也在），不靠探测分支。
 	ctx.commands.register({
 		name: "graceful-restart",
-		description: "优雅重启排程: 等待所有会话/子agent空闲后, 横幅 [确认重启] 按钮二次确认, 静默观察(默认10s, 配置页可调)无活动再自然退出(不打断回合, 重启后无interrupted不浪费token); 后跟文字为重启原因",
-		input: { hint: "[重启原因(可选)]" },
+		description: "优雅重启排程: 等待所有会话/子agent空闲后二次确认（装了横幅插件时点卡上 [确认重启]，没装时用 /graceful-restart confirm），静默观察(默认10s, 配置页可调)无活动再自然退出(不打断回合, 重启后无interrupted不浪费token); 后跟文字为重启原因",
+		input: { hint: "[重启原因(可选)] 或 confirm / cancel" },
 		handler: async (invocation) => {
 			const agent = invocation?.agent;
 			if (!agent) return { kind: "error", text: "未找到当前会话 agent, 无法排程重启" };
-			if (intent) return { kind: "error", text: "已有重启排程进行中: 运行 /graceful-restart-cancel 或点横幅 [取消] 后再试" };
+			const sub = String(invocation?.rawInput ?? "").trim().toLowerCase();
+			const howConfirm = "运行 /graceful-restart confirm";
+			const howCancel = "运行 /graceful-restart cancel";
+			if (sub === "confirm" || sub === "确认") {
+				if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
+				const r = await _grHandler("confirm", {});
+				if (r?.ok) return { kind: "success", text: `已确认（原因: ${intent.reason}）：进入静默观察，全部会话空闲后再等 ${(await readSettings()).quietWindowSec}s 自动优雅重启；期间有活动自动顺延。` };
+				return { kind: "error", text: `确认失败: ${r?.error?.message ?? "unknown"}` };
+			}
+			if (sub === "cancel" || sub === "取消") {
+				if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
+				const r = await _grHandler("cancel", {});
+				if (r?.ok) return { kind: "success", text: "重启排程已取消。" };
+				return { kind: "error", text: `取消失败: ${r?.error?.message ?? "unknown"}` };
+			}
+			if (intent) return { kind: "error", text: `已有重启排程进行中（原因: ${intent.reason}）: ${howConfirm} 确认，${howCancel} 取消后再试` };
 			const reason = String(invocation?.rawInput ?? "").trim() || "用户手动触发";
 			// ★`#A193` 件②：命令面把**宿主发放的同源 `commandId`** 交给排程（与 `dsh-balance:507` 逐字同形）⇒ 该卡落**自己那条命令行**下。
 			const settings = await readSettings();
 			const quietSec = settings.quietWindowSec;
 			const r = schedule(reason, agent.session.id, false, { commandId: (typeof invocation?.commandId === "string" && invocation.commandId) ? invocation.commandId : null }, settings);
-			if (r === "ready") return { kind: "success", text: `重启已排程（原因: ${reason}）。当前环境已空闲: 点横幅 [确认重启] 后 ${quietSec}s 优雅重启（期间有活动自动顺延），[取消] 可随时取消，${settings.timeoutMin} 分钟未确认自动取消。` };
+			if (r === "ready") return { kind: "success", text: `重启已排程（原因: ${reason}）。当前环境已空闲：运行 /graceful-restart confirm 后 ${quietSec}s 优雅重启（期间有活动自动顺延），/graceful-restart cancel 可随时取消，${settings.timeoutMin} 分钟未确认自动取消。装了横幅卡片插件时也可直接点卡上 [确认重启] / [取消]。` };
 			if (r === "ready-observing") return { kind: "success", text: `重启已排程（原因: ${reason}）。当前环境已空闲，已进入 ${quietSec}s 静默观察，即将优雅重启。` };
-			return { kind: "success", text: `重启已排程（原因: ${reason}）。当前有会话/子agent活跃，等待全部空闲后横幅会变为可确认。点 [确认重启] 执行，[取消] 取消，${settings.timeoutMin} 分钟超时自动取消。` };
+			return { kind: "success", text: `重启已排程（原因: ${reason}）。当前有会话/子agent活跃，等待全部空闲后再确认：运行 /graceful-restart confirm 执行，/graceful-restart cancel 取消，${settings.timeoutMin} 分钟超时自动取消。装了横幅卡片插件时也可点卡上 [确认重启] / [取消]。` };
 		}
 	});
 

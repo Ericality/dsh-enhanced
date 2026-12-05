@@ -79,6 +79,12 @@ window.__ModuleLoader__.load({
 				// 外壳与折叠由容器 quick-insert 的 .dsh-lp-card 提供, 卡内元素样式自主) —— 同时删掉卡自带的
 				// 标题行 .cg-head / 徽标 .cg-badge (改由 summary 槽的 CostGuardSummary 渲染, 契约 §5.2)
 				".cg-card{flex-direction:column;gap:11px;display:flex;box-sizing:border-box;min-width:0}",
+				".cfg-dep{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--dsw-alias-state-warn-primary,#d97706);border-left-width:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:19px}",
+				".cfg-dep-ico{flex:none;font-size:13px;line-height:19px}",
+				".cfg-dep-body{min-width:0;display:flex;flex-direction:column;gap:3px}",
+				".cfg-dep-title{font-weight:500}",
+				".cfg-dep-text{color:var(--dsw-alias-label-secondary)}",
+				".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 5px;word-break:break-all}",
 				// 本卡主题色 (warn 琥珀); 契约 §3.1/§5.4: 卡侧显式声明, 不依赖容器按 key 哈希分配
 				".dsh-lp-card[data-lp-key=\"cost-guard\"]{--lp-accent:#f59e0b}",
 				".cg-note{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 6%,transparent);border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 22%,transparent);border-radius:8px;padding:6px 10px;font-size:11.5px;line-height:1.75;color:var(--dsw-alias-label-secondary)}",
@@ -263,6 +269,23 @@ window.__ModuleLoader__.load({
 				} catch (e) { return iso; }
 			}
 
+		/** 依赖缺失提示：横幅渲染方（dsh-notice-banner）不在位时如实告知，不静默。 */
+		function bannerRendererPresent() {
+			try { return typeof window !== "undefined" && !!window.__DSH_NOTICE_CLIENT_VER__; } catch (e) { return false; }
+		}
+		function depNotice() {
+			if (bannerRendererPresent()) return null;
+			var h = react.createElement;
+			return h("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", role: "note" }, [
+				h("span", { className: "cfg-dep-ico", key: "i" }, "⚠"),
+				h("div", { className: "cfg-dep-body", key: "b" }, [
+					h("span", { className: "cfg-dep-title", key: "t" }, "未检测到横幅卡片插件：状态行与费用提醒卡不会显示"),
+					h("span", { className: "cfg-dep-text", key: "x" }, "守门逻辑本身照常运行（超阈值仍会阻断或提示），只是界面不再有状态行与告警卡。"),
+					h("span", { className: "cfg-dep-text", key: "c" }, ["安装后即恢复：", h("code", { className: "cfg-dep-code", key: "cmd" }, "dsh plugin add @ericality/dsh-notice-banner")])
+				])
+			]);
+		}
+
 			var note = h("div", { className: "cg-note" }, [
 				h("b", null, "唯一配置入口"),
 				"：本卡取代 patch config / 命令配置 —— 修改经 ",
@@ -278,6 +301,7 @@ window.__ModuleLoader__.load({
 
 			if (!loaded) {
 				return h("div", { className: "cg-card" }, [
+					depNotice(),
 					note,
 					h("div", { className: "cg-hint" }, state && state.status === "error"
 						? "配置读取失败：" + (state.error || "") + "（RPC 未注册？需容器重启后生效）"
@@ -392,7 +416,7 @@ window.__ModuleLoader__.load({
 
 			// 标题行/徽标行已交给容器折叠胶囊的 summary 槽 (CostGuardSummary), 卡内不再自绘 (契约 §5.2);
 			// 卡内分组级折叠 (.cg-details 保守/激进/预测/覆盖 ×4) 全部保留
-			return h("div", { className: "cg-card" }, [note].concat(groupEls, [actions, roEl, footer]));
+			return h("div", { className: "cg-card" }, [depNotice(), note].concat(groupEls, [actions, roEl, footer]));
 		}
 
 		// ---------- 费用提醒卡 · summary (折叠标题行: 图标 + 标题 + 徽标 + 实时摘要, 契约 §5.1) ----------

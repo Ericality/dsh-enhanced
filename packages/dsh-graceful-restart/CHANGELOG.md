@@ -2,6 +2,13 @@
 
 本文件记录 @ericality/dsh-graceful-restart 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.2.7] - 2026-12-05
+
+### 修改
+
+- **单装不静默（缺横幅卡片插件时）**：未安装 `@ericality/dsh-notice-banner` 时，本插件设置卡顶部显示一行依赖告警并附安装命令；不再出现「功能看起来好好的、其实卡片一张都没出」的静默失效。
+- **文本二次确认（降级）**：缺横幅插件时卡片按钮不存在，`/graceful-restart` 改为文本确认 —— `/graceful-restart confirm` 确认、`/graceful-restart cancel` 取消；命令返回文案与命令描述同步改写（装了横幅时按钮仍可用，两条路并存）。
+
 ## [0.2.6] - 2026-12-01
 
 ### 修改
