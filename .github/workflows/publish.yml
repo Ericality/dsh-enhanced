@@ -1,8 +1,18 @@
 name: publish-npm
 
-# 手动触发，按批 1 的五层依赖序发布 @ericality/dsh-* 包。
+# 手动触发，按五层依赖序发布 @ericality/dsh-* 包。
 #
-# ── 五层顺序（顺序即依赖序，不可打乱） ────────────────────────────────────────────
+# ── 认证：npm 可信发布（Trusted Publishing / OIDC），2026-12-06 起 ──────────────
+#   不再使用 NPM_TOKEN：job 申请 id-token: write，npm CLI（≥11.5.1）自动用
+#   GitHub OIDC 换取短时发布凭据；公开仓 + 公开包会自动生成 provenance。
+#   前提：每个包需在 npmjs.com 包设置里预置 Trusted Publisher（字段固定）：
+#     Publisher=GitHub Actions / Organization or user=Ericality /
+#     Repository=dsh-enhanced / Workflow filename=publish.yml /
+#     Environment=（空）/ Allowed actions=勾 "Allow npm publish"
+#   新建的信任配置须在 48 小时内成功发布一次，否则过期（只能删除重建）；
+#   仓库改名或转移会使绑定失效，需重建信任关系。
+#
+# ── 五层顺序（顺序即依赖序，不可打乱） ────────────────────────────────────────
 #   l1 = dsh-cost-tier dsh-cost-tree dsh-reconcile
 #        纯库底座，无任何发布依赖
 #   l2 = dsh-host-compat
@@ -15,9 +25,10 @@ name: publish-npm
 #        费用、通知与任务队列家族，依赖前面各层
 #
 # ── 幂等 / 重跑语义 ─────────────────────────────────────────────────────────────
-#   已存在的版本 npm 返回 403（EPUBLISHCONFLICT）⇒ 该包跳过、其余继续，工作流可安全重跑。
+#   已存在的版本 npm 返回 EPUBLISHCONFLICT ⇒ 该包跳过、其余继续，工作流可安全重跑。
 #   发布不可逆：要重发必须先 bump 版本号，改 packages/<pkg>/package.json 后提交再触发。
-#   非 403 的真失败继续跑完其余包，结束时 exit 1（见末尾汇总）。
+#   认证类失败（ENEEDAUTH / EOTP / 401 / 404）不会被当作"已发布"跳过，直接计失败。
+#   非跳过的真失败继续跑完其余包，结束时 exit 1（见末尾汇总）。
 on:
   workflow_dispatch:
     inputs:
@@ -39,6 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write   # 可信发布必需：允许 GitHub 签发 OIDC 身份令牌
     steps:
       - uses: actions/checkout@v4
 
@@ -47,9 +59,24 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      - name: Toolchain
+        run: |
+          node -v
+          npm -v
+          node -e '
+            const need = [11, 5, 1]
+            const v = process.argv[1].split(".").map(Number)
+            const ok = v[0] > need[0]
+              || (v[0] === need[0] && (v[1] > need[1]
+              || (v[1] === need[1] && v[2] >= need[2])))
+            if (!ok) {
+              console.error("::error::npm " + process.argv[1] + " < 11.5.1，不支持可信发布")
+              process.exit(1)
+            }
+          ' "$(npm -v)"
+
       - name: Publish layers
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           LAYER: ${{ github.event.inputs.layer }}
         run: |
           set -uo pipefail   # 故意不用 -e：单个包失败要继续其余包
@@ -71,6 +98,7 @@ jobs:
           esac
 
           echo "layer=$LAYER"
+          echo "auth=npm trusted publishing (OIDC) — 无 NPM_TOKEN"
           echo "publishing (in order): $PACKAGES"
 
           # ── 发布前体检：目录/包名/版本
@@ -90,23 +118,28 @@ jobs:
           done
           if [ "$fail_pre" != "0" ]; then echo "::error::发布前体检未通过，未执行任何 publish"; exit 1; fi
 
-          # ── 发布（403 ⇒ 跳过该包、其余继续；真失败也继续但最后 exit 1）
+          # ── 发布
+          # 只把 EPUBLISHCONFLICT / "cannot publish over the previously published"
+          # 视为"已发布跳过"；认证类失败必须红，不能被误判成跳过。
           ok=0; skipped=0; failed=0
           for p in $PACKAGES; do
-            echo "== npm publish $p =="
+            ver=$(node -p "require('./packages/' + process.argv[1] + '/package.json').version" "$p")
+            echo "== npm publish $p@$ver =="
             log="$(mktemp)"
             if (cd "packages/$p" && npm publish --access public) > "$log" 2>&1; then
-              cat "$log"; echo "OK: $p"; ok=$((ok+1))
-            elif grep -qE '403|EPUBLISHCONFLICT|cannot publish over the previously published' "$log"; then
-              cat "$log"; echo "SKIP(already published, can rerun safely): $p"; skipped=$((skipped+1))
+              cat "$log"; echo "OK: $p@$ver"; ok=$((ok+1))
+            elif grep -qE 'EPUBLISHCONFLICT|cannot publish over the previously published versions' "$log"; then
+              cat "$log"; echo "SKIP(already published, can rerun safely): $p@$ver"; skipped=$((skipped+1))
             else
-              cat "$log"; echo "::error::FAIL(non-403): $p — continuing with the rest"; failed=$((failed+1))
+              cat "$log"
+              echo "::error::FAIL($p@$ver)：若为 ENEEDAUTH/EOTP/401/404，检查该包的 npm Trusted Publisher 配置（见文件头），且配置须在 48 小时内完成首次发布"
+              failed=$((failed+1))
             fi
             rm -f "$log"
           done
 
           echo "layer $LAYER done — ok=$ok skipped(already-published)=$skipped failed=$failed"
           if [ "$failed" != "0" ]; then
-            echo "::error::$failed 个包发布失败（非 403）⇒ 修因后 bump 版本再重跑该层"
+            echo "::error::$failed 个包发布失败（非跳过）⇒ 修因后 bump 版本再重跑该层"
             exit 1
           fi
