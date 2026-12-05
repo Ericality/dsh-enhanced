@@ -38,18 +38,20 @@ import {
 	setSessionResolver,
 	setTeamResolvers,
 	setWebServerService,
+	webServerPrefix,
 } from "./seams.js";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** 插件名（= 面板卡 key = Loader entry id 约定，RD-7） */
 export const name = "dsh-host-compat";
 /** 宿主服务依赖：RPC 注册 + 客户端连接（apply 在 connection 就绪后执行，保证 §4.6 注册成功） */
 export const inject = ["connection", "webServer"];
 
-const VERSION = "0.1.12"; // 0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
+const VERSION = "0.1.15"; // 0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
 const CHANNEL = "/host-compat"; // §6
 const BANNER_KIND = "compat"; // §8（RD-7）
 const OWN_ID = "dsh-host-compat";
@@ -86,8 +88,38 @@ function statusPath() {
 /** 左栏入口等界面偏好（计划书 d.3）：独立 ui.json，只写本插件自有数据。 */
 const UI_FILE = process.env.DSH_HOST_COMPAT_UI_FILE || join(statusRoot(), "ui.json");
 const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
-function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
-function readUiPrefs() { try { return normalizeUi(JSON.parse(readFileSync(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; } }
+/** 0.1.13 适配开关（按宿主版本门控；只认 0.2.2-rc.5，后续版本重新适配） */
+const ADAPTED_HOSTS = Object.freeze(["0.2.2-rc.5"]);
+const ADAPT_KEYS = Object.freeze(["anchorFix", "teamDefault"]);
+/** 三态：true/false = 用户显式选择；null = 跟随宿主版本默认 */
+function normalizeAdapt(raw) {
+	const out = {};
+	for (const key of ADAPT_KEYS) out[key] = typeof raw?.[key] === "boolean" ? raw[key] : null;
+	return out;
+}
+function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true, ...normalizeAdapt(raw) }; }
+function readUiPrefs() { try { return normalizeUi(JSON.parse(readFileSync(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS, ...normalizeAdapt(null) }; } }
+/** 宿主版本是否在已适配清单内（当前只认 0.2.2-rc.5）。 */
+function hostVersionMatched(version) {
+	const v = String(version ?? "").trim().replace(/^v/i, "");
+	return ADAPTED_HOSTS.includes(v);
+}
+/** 版本门控的默认值 + 生效值（ui.get/ui.set 与运行时钩子共用同一口径）。 */
+function adaptFlags() {
+	let version = "";
+	try { version = String(hostInfo()?.version ?? ""); } catch { version = ""; }
+	const matched = hostVersionMatched(version);
+	const prefs = readUiPrefs();
+	const ui = { sidebarEntry: prefs.sidebarEntry };
+	const stored = {};
+	const defaults = {};
+	for (const key of ADAPT_KEYS) {
+		stored[key] = typeof prefs[key] === "boolean" ? prefs[key] : null;
+		defaults[key] = matched;
+		ui[key] = typeof prefs[key] === "boolean" ? prefs[key] : matched;
+	}
+	return { ui, stored, defaults, hostVersion: version, versionMatched: matched };
+}
 function writeUiPrefsSync(patch) {
 	const next = normalizeUi({ ...readUiPrefs(), ...(patch || {}) });
 	try {
@@ -670,20 +702,33 @@ function rpcHandler(endpoint, payload) {
 			}
 			return { ok: true, value: { ok: true, dismiss } };
 		}
-		case "ui.get":
-			return { ok: true, value: { ui: readUiPrefs() } };
+		case "ui.get": {
+			const f = adaptFlags();
+			return { ok: true, value: { ui: f.ui, stored: f.stored, defaults: f.defaults, hostVersion: f.hostVersion, versionMatched: f.versionMatched } };
+		}
 		case "ui.set": {
 			const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
 			if (!raw || typeof raw !== "object") return badRequest("缺少 ui 对象");
 			const patch = {};
-				for (const [k, v] of Object.entries(raw)) {
-					if (k !== "sidebarEntry") return badRequest(`未知字段 ui.${k}`);
+			for (const [k, v] of Object.entries(raw)) {
+				if (k === "sidebarEntry") {
 					if (typeof v !== "boolean") return badRequest("ui.sidebarEntry 必须是布尔值");
 					patch.sidebarEntry = v;
+					continue;
 				}
-				if (!Object.keys(patch).length) return badRequest("ui 没有可保存的字段");
+				if (ADAPT_KEYS.includes(k)) {
+					// null = 清除显式选择，回到「按宿主版本」的默认
+					if (v !== null && typeof v !== "boolean") return badRequest(`ui.${k} 必须是布尔值或 null`);
+					patch[k] = v;
+					continue;
+				}
+				return badRequest(`未知字段 ui.${k}`);
+			}
+			if (!Object.keys(patch).length) return badRequest("ui 没有可保存的字段");
 			const w = writeUiPrefsSync(patch);
-			return w.ok ? { ok: true, value: { ui: w.ui } } : w;
+			if (!w.ok) return w;
+			const f = adaptFlags();
+			return { ok: true, value: { ui: f.ui, stored: f.stored, defaults: f.defaults, hostVersion: f.hostVersion, versionMatched: f.versionMatched } };
 		}
 		default: {
 			// P1-1 additive：**先查总线注册表**（通用端点注册；host-compat 不认识任何具体消费者）。
@@ -1124,6 +1169,107 @@ function subscribeReady() {
 	readySubReason = r?.ready === true ? "订阅时能力已就绪 ⇒ 已按 catch-up 补注册" : "已订阅，等待能力就绪";
 }
 
+/* ------------------------------------------------ 0.1.13 适配开关：资源路由 + 团队默认开启 */
+
+/** 允许下发的静态资源（白名单；路径穿越防护 = 只按名字取表）。 */
+const ASSET_MIME = Object.freeze({ "anchor-fix.js": "text/javascript; charset=utf-8" });
+let assetRouteState = "absent"; // absent | registered | failed:xxx
+
+/**
+ * 注册 `/host-compat/assets/<name>` 静态资源路由（旧内核弹层修复脚本）。
+ * 只走 webServer 前缀路由，不新增 /api 端点；未就绪 ⇒ 如实记状态、不抛。
+ */
+function registerAssetRoutes() {
+	if (assetRouteState.startsWith("registered") || assetRouteState.startsWith("failed")) return;
+	try {
+		const baseDir = join(dirname(fileURLToPath(import.meta.url)), "..", "assets");
+		const cache = new Map();
+		const handler = (req, res) => {
+			try {
+				const url = new URL(String(req?.url || "/"), "http://127.0.0.1");
+				const name = decodeURIComponent(url.pathname.split("/").pop() || "");
+				if (!ASSET_MIME[name]) { res.statusCode = 404; res.setHeader("content-type", "text/plain; charset=utf-8"); res.end("not found"); return; }
+				let text = cache.get(name);
+				if (text === undefined) {
+					text = readFileSync(join(baseDir, name), "utf8");
+					cache.set(name, text);
+				}
+				res.statusCode = 200;
+				res.setHeader("content-type", ASSET_MIME[name]);
+				res.setHeader("cache-control", "no-cache");
+				res.end(text);
+			} catch (err) {
+				try { res.statusCode = 500; res.setHeader("content-type", "text/plain; charset=utf-8"); res.end(`asset error: ${String(err?.message ?? err)}`); } catch { /* ignore */ }
+			}
+		};
+		const r = webServerPrefix("/host-compat/assets", handler);
+		if (r && r.ok) { assetRouteState = "registered"; return; }
+		assetRouteState = `failed:${String(r?.reason ?? "unknown")}`;
+		warn(`静态资源路由注册失败（${assetRouteState}）⇒ 旧内核弹层修复不可下发`);
+	} catch (err) {
+		assetRouteState = `failed:threw:${String(err?.message ?? err)}`;
+		warn(`静态资源路由注册异常（${String(err?.message ?? err)}）`);
+	}
+}
+
+/**
+ * 0.1.13：新会话「默认开启智能体团队协作」（宿主侧 agent/created 钩子）。
+ *
+ * 与官方 `agent-team.defaultEnabled` 同路径、同语义，但由本插件开关 + 宿主版本门控：
+ *   · 只在开关生效值 = true 时动作（开关默认值见 adaptFlags：仅 0.2.2-rc.5 默认开）；
+ *   · 只对新建根会话（source=startup 且非 subagent）且**尚无 team/mode 选择**的会话追加一次；
+ *   · 恢复会话（source=resume）与子会话不动；已有选择不动；宿主无 agentTeams 服务时不动。
+ * 监听器**永不抛**（agent/created 是串行创建链，抛错会拒绝建 agent）。
+ */
+function installTeamDefaultHook() {
+	try {
+		if (typeof rootCtx?.on !== "function") return;
+		rootCtx.on("agent/created", async (payload) => {
+			try {
+				const agent = payload?.agent;
+				const source = payload?.source;
+				if (!agent || (source !== "startup" && source !== "resume")) return;
+				if (!adaptFlags().ui.teamDefault) return;
+				const session = agent.session;
+				if (!session || session.header?.origin === "subagent") return;
+				let svc = null;
+				try { svc = rootCtx.get("agentTeams") ?? null; } catch { svc = null; }
+				if (!svc) return; // 宿主未挂团队服务 ⇒ 不动
+				const events = readSessionEvents(session);
+				if (Array.isArray(events) && events.some((e) => e?.type === "team/mode")) return; // 已有选择
+				// ★0.1.15：Web 端「新会话」常在空白会话上走 resume（复用它而不是新建），官方 defaultEnabled
+				//   只认 startup 会漏。这里对 resume 只放行「从未跑过回合的空白会话」，真旧会话不动。
+				if (source === "resume") {
+					if (!Array.isArray(events)) return; // 读不到事件 ⇒ 保守不动
+					if (events.some((e) => e?.type === "turn/start")) return; // 旧会话
+				}
+				try {
+					session.append("team/mode", { enabled: true });
+				} catch (err) {
+					warn(`团队默认开启：追加 team/mode 失败（${String(err?.message ?? err)}）⇒ 按未开启处理`);
+					return;
+				}
+				try { await rootCtx.get("sessions")?.flush?.(session); } catch (err) { warn(`团队默认开启：flush 失败（${String(err?.message ?? err)}）`); }
+				logger?.info?.("dsh-host-compat: 新会话默认开启团队协作（版本门控 rc.5）");
+			} catch (err) {
+				warn(`团队默认开启钩子异常（已忽略）: ${String(err?.message ?? err)}`);
+			}
+		}, { global: true });
+	} catch (err) {
+		warn(`团队默认开启钩子注册失败（${String(err?.message ?? err)}）`);
+	}
+}
+
+/** 0.1.13 适配开关的就绪面（面板/诊断用；只读）。 */
+function adaptState() {
+	try {
+		const f = adaptFlags();
+		return { hostVersion: f.hostVersion, versionMatched: f.versionMatched, anchorFix: f.ui.anchorFix, teamDefault: f.ui.teamDefault, stored: f.stored, defaults: f.defaults, assetRoute: assetRouteState };
+	} catch {
+		return null;
+	}
+}
+
 /**
  * 装配（永不 throw）：
  *   ① boot 能力探测一次（§4.8，填 §1 允许的缓存）；
@@ -1260,6 +1406,10 @@ export async function apply(ctx) {
 			//   `state=OK` 却写"缺失 rpcHandle"的自相矛盾）
 			note: `${ownState === "OK" ? "适配层自身能力齐备" : `适配层自身能力缺失: ${[...ownMissing, ...ownBlocked].join(", ") || "(未列明)"}`}｜ ${channelNote}｜ 会话喂入注入点(apply 时快照): ${observeSessionState}｜ 就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}`
 		});
+
+		// ⑤b 0.1.13：静态资源路由（旧内核弹层修复脚本）＋ 团队默认开启钩子
+		try { registerAssetRoutes(); } catch (err) { warn(`资源路由注册异常: ${String(err?.message ?? err)}`); }
+		try { installTeamDefaultHook(); } catch (err) { warn(`团队默认开启钩子安装异常: ${String(err?.message ?? err)}`); }
 
 		if (typeof ctx?.on === "function") { // ⑤
 			ctx.on("session/created", (session) => {

@@ -140,7 +140,25 @@ window.__ModuleLoader__.load({
 					".hc-list-state{font-size:12px;line-height:1.8;color:var(--dsw-alias-label-secondary,#9aa3b2);overflow-wrap:anywhere}",
 					".hc-list-state b{color:var(--dsw-alias-label-primary,#eceff4);font-weight:600}",
 					".hc-list-foot{font-size:10.5px;line-height:16px;color:var(--dsw-alias-label-tertiary,#9aa3b2);margin:0;overflow-wrap:anywhere}",
-					"@media (max-width:480px){.hc-time{margin-left:0}.hc-list{padding:10px 11px}.hc-tools{gap:6px}}"
+					"@media (max-width:480px){.hc-time{margin-left:0}.hc-list{padding:10px 11px}.hc-tools{gap:6px}}",
+					// ---------- ★0.1.13 适配开关区（旧内核弹层修复 / 团队默认开启） ----------
+					".hc-opts{display:flex;flex-direction:column;gap:9px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));border-radius:10px;padding:10px 12px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.05));min-width:0}",
+					".hc-opt{display:flex;align-items:flex-start;gap:10px;min-width:0}",
+					".hc-opt-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}",
+					".hc-opt-t{font-size:12.5px;font-weight:600;line-height:18px;color:var(--dsw-alias-label-primary,#eceff4)}",
+					".hc-opt-d{font-size:11px;line-height:1.65;color:var(--dsw-alias-label-tertiary,#9aa3b2)}",
+					".hc-opt-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;line-height:16px;color:var(--dsw-alias-label-tertiary,#9aa3b2)}",
+					".hc-opt-reset{box-sizing:border-box;font:inherit;font-size:10.5px;height:18px;line-height:16px;padding:0 7px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.3));background:transparent;color:var(--dsw-alias-label-secondary,#9aa3b2);cursor:pointer;flex:none}",
+					".hc-opt-reset:hover{background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12))}",
+					".hc-sw{box-sizing:border-box;flex:none;width:36px;height:20px;padding:2px;border:0;border-radius:999px;background:var(--dsw-alias-border-l3,rgba(128,128,128,.35));cursor:pointer;transition:background .15s;position:relative}",
+					".hc-sw[aria-checked=\"true\"]{background:var(--dsw-alias-brand-primary,#4d6bfe)}",
+					".hc-sw:disabled{opacity:.5;cursor:default}",
+					".hc-sw i{display:block;width:16px;height:16px;border-radius:999px;background:#fff;transform:translate(0,0);transition:transform .15s}",
+					".hc-sw[aria-checked=\"true\"] i{transform:translate(16px,0)}",
+					".hc-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));margin:0 0 12px;min-width:0}",
+					".hc-tab{box-sizing:border-box;font:inherit;font-size:12.5px;font-weight:600;line-height:18px;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#9aa3b2);cursor:pointer;flex:none}",
+					".hc-tab:hover{color:var(--dsw-alias-label-primary,#eceff4)}",
+					".hc-tab[aria-selected=\"true\"]{color:var(--lp-accent,#818cf8);border-bottom-color:var(--lp-accent,#818cf8)}"
 				].join("");
 				(document.head || document.documentElement).appendChild(st);
 			} catch (e) { /* 样式注入失败不影响功能 */ }
@@ -592,11 +610,68 @@ window.__ModuleLoader__.load({
 			);
 		}
 
+		/** ★0.1.13 适配开关区：两个开关，默认值按宿主版本（只适配 0.2.2-rc.5） */
+		function FeaturesSection(props) {
+			var runtime = props && props.runtime;
+			if (!runtime) return null;
+			var stS = React.useState(runtime.get());
+			var st = stS[0], setSt = stS[1];
+			var busyS = React.useState("");
+			var busy = busyS[0], setBusy = busyS[1];
+			React.useEffect(function () { return runtime.subscribe(function (next) { setSt(next); }); }, []);
+			React.useEffect(function () { try { runtime.refresh(); } catch (e) {} }, []);
+			var meta = st.meta || {};
+			var ui = st.ui || {};
+			var defaults = meta.defaults || {};
+			var stored = meta.stored || {};
+			function save(patch) {
+				if (busy) return;
+				setBusy("1");
+				Promise.resolve(runtime.save(patch)).then(function () { setBusy(""); }, function () { setBusy(""); });
+			}
+			function toggle(key) { var p = {}; p[key] = !(ui[key] === true); save(p); }
+			function reset(key) { var p = {}; p[key] = null; save(p); }
+			function switchNode(key, on) {
+				return pph("button", {
+					key: "sw-" + key, type: "button", role: "switch", className: "hc-sw",
+					"aria-checked": on ? "true" : "false", "aria-label": key, "data-hc-switch": key,
+					disabled: !!busy, onClick: function () { toggle(key); }
+				}, pph("i", null));
+			}
+			function metaLine(key, defOn) {
+				var kids = [pph("span", { key: "v" }, (meta.hostVersion ? "宿主 " + String(meta.hostVersion) : "宿主版本未知") + (meta.versionMatched ? "（已适配）" : "（未适配）") + " · 默认：" + (defOn ? "开" : "关"))];
+				if (stored[key] !== null && stored[key] !== undefined) {
+					kids.push(pph("button", { key: "r", type: "button", className: "hc-opt-reset", "data-hc-reset": key, disabled: !!busy, onClick: function () { reset(key); } }, "恢复默认"));
+				}
+				return pph("div", { className: "hc-opt-meta", key: "m" + key }, kids);
+			}
+			return pph("section", { className: "hc-opts", "data-hc-opts": "1", key: "hc-opts" }, [
+				pph("div", { className: "hc-opt", "data-hc-opt": "anchorFix", key: "anchor" }, [
+					pph("div", { className: "hc-opt-main", key: "main" }, [
+						pph("div", { className: "hc-opt-t", key: "t" }, "旧内核弹层修复"),
+						pph("div", { className: "hc-opt-d", key: "d" }, "浏览器不支持 CSS 锚点定位时（如 macOS 15 / iOS 18 的 Safari），把菜单摆回触发元素旁。仅 0.2.2-rc.5 适配；其他版本默认关闭，需要可手动开。"),
+						metaLine("anchorFix", defaults.anchorFix === true)
+					]),
+					switchNode("anchorFix", ui.anchorFix === true)
+				]),
+				pph("div", { className: "hc-opt", "data-hc-opt": "teamDefault", key: "team" }, [
+					pph("div", { className: "hc-opt-main", key: "main" }, [
+						pph("div", { className: "hc-opt-t", key: "t" }, "新会话默认开启团队协作"),
+						pph("div", { className: "hc-opt-d", key: "d" }, "新建会话默认开启 Agent Teams；恢复旧会话、已有保存选择的会话不受影响。同样只对 0.2.2-rc.5 默认开启。"),
+						metaLine("teamDefault", defaults.teamDefault === true)
+					]),
+					switchNode("teamDefault", ui.teamDefault === true)
+				])
+			]);
+		}
+
 		/** 卡 body（只画内容; 外壳/标题行/折叠由容器画） */
 		function HostCompatCard(_props) {
 			var ref = useOpenFetch();
 			useStore();
-			return h("div", { className: "hc-card", ref: ref }, bodyContent().concat([dismissRow()]));
+			var rt = _props && _props.runtime ? _props.runtime : null;
+			var body = rt ? [pph(FeaturesSection, { runtime: rt, key: "features" })].concat(bodyContent()) : bodyContent();
+			return h("div", { className: "hc-card", ref: ref }, body.concat([dismissRow()]));
 		}
 
 		/** 卡 summary（折叠标题行: 图标 + 标题 + 「本地插件」徽标 + 实时摘要; 用户 D10/D3 裁定） */
@@ -613,6 +688,25 @@ window.__ModuleLoader__.load({
 			var shortName = name.split("/").pop() || "";
 			var row = (subject.pkg && subject.pkg.rows && subject.pkg.rows[0]) || null;
 			var rowId = String((row && row.rowId) || shortName);
+			var rt = props && props.runtime ? props.runtime : null;
+			// ★0.1.13 起：配置（适配开关）与适配状态分成两个 tab；默认落在「适配开关」，
+			//   打开插件详情即可见开关，不再与状态面板挤在同一段。
+			var tabS = React.useState("config");
+			var tab = tabS[0], setTab = tabS[1];
+			var tabBtn = function (key, label) {
+				return h("button", {
+					type: "button", role: "tab", key: "tab-" + key,
+					className: "hc-tab", "data-hc-tab": key,
+					"aria-selected": tab === key ? "true" : "false",
+					onClick: function () { setTab(key); }
+				}, label);
+			};
+			var tabbar = h("div", { className: "hc-tabs", role: "tablist", "data-hc-tabs": "1", key: "tabs" },
+				[tabBtn("config", "适配开关"), tabBtn("status", "适配状态")]);
+			if (tab === "config") {
+				var cfg = rt ? [pph(FeaturesSection, { runtime: rt, key: "features" })] : [h("div", { className: "hc-empty", key: "no-rt" }, "运行时不可用，无法读取适配开关（刷新页面重试）")];
+				return h("section", { className: "hc-card", "data-hc-detail": "1", "data-hc-pane": "config", key: "hc-detail" }, [tabbar].concat(cfg));
+			}
 			var plugins = (store.status && Array.isArray(store.status.plugins)) ? store.status.plugins : [];
 			// 探测 id 可能是短名（host-compat）也可能是包短名（dsh-host-compat）: 两者都认。
 			var mine = plugins.filter(function (p) {
@@ -620,12 +714,16 @@ window.__ModuleLoader__.load({
 				var id = String(p.id || "");
 				return id === rowId || id === shortName || id === name || id.endsWith("-" + rowId);
 			});
-			if (!mine.length) return null;
-			var children = [h("div", { className: "hc-t", key: "t" }, "适配状态")];
-			for (var i = 0; i < mine.length; i++) children.push(pluginRow(mine[i], i));
+			var children = [tabbar];
+			if (!mine.length) {
+				children.push(h("div", { className: "hc-empty", key: "empty" }, "尚未探测到本插件状态（打开本页时已拉取一次）"));
+			} else {
+				children.push(h("div", { className: "hc-t", key: "t" }, "适配状态"));
+				for (var i = 0; i < mine.length; i++) children.push(pluginRow(mine[i], i));
+			}
 			var iss = issuesLine(store.status);
 			if (iss) children.push(iss);
-			return h("section", { className: "hc-card", "data-hc-detail": "1", key: "hc-detail" }, children);
+			return h("section", { className: "hc-card", "data-hc-detail": "1", "data-hc-pane": "status", key: "hc-detail" }, children);
 		}
 
 		function HostCompatSummary(_props) {
@@ -1059,10 +1157,29 @@ window.__ModuleLoader__.load({
 		}
 		/** 入口状态 runtime：只走本插件自有 channel 的 ui.get/ui.set（不耦合各包 store）。 */
 		function createEntryRuntime(ctx, tPage) {
-			var state = { ui: { sidebarEntry: false } };
+			var state = { ui: { sidebarEntry: false, anchorFix: false, teamDefault: false }, meta: { hostVersion: "", versionMatched: false, defaults: { anchorFix: false, teamDefault: false }, stored: { anchorFix: null, teamDefault: null } } };
 			var subs = new Set();
 			function emit() { subs.forEach(function (fn) { try { fn(state); } catch (e) {} }); }
-			function setUi(ui) { state = { ui: ui }; emit(); }
+			/** 把服务端 ui.get/ui.set 的返回归一化进本地态（0.1.13 起含适配开关与版本默认）。 */
+			function applyValue(value) {
+				var ui = value && value.ui && typeof value.ui === "object" ? value.ui : {};
+				var defaults = value && value.defaults && typeof value.defaults === "object" ? value.defaults : {};
+				var stored = value && value.stored && typeof value.stored === "object" ? value.stored : {};
+				state = {
+					ui: { sidebarEntry: ui.sidebarEntry === true, anchorFix: ui.anchorFix === true, teamDefault: ui.teamDefault === true },
+					meta: {
+						hostVersion: String((value && value.hostVersion) || ""),
+						versionMatched: value && value.versionMatched === true,
+						defaults: { anchorFix: defaults.anchorFix === true, teamDefault: defaults.teamDefault === true },
+						stored: {
+							anchorFix: typeof stored.anchorFix === "boolean" ? stored.anchorFix : null,
+							teamDefault: typeof stored.teamDefault === "boolean" ? stored.teamDefault : null
+						}
+					}
+				};
+				emit();
+			}
+			function setUi(ui) { state = { ui: ui, meta: state.meta }; emit(); }
 			function call(method, payload) {
 				var conn = null;
 				try { conn = ctx.get("connection"); } catch (e) { conn = null; }
@@ -1080,20 +1197,49 @@ window.__ModuleLoader__.load({
 				subscribe: function (fn) { subs.add(fn); return function () { subs.delete(fn); }; },
 				save: function (patch) {
 					return call("ui.set", { ui: patch || {} }).then(function (res) {
-						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						if (res && res.ok && res.value) applyValue(res.value);
 						return res;
 					});
 				},
 				refresh: function () {
 					return call("ui.get", {}).then(function (res) {
-						if (res && res.ok && res.value && res.value.ui) setUi({ sidebarEntry: res.value.ui.sidebarEntry === true });
+						if (res && res.ok && res.value) applyValue(res.value);
 						return res;
 					});
-				}
+				},
+				applyValue: applyValue
 			};
 			runtime.refresh();
 			return runtime;
 		}
+		/** ★0.1.13 旧内核弹层修复：开关生效且内核不支持锚点定位时才加载修复脚本（新浏览器零影响）。 */
+		var anchorFixState = "idle"; // idle | injected | unsupported | off | error
+		function installAnchorFix(runtime) {
+			function sync() {
+				try {
+					var st = runtime.get();
+					var on = !!(st && st.ui && st.ui.anchorFix === true);
+					if (!on) { anchorFixState = "off"; return; }
+					if (anchorFixState === "injected") return;
+					if (document.getElementById("dsh-hc-anchor-fix")) { anchorFixState = "injected"; return; }
+					var sup = true;
+					try { sup = Boolean(window.CSS && CSS.supports && CSS.supports("position-anchor", "--x")); } catch (e) { sup = true; }
+					if (sup) { anchorFixState = "unsupported"; return; }
+					var base = (document.baseURI || (typeof location !== "undefined" ? location.href : "/"));
+					var src = new URL("host-compat/assets/anchor-fix.js", base).href;
+					var s = document.createElement("script");
+					s.id = "dsh-hc-anchor-fix";
+					s.src = src;
+					s.async = false;
+					(document.head || document.documentElement).appendChild(s);
+					anchorFixState = "injected";
+				} catch (e) { anchorFixState = "error"; }
+			}
+			try { runtime.subscribe(sync); } catch (e) { /* 无订阅面 ⇒ 只跑一次 */ }
+			try { Promise.resolve(runtime.refresh()).then(sync, sync); } catch (e) { sync(); }
+			sync();
+		}
+
 		function makeEntrySwitch(runtime) {
 			return function EntrySwitch() {
 				var uiS = React.useState(runtime.get().ui.sidebarEntry === true);
@@ -1117,11 +1263,36 @@ window.__ModuleLoader__.load({
 			};
 		}
 		function makeEntryCard(runtime, Card, SwitchComp) {
-			return function EntryCard(props) { return pph(React.Fragment, null, [pph(SwitchComp, { key: "entry" }), pph(Card, Object.assign({}, props, { key: "card" }))]); };
+			return function EntryCard(props) { return pph(React.Fragment, null, [pph(SwitchComp, { key: "entry" }), pph(Card, Object.assign({}, props, { key: "card", runtime: runtime }))]); };
 		}
-		function makePanelPage(runtime, EntryCard, Icon) {
+		function makePanelPage(runtime, EntryCard, EntrySwitch, Icon) {
 			return function PanelPage(props) {
 				var t = runtime.t;
+				// ★0.1.15：插件自己的设置界面（左栏「宿主适配层」页）也分两个 tab：
+				//   「适配开关」（默认）与「已接入插件」（原面板清单）。用户口径：配置项与现有面板应分属两个 tab。
+				var tabS = React.useState("config");
+				var tab = tabS[0], setTab = tabS[1];
+				var tabBtn = function (key, label) {
+					return pph("button", {
+						type: "button", role: "tab", key: "tab-" + key,
+						className: "hc-tab", "data-hc-page-tab": key,
+						"aria-selected": tab === key ? "true" : "false",
+						onClick: function () { setTab(key); }
+					}, label);
+				};
+				var tabbar = pph("div", { className: "hc-tabs", role: "tablist", "data-hc-page-tabs": "1", key: "tabs" }, [
+					tabBtn("config", "适配开关"),
+					tabBtn("list", "已接入插件")
+				]);
+				var body = tab === "config"
+					? pph("div", { className: "dsh-pp-body hc-page-config", "data-hc-page-pane": "config", key: "b" }, [
+						pph(FeaturesSection, { runtime: runtime, key: "features" }),
+						EntrySwitch ? pph(EntrySwitch, { key: "entry" }) : null
+					])
+					: pph("div", { className: "dsh-pp-body", "data-hc-page-pane": "list", key: "b" }, [
+						/* ★0.1.12：页内「已接入插件」清单区（原面板，保持不动） */
+						pph(HostCompatListSection, { key: "hc-list" })
+					]);
 				return pph("div", { className: "dsh-pp-page", "data-pp-page": "@ericality/dsh-host-compat" }, [
 					pph("div", { className: "dsh-pp-inner", key: "in" }, [
 						pph("div", { className: "dsh-pp-head", key: "hh" }, [
@@ -1131,11 +1302,8 @@ window.__ModuleLoader__.load({
 								pph("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
 							])
 						]),
-						pph("div", { className: "dsh-pp-body", key: "b" }, [
-							/* ★0.1.12：页内「已接入插件」清单区（挂在入口卡上方；入口卡与详情段组件不变） */
-							pph(HostCompatListSection, { key: "hc-list" }),
-							pph(EntryCard, Object.assign({}, props, { key: "card" }))
-						])
+						tabbar,
+						body
 					])
 				]);
 			};
@@ -1202,11 +1370,12 @@ window.__ModuleLoader__.load({
 			try { ctx.provide && ctx.provide("hostScroll", hostScrollService); } catch (e) { /* 提供面不可用 ⇒ 消费方降级 */ }
 			// 左栏常驻入口与页壳装配（2026-11-27 插件统一优化 d.3）
 			var entryRuntime = createEntryRuntime(ctx, function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } });
+			installAnchorFix(entryRuntime);
 			ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-host-compat: panel dictionaries");
 			injectPageCss();
 			var EntrySwitchComp = makeEntrySwitch(entryRuntime);
 			var EntryCardComp = makeEntryCard(entryRuntime, HostCompatDetailSection, EntrySwitchComp);
-			var thisPage = makePanelPage(entryRuntime, EntryCardComp, HOST_COMPAT_ICON);
+			var thisPage = makePanelPage(entryRuntime, EntryCardComp, EntrySwitchComp, HOST_COMPAT_ICON);
 			syncSidebarEntry(ctx, entryRuntime, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, icon: HOST_COMPAT_ICON, menuRow: makeEntryMenuRow(HOST_COMPAT_ICON, ctx) });
 			ctx.slots.inject("main", function () {
 				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, 				inject: function () { return { pageT: entryRuntime.t, entryT: entryRuntime.t }; } }, thisPage);

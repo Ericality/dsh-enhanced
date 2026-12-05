@@ -1,7 +1,7 @@
 {
   "name": "@ericality/dsh-host-compat",
-  "version": "0.1.12",
-  "description": "插件共享底座：宿主能力探测、三态降级声明与 seam 纯函数库，供各插件统一适配宿主。",
+  "version": "0.1.15",
+  "description": "插件共享底座：宿主能力探测、三态降级声明与 seam 纯函数库，并带版本门控的适配开关（旧内核弹层修复、新会话默认团队协作）。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -54,6 +54,7 @@
   },
   "files": [
     "lib",
+    "assets",
     "cordis.patch.yml",
     "locale",
     "README.md",
