@@ -102,7 +102,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.11.65";
+		var NB_CLIENT_VER = "0.11.67";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 
 		// =====================================================================

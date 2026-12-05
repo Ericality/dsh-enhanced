@@ -9,7 +9,7 @@ DSH 宿主插件的只读文件服务：为工作区文件提供浏览入口，�
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-fileserve@0.7.1
+dsh plugin --profile web add @ericality/dsh-fileserve@0.7.4
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。本包是单包 bundle，包内自带插件补丁文件，安装后在插件页启用，插件页在 bundle 详情页渲染。安装或升级后若宿主提示需要重载，请按提示重载一次。

@@ -21,7 +21,7 @@ import { homedir } from "node:os";
 export const name = "fileserve";
 export const inject = ["webServer", "connection"];
 
-const VERSION = "0.7.2"; // 0.7.1: 常量对齐 package.json（2026-11-29 依赖收敛批，仅版本字符串；versionCheck 需相等）
+const VERSION = "0.7.4"; // 0.7.1: 常量对齐 package.json（2026-11-29 依赖收敛批，仅版本字符串；versionCheck 需相等）
 const COMPAT_ID = "dsh-fileserve";
 const COMPAT_REQUIRES = ["tools", "rpcHandle", "webServerRoute", "webServerPrefix"];
 const COMPAT_BASE_NOTE = "只读文件服务：路由/工具/API 缺失时按功能降级（页面显示未注册）";
