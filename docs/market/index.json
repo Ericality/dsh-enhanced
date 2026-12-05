@@ -23,8 +23,8 @@
       },
       "versions": [
         {
-          "version": "0.2.7",
-          "publishTimestamp": 1796484772,
+          "version": "0.2.8",
+          "publishTimestamp": 1796496623,
           "source": {
             "type": "npm"
           },
@@ -71,8 +71,8 @@
       },
       "versions": [
         {
-          "version": "0.3.7",
-          "publishTimestamp": 1796484831,
+          "version": "0.3.8",
+          "publishTimestamp": 1796496622,
           "source": {
             "type": "npm"
           },
@@ -95,8 +95,8 @@
       },
       "versions": [
         {
-          "version": "0.6.6",
-          "publishTimestamp": 1796485041,
+          "version": "0.6.7",
+          "publishTimestamp": 1796496641,
           "source": {
             "type": "npm"
           },
@@ -143,8 +143,8 @@
       },
       "versions": [
         {
-          "version": "0.2.7",
-          "publishTimestamp": 1796484805,
+          "version": "0.2.8",
+          "publishTimestamp": 1796496860,
           "source": {
             "type": "npm"
           },
@@ -191,8 +191,8 @@
       },
       "versions": [
         {
-          "version": "0.5.20",
-          "publishTimestamp": 1796130709,
+          "version": "0.6.0",
+          "publishTimestamp": 1796496606,
           "source": {
             "type": "npm"
           },
@@ -239,8 +239,8 @@
       },
       "versions": [
         {
-          "version": "0.11.10",
-          "publishTimestamp": 1796484753,
+          "version": "0.11.11",
+          "publishTimestamp": 1796496626,
           "source": {
             "type": "npm"
           },
@@ -311,8 +311,8 @@
       },
       "versions": [
         {
-          "version": "0.3.7",
-          "publishTimestamp": 1796484747,
+          "version": "0.3.8",
+          "publishTimestamp": 1796496619,
           "source": {
             "type": "npm"
           },
@@ -335,8 +335,8 @@
       },
       "versions": [
         {
-          "version": "0.16.2",
-          "publishTimestamp": 1796484929,
+          "version": "0.16.3",
+          "publishTimestamp": 1796496652,
           "source": {
             "type": "npm"
           },
