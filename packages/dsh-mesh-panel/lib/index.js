@@ -1,7 +1,7 @@
 // dsh-mesh-panel · 宿主半（件17：自签 TLS + 指纹钉住 + 配对限流 + 凭据不入日志/状态明文）
 // 两个面：
 //   A 面（本机面板用）：/api/mesh-panel/{get,add,code,pair,open,reconnect,delete,settings,set-settings}
-//   B 面（对端自监听）：GET /health、POST /pair、POST /ctl/*（需配对 token），其余路径反向代理本机 GUI
+//   B 面（对端自监听）：GET /health、POST /pair、POST /ctl/*（需配对 token）、/lan/join?t=一次性令牌，其余路径需鉴权后反向代理本机 GUI
 // 安全默认：监听 127.0.0.1 + https（自签、首次启动生成，私钥 0600）；显式改 0.0.0.0 / http 由面板给出风险提示。
 // 对端连接：证书指纹钉住 —— 握手阶段用对端证书做 ca 校验，指纹不符直接失败，绝不回退明文。
 // 凭据：状态文件里的出站 token 用本机 secret.key 做 AES-256-GCM 封存；入站 token 只存哈希；配对码只存哈希。
@@ -9,6 +9,7 @@
 // GUI 反代凭 $DSH_HOME/.dsh-launch-token 换 dsh-auth cookie；读不到就如实报，不静默。
 import crypto from "node:crypto";
 import http from "node:http";
+import { createRequire } from "node:module";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
@@ -16,15 +17,33 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, u
 import { dirname, join } from "node:path";
 import os from "node:os";
 import { createSelfSignedCertificate, displayFingerprint, fingerprintOf, fingerprintPrefix, inspectCertificate } from "./x509.js";
+import { createLanAccess, isPrivateIp, normalizeIp, normalizeLanSettings } from "./lan-access.js";
+
+const requireCjs = createRequire(import.meta.url);
+/** 二维码库：vendored MIT（Kazuhiko Arase）；缺失时降级为文本地址，不抛错。 */
+let qrLib = null;
+try {
+	const mod = requireCjs("./vendor/qrcode-generator.cjs");
+	qrLib = typeof mod === "function" ? mod : (mod && typeof mod.default === "function" ? mod.default : null);
+} catch { qrLib = null; }
+function qrSvgFor(text) {
+	if (!qrLib) return "";
+	try {
+		const qr = qrLib(0, "M");
+		qr.addData(String(text));
+		qr.make();
+		return qr.createSvgTag({ cellSize: 4, margin: 2 });
+	} catch { return ""; }
+}
 
 export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.5.20";
+const VERSION = "0.6.0";
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
-const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set"];
+const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.set-settings"];
 // 件19：DSH_HOME 缺失时兜底到 os.homedir()/.dsh（Windows 桌面常不注入 DSH_HOME）；
 // 兜底仍不可写时由 saveState/probeWritable 如实报错，不再静默假保存。
 const DSH_HOME_ENV = String(process.env.DSH_HOME || "").trim();
@@ -82,6 +101,7 @@ let state = null;
 let peerState = null;
 let secretKey = null;
 let tlsMaterial = null;
+let lanAccess = null;
 
 /* ---------------- 本机监听状态 ---------------- */
 const listener = { ok: false, port: LISTEN_PORT, bind: LISTEN_BIND, protocol: LISTEN_PROTOCOL, error: "not-started", errorCode: "", startedAt: null, requests: 0, inflight: 0, maxConcurrency: 32, certFingerprint: "", tlsError: "", timeouts: 0, rejected: 0 };
@@ -372,7 +392,9 @@ function peerTransport(node) {
 	if (!node.certPem) return { ok: false, error: { code: "no-pin", message: "未钉住对端证书指纹，请先点“生成配对码”记录指纹" } };
 	const info = inspectCertificate(node.certPem);
 	if (!info || String(node.certFingerprint || "") !== info.fingerprint) return { ok: false, error: { code: "pin-corrupt", message: "本机保存的指纹与证书不一致，请重新配对" } };
-	return { ok: true, isHttps, host, port, origin: target.origin, options: { ca: [node.certPem], rejectUnauthorized: true, checkServerIdentity: () => undefined, servername: net.isIP(host) ? undefined : host, minVersion: "TLSv1.2" } };
+	let clientTls = {};
+	try { const material = ensureTls(); clientTls = { cert: material.certPem, key: material.keyPem }; } catch {}
+	return { ok: true, isHttps, host, port, origin: target.origin, options: { ca: [node.certPem], rejectUnauthorized: true, checkServerIdentity: () => undefined, servername: net.isIP(host) ? undefined : host, minVersion: "TLSv1.2", ...clientTls } };
 }
 async function pinMismatchError(node, expected) {
 	const t = peerTransport(node);
@@ -441,8 +463,18 @@ function isPrivateHost(host) {
 	if (m) { const n = Number(m[1]); return n >= 16 && n <= 31; }
 	return false;
 }
+function defaultLanSettings() {
+	return { enabled: false, ...normalizeLanSettings({}) };
+}
 function defaultSettings() {
-	return { port: numberEnv("MESH_PANEL_PORT", 8470), bind: String(process.env.MESH_PANEL_BIND || "127.0.0.1").trim() || "127.0.0.1", protocol: String(process.env.MESH_PANEL_PROTOCOL || "https").trim() === "http" ? "http" : "https", maxConcurrency: 32, autoApprove: false, guiPort: 0, publicBase: "" };
+	return { port: numberEnv("MESH_PANEL_PORT", 8470), bind: String(process.env.MESH_PANEL_BIND || "127.0.0.1").trim() || "127.0.0.1", protocol: String(process.env.MESH_PANEL_PROTOCOL || "https").trim() === "http" ? "http" : "https", maxConcurrency: 32, autoApprove: false, guiPort: 0, publicBase: "", lan: defaultLanSettings() };
+}
+/** 手机访问状态机：密钥取本机 secret.key；配置每次从 state.settings.lan 同步。 */
+function ensureLan() {
+	const st = ensureState();
+	if (!lanAccess) lanAccess = createLanAccess({ secret: ensureSecret(), instanceId: st.instanceId, settings: st.settings.lan });
+	else lanAccess.setSettings(st.settings.lan);
+	return lanAccess;
 }
 function defaultState() {
 	return { version: 3, instanceId: `inst-${crypto.randomBytes(4).toString("hex")}`, label: String(process.env.MESH_PANEL_LABEL || os.hostname() || "node"), settings: defaultSettings(), nodes: {}, pending: {} };
@@ -466,6 +498,8 @@ function ensureState() {
 	if (typeof state.settings.autoApprove !== "boolean") state.settings.autoApprove = false;
 	state.settings.guiPort = Number(state.settings.guiPort) > 0 && Number(state.settings.guiPort) < 65536 ? Number(state.settings.guiPort) : 0;
 	state.settings.publicBase = normalizePublicBase(state.settings.publicBase);
+	const lanSrc = state.settings.lan && typeof state.settings.lan === "object" ? state.settings.lan : {};
+	state.settings.lan = { enabled: lanSrc.enabled === true, ...normalizeLanSettings(lanSrc) };
 	state.version = 3;
 	state.label ||= String(process.env.MESH_PANEL_LABEL || os.hostname() || "node");
 	for (const [id, node] of Object.entries(state.nodes)) {
@@ -993,6 +1027,10 @@ async function handleCtl(req, res, pathname) {
 		savePeerState();
 		return jsonReply(res, 200, { ok: true, value: { peerId, online: true } });
 	}
+	if (op === "open-ticket") {
+		const t = ensureLan().issueTicket(peerId);
+		return jsonReply(res, 200, { ok: true, value: t });
+	}
 	if (op === "revoke") {
 		delete db.peers[peerId];
 		db.stats.deletes++;
@@ -1385,10 +1423,14 @@ async function refreshStatus(node) {
 	if (r.error?.code === "insecure-transport") return "insecure";
 	return "offline";
 }
+function lanSettingsView() {
+	const st = ensureState();
+	return { enabled: st.settings.lan.enabled === true, ...normalizeLanSettings(st.settings.lan) };
+}
 function settingsView() {
 	const saved = ensureState().settings;
 	const pending = Number(saved.port) !== listener.port || String(saved.bind) !== listener.bind || String(saved.protocol) !== listener.protocol || Number(saved.maxConcurrency) !== listener.maxConcurrency;
-	return { saved: { port: saved.port, bind: saved.bind, protocol: saved.protocol, maxConcurrency: saved.maxConcurrency, autoApprove: Boolean(saved.autoApprove), guiPort: Number(saved.guiPort) || 0, publicBase: saved.publicBase || "" }, active: { port: listener.port, bind: listener.bind, protocol: listener.protocol, maxConcurrency: listener.maxConcurrency, autoApprove: Boolean(saved.autoApprove), guiPort: Number(saved.guiPort) || 0, publicBase: saved.publicBase || "" }, pending };
+	return { saved: { port: saved.port, bind: saved.bind, protocol: saved.protocol, maxConcurrency: saved.maxConcurrency, autoApprove: Boolean(saved.autoApprove), guiPort: Number(saved.guiPort) || 0, publicBase: saved.publicBase || "", lan: lanSettingsView() }, active: { port: listener.port, bind: listener.bind, protocol: listener.protocol, maxConcurrency: listener.maxConcurrency, autoApprove: Boolean(saved.autoApprove), guiPort: Number(saved.guiPort) || 0, publicBase: saved.publicBase || "", lan: lanSettingsView() }, pending };
 }
 async function getView(req) {
 	try { ensureRelay(); } catch {}
@@ -1434,6 +1476,7 @@ async function getView(req) {
 		meshLogFile: DATA_DIR ? join(DATA_DIR, "mesh.log") : "",
 		relay: { ok: Boolean(relayState.localPort) || (relayState.prefix && !relayState.stale), prefix: relayState.prefix, stale: relayState.stale, localPort: relayState.localPort, reason: relayState.localPort ? "" : relayState.reason, upgrades: relayState.upgrades, lastError: relayState.lastError, log: relayLog.slice(-20) },
 		settings: settingsView(),
+		lan: lanStatusView(),
 		compat: lastCap ? { state: lastCap.state, missing: lastCap.missing || [] } : null,
 	};
 }
@@ -1678,7 +1721,20 @@ async function openNode(nodeId) {
 	const relayRegistered = Boolean(relayState.localPort || (relayState.prefix && !relayState.stale));
 	const relayReady = localCanProxy && peerCanProxy && relayRegistered;
 	const token = relayReady ? relayToken(node.id) : "";
-	return { ok: true, url: node.viewUrl, nodeId: node.id, protocol: node.protocol, relayReady, localCanProxy, peerCanProxy, relayRegistered, relayLocalPort: relayState.localPort, relayReason: relayRegistered ? "" : relayState.reason, relayToken: token, relayPath: relayReady ? `/mesh/${encodeURIComponent(node.id)}/?mt=${token}` : "" };
+	let openUrl = node.viewUrl;
+	let directTicket = false;
+	if (!relayReady) {
+		try {
+			const tr = await httpJson(node, "/ctl/open-ticket", { peerId: ensureState().instanceId }, { token: node.accessToken, timeout: 6000 });
+			if (tr.ok && tr.value && tr.value.ticket) {
+				const u = new URL(node.viewUrl);
+				u.searchParams.set("ticket", tr.value.ticket);
+				openUrl = u.toString();
+				directTicket = true;
+			}
+		} catch {}
+	}
+	return { ok: true, url: openUrl, nodeId: node.id, protocol: node.protocol, relayReady, localCanProxy, peerCanProxy, relayRegistered, relayLocalPort: relayState.localPort, relayReason: relayRegistered ? "" : relayState.reason, relayToken: token, relayPath: relayReady ? `/mesh/${encodeURIComponent(node.id)}/?mt=${token}` : "", directTicket };
 }
 async function reconnectNode(nodeId) {
 	const node = findNode(nodeId);
@@ -1949,7 +2005,10 @@ async function setSettings(payload) {
 	const publicBase = normalizePublicBase(rawPublicBase);
 	if (rawPublicBase && !publicBase) return { ok: false, status: 400, error: { code: "bad-public-base", message: "对外地址只能是 http(s) 地址或域名（可留空）" } };
 	const prev = { ...st.settings };
-	const next = { port, bind, protocol, maxConcurrency, autoApprove, guiPort, publicBase };
+	const lanNext = payload?.lan && typeof payload.lan === "object"
+		? { enabled: payload.lan.enabled === true, ...normalizeLanSettings({ ...st.settings.lan, ...payload.lan }) }
+		: { ...st.settings.lan };
+	const next = { port, bind, protocol, maxConcurrency, autoApprove, guiPort, publicBase, lan: lanNext };
 	// 件19：先落盘校验，落不下去就报错回滚，不再“假保存”。
 	st.settings = { ...next };
 	if (!saveState()) {
@@ -2096,7 +2155,7 @@ function checkRelayToken(nodeId, token) {
 	if (a.length !== b.length) return false;
 	try { return crypto.timingSafeEqual(a, b); } catch { return false; }
 }
-function relayHeaders(req, target) {
+function relayHeaders(req, target, token) {
 	const out = { ...req.headers };
 	delete out.cookie;
 	delete out.host;
@@ -2104,6 +2163,7 @@ function relayHeaders(req, target) {
 	delete out.referer;
 	delete out["accept-encoding"];
 	out.host = target.host;
+	if (token) out["x-mesh-token"] = token;
 	return out;
 }
 function proxyRelay(req, res, node, rest) {
@@ -2117,7 +2177,7 @@ function proxyRelay(req, res, node, rest) {
 	let target;
 	try { target = new URL(node.viewUrl); } catch { res.writeHead(502); res.end("bad peer url"); return; }
 	const lib = transport.isHttps ? https : http;
-	const opts = { host: transport.host, port: transport.port, path: rest, method: req.method, headers: relayHeaders(req, target), ...transport.options };
+	const opts = { host: transport.host, port: transport.port, path: rest, method: req.method, headers: relayHeaders(req, target, node.accessToken), ...transport.options };
 	const up = lib.request(opts, (upRes) => {
 		const out = { ...upRes.headers };
 		if (out.location && /^https?:\/\//.test(out.location)) {
@@ -2188,7 +2248,7 @@ function makeRelayUpgrade(nodeId) {
 		let target;
 		try { target = new URL(node.viewUrl); } catch { socket.destroy(); return; }
 		const lib = transport.isHttps ? https : http;
-		const headers = relayHeaders(req, target);
+		const headers = relayHeaders(req, target, node.accessToken);
 		headers.connection = "Upgrade";
 		headers.upgrade = req.headers.upgrade || "websocket";
 		const up = lib.request({ host: transport.host, port: transport.port, path: "/api/remote.mux", method: "GET", headers, ...transport.options });
@@ -2263,7 +2323,7 @@ function startLocalRelay(ctx) {
 		let target;
 		try { target = new URL(node.viewUrl); } catch { socket.destroy(); return; }
 		const lib = transport.isHttps ? https : http;
-		const headers = relayHeaders(req, target);
+		const headers = relayHeaders(req, target, node.accessToken);
 		headers.connection = "Upgrade";
 		headers.upgrade = req.headers.upgrade || "websocket";
 		const up = lib.request({ host: transport.host, port: transport.port, path: "/api/remote.mux", method: "GET", headers, ...transport.options });
@@ -2370,6 +2430,10 @@ async function handler(endpoint, payload) {
 		else if (endpoint === "trust-cert") result = await trustCert(payload?.nodeId);
 		else if (endpoint === "logs") result = await peerLogs(payload?.nodeId, payload);
 		else if (endpoint === "retry-listen") result = await retryListen();
+		else if (endpoint === "lan.get") result = { ok: true, ...lanStatusView() };
+		else if (endpoint === "lan.qr") result = await lanMakeQr();
+		else if (endpoint === "lan.revoke") result = await lanRevoke(payload);
+		else if (endpoint === "lan.set-settings") result = await lanSetSettings(payload);
 		else if (endpoint === "ui.get") result = { ok: true, ui: readUiPrefs() };
 		else if (endpoint === "ui.set") {
 			const raw = payload && payload.ui && typeof payload.ui === "object" ? payload.ui : payload;
@@ -2402,6 +2466,194 @@ async function handler(endpoint, payload) {
 	return { ok: false, error: { code: result?.error?.code || "error", message: result?.error?.message || String(result?.status || "error"), details } };
 }
 
+/* ---------------- 手机局域网访问（0.6.0）：鉴权门禁 / 二维码 / 会话 ---------------- */
+function peerStatePeers() {
+	try { return Object.values(ensurePeerState().peers || {}); } catch { return []; }
+}
+function pairedPeerByCertFp(fp) {
+	const target = normalizeFp(fp);
+	if (!target) return null;
+	for (const peer of peerStatePeers()) if (normalizeFp(peer.certFingerprint) === target) return peer;
+	return null;
+}
+function isLoopbackIp(ip) {
+	const n = normalizeIp(ip);
+	return n === "::1" || /^127\./.test(n);
+}
+function queryOfReq(req) {
+	try { return new URL(req.url || "/", "http://x").searchParams; } catch { return new URLSearchParams(); }
+}
+function stripTicketParam(reqUrl) {
+	try {
+		const u = new URL(reqUrl || "/", "http://x");
+		u.searchParams.delete("ticket");
+		const qs = u.searchParams.toString();
+		return `${u.pathname}${qs ? "?" + qs : ""}`;
+	} catch { return "/"; }
+}
+function privateIpCandidates() {
+	const out = [];
+	try {
+		for (const [name, list] of Object.entries(os.networkInterfaces())) {
+			for (const item of list || []) {
+				if (!item || item.internal) continue;
+				const ip = normalizeIp(item.address);
+				if (net.isIPv4(ip) && isPrivateIp(ip)) out.push({ iface: name, address: ip });
+			}
+		}
+	} catch {}
+	return out;
+}
+/** 二维码地址来源：手填对外地址优先，其次自动探测的私有 IPv4。 */
+function lanBaseInfo() {
+	const cfg = ensureState().settings;
+	const override = String(cfg.lan?.hostOverride || "").trim();
+	if (override) {
+		try {
+			const u = new URL(/^[a-z]+:\/\//i.test(override) ? override : `https://${override}`);
+			if (u.protocol === "http:" || u.protocol === "https:") {
+				if (!u.port && Number(listener.port || cfg.port)) u.port = String(Number(listener.port || cfg.port));
+				return { url: u.origin, source: "override", candidates: [] };
+			}
+		} catch {}
+	}
+	if (String(cfg.bind) === "127.0.0.1") return { url: "", source: "loopback-only", candidates: [] };
+	const candidates = privateIpCandidates();
+	if (!candidates.length) return { url: "", source: "none", candidates: [] };
+	const port = Number(listener.port) || Number(cfg.port) || 8470;
+	const proto = String(listener.protocol || cfg.protocol || "https") === "http" ? "http" : "https";
+	return { url: `${proto}://${candidates[0].address}:${port}`, source: "detected", candidates };
+}
+function lanWarningList(base) {
+	const out = [];
+	const cfg = ensureState().settings;
+	if (!cfg.lan?.enabled) return out;
+	if (String(cfg.protocol) === "http") out.push("当前监听是 http，客户端证书鉴权不可用，只建议本机回环或完全可信网络使用；手机访问也建议改回 https");
+	if (String(cfg.bind) === "127.0.0.1") out.push("监听只绑了 127.0.0.1，手机访问不到；请把本机设置里的绑定改为 0.0.0.0");
+	else if (!base.url) out.push("没有探测到局域网地址，请在高级设置里填写对外地址（例如 https://mesh.example.com:8470）");
+	else if (base.source === "detected" && /^172\.(1[6-9]|2\d|3[01])\./.test(base.url.replace(/^https?:\/\//, ""))) out.push("自动探测到的地址可能是容器内网地址；若手机打不开，请在高级设置填写宿主机的局域网地址");
+	return out;
+}
+function lanStatusView() {
+	const cfg = ensureState().settings;
+	const base = lanBaseInfo();
+	const lan = ensureLan();
+	return {
+		enabled: cfg.lan?.enabled === true,
+		settings: { ...normalizeLanSettings(cfg.lan), enabled: cfg.lan?.enabled === true },
+		base,
+		qr: lan.currentQr(),
+		sessions: lan.listSessions(),
+		listener: { ok: listener.ok, protocol: listener.protocol, bind: listener.bind, port: listener.port, error: listener.error },
+		hasQrLib: Boolean(qrLib),
+		warnings: lanWarningList(base),
+	};
+}
+function lanCookieName() { return ensureLan().cookieName; }
+function sessionCookieHeader(cookieValue) {
+	const cfg = ensureState().settings.lan;
+	const maxAge = cfg.neverExpire ? 400 * 24 * 3600 : Math.max(1, Math.round(Number(cfg.sessionTtlSec) || 8 * 3600));
+	const secure = listener.protocol === "https" ? "; Secure" : "";
+	return `${cookieValue}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+function sendHttp(res, code, headers, body) {
+	try { res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...(headers || {}) }); } catch {}
+	res.end(body || "");
+}
+function lanPage(res, code, title, text, hint) {
+	const safe = (s) => String(s || "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+	sendHttp(res, code, {}, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)}</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#151517;color:#ececf1;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:24px;box-sizing:border-box}.card{max-width:460px;width:100%;border:1px solid #2c2e35;border-radius:16px;background:#1e1f24;padding:22px 22px 18px}h1{font-size:17px;margin:0 0 10px}p{margin:0 0 10px;color:#a8adb8}.hint{font-size:12px;color:#7d838f;margin-top:12px;border-top:1px solid #2c2e35;padding-top:10px;word-break:break-word}</style></head><body><div class="card"><h1>${safe(title)}</h1><p>${safe(text)}</p><div class="hint">${safe(hint || "手机访问由电脑端「多端互联」面板生成二维码授权。")}</div></div></body></html>`);
+}
+/** 鉴权门禁：本机回环、已配对对端证书、手机会话 cookie、一次性直开票据，四者之一才放行 GUI。 */
+function guiGate(req) {
+	const ip = peerIpOf(req);
+	if (isLoopbackIp(ip)) return { ok: true, via: "loopback" };
+	const cert = peerCertOf(req);
+	if (cert) {
+		const peer = pairedPeerByCertFp(cert.fingerprint);
+		if (peer) return { ok: true, via: "peer-cert", peerId: peer.peerId || peer.instanceId || "" };
+	}
+	const peerToken = String(req.headers["x-mesh-token"] || queryOfReq(req).get("mt") || "");
+	if (peerToken) {
+		const hash = tokenHashOf(peerToken);
+		for (const peer of peerStatePeers()) if (peer.tokenHash && safeEqual(hash, peer.tokenHash)) return { ok: true, via: "peer-token", peerId: peer.peerId || peer.instanceId || "" };
+	}
+	if (ensureState().settings.lan.enabled !== true) return { ok: false, reason: "lan-disabled" };
+	const lan = ensureLan();
+	const state = lan.verify(req.headers.cookie, ip);
+	if (state.ok) return { ok: true, via: "phone", sessionId: state.sessionId };
+	const ticket = queryOfReq(req).get("ticket") || "";
+	if (ticket) {
+		const redeemed = lan.redeemTicket(ticket, ip, req.headers["user-agent"]);
+		if (redeemed.ok) return { ok: true, via: "ticket", cookie: redeemed.cookie, redirect: stripTicketParam(req.url) };
+		return { ok: false, reason: redeemed.error?.code || "ticket-invalid" };
+	}
+	return { ok: false, reason: state.reason || "unauthenticated" };
+}
+function applyGateResult(res, gate) {
+	if (gate.cookie) { try { res.setHeader("set-cookie", sessionCookieHeader(gate.cookie)); } catch {} }
+	if (gate.redirect) {
+		try { res.writeHead(302, { location: gate.redirect, "cache-control": "no-store" }); } catch {}
+		res.end();
+		return true;
+	}
+	return false;
+}
+function gateRejectPage(res, gate) {
+	const reasonMap = {
+		"no-cookie": "这个地址需要先授权。",
+		"unknown-session": "授权已失效，请回电脑前重新扫码。",
+		expired: "授权已过期，请回电脑前重新扫码。",
+		"ip-changed": "手机来源地址变了，授权已自动失效；请回电脑前重新生成二维码。",
+		"lan-disabled": "电脑端已关闭手机访问，请回电脑端重新开启并生成二维码。",
+		"ticket-invalid": "直开票据无效或已过期，请从多端互联面板重新打开。",
+		"no-qr": "二维码已过期，请在电脑端刷新后再扫。",
+		"qr-expired": "二维码已过期，请在电脑端刷新后再扫。",
+		"qr-invalid": "二维码无效或已被使用，请回电脑端重新生成。",
+	};
+	lanPage(res, 401, "需要授权才能打开", reasonMap[gate.reason] || "这个地址只对已配对的对端或已授权手机开放。");
+}
+function handleLanJoin(req, res) {
+	const cfg = ensureState().settings.lan;
+	if (cfg.enabled !== true) return lanPage(res, 403, "手机访问未开启", "电脑端还没有打开手机局域网访问开关。", "请在电脑端多端互联面板打开手机访问并生成二维码。");
+	const ip = peerIpOf(req);
+	if (!isPrivateIp(ip)) return lanPage(res, 403, "来源不在局域网", "只允许同一局域网的设备访问。");
+	const token = queryOfReq(req).get("t") || "";
+	const r = ensureLan().redeemQr(token, ip, req.headers["user-agent"]);
+	if (!r.ok) return lanPage(res, 401, "二维码无效或已过期", r.error?.message || "请回电脑端重新生成二维码。");
+	try { res.setHeader("set-cookie", sessionCookieHeader(r.cookie)); } catch {}
+	try { res.writeHead(302, { location: "/", "cache-control": "no-store" }); } catch {}
+	res.end();
+}
+async function lanMakeQr() {
+	if (ensureState().settings.lan.enabled !== true) return { ok: false, status: 409, error: { code: "lan-disabled", message: "先在面板打开手机局域网访问开关" } };
+	const base = lanBaseInfo();
+	if (!base.url) return { ok: false, status: 409, error: { code: "no-lan-address", message: "没有可用的局域网地址，请在高级设置填写对外地址" } };
+	const made = ensureLan().issueQr(base.url);
+	const svg = qrSvgFor(made.url);
+	return { ok: true, url: made.url, svg, expiresAt: made.expiresAt, refreshInSec: made.refreshInSec, base, hasQrLib: Boolean(qrLib) };
+}
+async function lanSetSettings(payload) {
+	const st = ensureState();
+	const raw = payload && payload.lan && typeof payload.lan === "object" ? payload.lan : payload;
+	if (!raw || typeof raw !== "object") return { ok: false, status: 400, error: { code: "bad-request", message: "缺少 lan 对象" } };
+	const merged = { ...st.settings.lan, ...raw };
+	const next = { enabled: raw.enabled === true || (raw.enabled === undefined ? st.settings.lan.enabled === true : false), ...normalizeLanSettings(merged) };
+	const prev = st.settings.lan;
+	st.settings.lan = next;
+	if (!saveState()) { st.settings.lan = prev; return { ok: false, status: 500, error: { code: "state-write-failed", message: "设置未保存（状态文件不可写）" } }; }
+	ensureLan().setSettings(next);
+	if (next.enabled !== true) { ensureLan().clearQr(); ensureLan().revoke("all"); }
+	return { ok: true, ...lanStatusView() };
+}
+async function lanRevoke(payload) {
+	const id = String(payload?.id || payload?.sessionId || "");
+	if (!id) return { ok: false, status: 400, error: { code: "bad-request", message: "缺少 id（用 all 撤销全部）" } };
+	const r = ensureLan().revoke(id);
+	if (!r.ok) return { ok: false, status: 404, error: r.error || { code: "unknown-session" } };
+	return { ok: true, ...lanStatusView() };
+}
+
 /* ---------------- 监听启动与热切换（件19） ---------------- */
 let pluginCtx = null;
 function buildListener(cfg, ctx) {
@@ -2423,22 +2675,28 @@ function buildListener(cfg, ctx) {
 		res.on("close", () => { listener.inflight = Math.max(0, listener.inflight - 1); });
 		let pathname = "/";
 		try { pathname = new URL(req.url || "/", "http://x").pathname; } catch {}
+		if (pathname === "/lan/join") { handleLanJoin(req, res); return; }
 		if (pathname === "/health" || pathname === "/pair" || pathname.startsWith("/pair/") || pathname.startsWith("/ctl/")) {
 			handleB(req, res, pathname).then((handled) => { if (handled === null) jsonReply(res, 404, { ok: false, error: { code: "not-found" } }); }).catch((err) => jsonReply(res, 500, { ok: false, error: { code: "exception", message: redact(err?.message ?? err) } }));
 			return;
 		}
+		const gate = guiGate(req);
+		if (!gate.ok) return gateRejectPage(res, gate);
+		if (applyGateResult(res, gate)) return;
 		proxyHttp(req, res);
 	};
 	const onUpgrade = (req, socket, head) => {
 		let pathname = "/";
 		try { pathname = new URL(req.url || "/", "http://x").pathname; } catch {}
-		if (pathname.startsWith("/ctl/") || pathname.startsWith("/pair") || pathname === "/health") { socket.destroy(); return; }
+		if (pathname.startsWith("/ctl/") || pathname.startsWith("/pair") || pathname === "/health" || pathname === "/lan/join") { socket.destroy(); return; }
+		const gate = guiGate(req);
+		if (!gate.ok) { socket.destroy(); return; }
 		proxyUpgrade(req, socket, head);
 	};
 	let server;
 	try {
 		server = cfg.protocol === "https"
-			? https.createServer({ key: material.key, cert: material.cert, minVersion: "TLSv1.2" }, onRequest)
+			? https.createServer({ key: material.key, cert: material.cert, requestCert: true, rejectUnauthorized: false, minVersion: "TLSv1.2" }, onRequest)
 			: http.createServer(onRequest);
 	} catch (err) {
 		return { error: `server-create-failed: ${redact(err?.message ?? err)}` };

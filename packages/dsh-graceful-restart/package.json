@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-graceful-restart",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "优雅重启：等所有会话与子 agent 空闲后二次确认再退出，不打断进行中的回合。",
   "type": "module",
   "main": "lib/index.js",

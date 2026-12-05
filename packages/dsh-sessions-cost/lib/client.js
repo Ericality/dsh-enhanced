@@ -29,12 +29,16 @@ window.__ModuleLoader__.load({
 			".cfg-input{box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);width:120px;height:32px;font:inherit;padding:0 10px;font-size:13px}",
 			".cfg-input:focus{border-color:var(--dsw-alias-state-business-primary);outline:none}",
 			".cfg-hint{color:var(--dsw-alias-label-tertiary);margin:0;font-size:12px;line-height:18px}",
-			".cfg-dep{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--dsw-alias-state-warn-primary,#d97706);border-left-width:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:19px;margin:0 0 4px}",
-			".cfg-dep-ico{flex:none;font-size:13px;line-height:19px}",
-			".cfg-dep-body{min-width:0;display:flex;flex-direction:column;gap:3px}",
-			".cfg-dep-title{font-weight:500}",
-			".cfg-dep-text{color:var(--dsw-alias-label-secondary)}",
-			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 5px;word-break:break-all}",
+			".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#7d838f);padding:1px 0;margin:0 0 6px}",
+			".cfg-dep-ico{flex:none;width:13px;height:13px;border-radius:50%;border:1.3px solid var(--dsw-alias-state-warn-primary,#d97706);color:var(--dsw-alias-state-warn-primary,#d97706);font-size:9.5px;line-height:10px;font-weight:700;text-align:center;box-sizing:border-box;align-self:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
+			".cfg-dep-line{min-width:0}",
+			".cfg-dep-title{color:var(--dsw-alias-state-warn-primary,#d97706);font-weight:650}",
+			".cfg-dep-text{color:var(--dsw-alias-label-tertiary,#7d838f)}",
+			".cfg-dep-more{flex:none}",
+			".cfg-dep-summary{list-style:none;cursor:pointer;color:var(--dsw-alias-label-secondary,#61666b);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;white-space:nowrap}",
+			".cfg-dep-summary::-webkit-details-marker{display:none}",
+			".cfg-dep-more[open]{flex-basis:100%;margin:2px 0 0 20px}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2,#f5f6f7);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:5px;padding:1px 6px;word-break:break-all}",
 			".cfg-switch{position:relative;display:inline-flex;flex:none;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:var(--dsw-alias-label-secondary)}",
 			".cfg-switch input{width:16px;height:16px;accent-color:var(--dsw-alias-state-business-primary);cursor:pointer;margin:0}",
 			".cfg-actions{border-top:1px solid var(--dsw-alias-border-l2);justify-content:flex-end;align-items:center;gap:10px;padding-top:14px;display:flex}",
@@ -51,9 +55,9 @@ window.__ModuleLoader__.load({
 
 		function injectCss() {
 			try {
-				if (!document.getElementById("dsh-cfg-css")) {
+				if (!document.getElementById("dsh-cfg-css-sessions-cost")) {
 					var st = document.createElement("style");
-					st.id = "dsh-cfg-css";
+					st.id = "dsh-cfg-css-sessions-cost";
 					st.textContent = INJECTED_CSS;
 					(document.head || document.documentElement).appendChild(st);
 				}
@@ -155,11 +159,14 @@ window.__ModuleLoader__.load({
 		function depNotice() {
 			if (bannerRendererPresent()) return null;
 			return React.createElement("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", role: "note" }, [
-				React.createElement("span", { className: "cfg-dep-ico", key: "i" }, "⚠"),
-				React.createElement("div", { className: "cfg-dep-body", key: "b" }, [
-					React.createElement("span", { className: "cfg-dep-title", key: "t" }, "未检测到横幅卡片插件：本插件的会话卡片不会显示"),
-					React.createElement("span", { className: "cfg-dep-text", key: "x" }, "多会话费用卡由横幅插件渲染；缺失时 /cost 与本设置页仍可用，但会话内不再出现统计卡。"),
-					React.createElement("span", { className: "cfg-dep-text", key: "c" }, ["安装后即恢复：", React.createElement("code", { className: "cfg-dep-code", key: "cmd" }, "dsh plugin add @ericality/dsh-notice-banner")])
+				React.createElement("span", { className: "cfg-dep-ico", key: "i" }, "!"),
+				React.createElement("span", { className: "cfg-dep-line", key: "l" }, [
+					React.createElement("b", { className: "cfg-dep-title", key: "t" }, "未安装横幅插件"),
+					React.createElement("span", { className: "cfg-dep-text", key: "x" }, " · 统计卡暂不显示，/cost 与本页仍可用"),
+				]),
+				React.createElement("details", { className: "cfg-dep-more", key: "d" }, [
+					React.createElement("summary", { className: "cfg-dep-summary", key: "s" }, "安装命令"),
+					React.createElement("code", { className: "cfg-dep-code", key: "c" }, "dsh plugin add @ericality/dsh-notice-banner")
 				])
 			]);
 		}

@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-balance",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "余额与费用看板：/balance 与 /cost 命令展示实时余额、用量差值与费用估算。",
   "type": "module",
   "main": "lib/index.js",

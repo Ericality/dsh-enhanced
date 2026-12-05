@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-ledger",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "description": "会话账本：回合结束自动记账并生成可折叠明细卡，历史按会话独立保存，支持峰谷分段计价。",
   "type": "module",
   "main": "lib/index.js",

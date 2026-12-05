@@ -2,6 +2,13 @@
 
 本文件记录 @ericality/dsh-balance 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.2.8] - 2026-12-06
+
+### 修改
+
+- 依赖提醒改为单行小字（A 案）：琥珀加粗标题 + 一句影响 + 折叠的安装命令。
+- 修复与 cost-ledger / graceful-restart / sessions-cost 共用样式标签 id `dsh-cfg-css` 的 CSS 注入冲突（改为本包唯一 id）。
+
 ## [0.2.7] - 2026-12-05
 
 ### 修改

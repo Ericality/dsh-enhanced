@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-notify",
-  "version": "0.11.10",
+  "version": "0.11.11",
   "description": "通知中枢：多设备与群晖 Chat 推送，按事件类型路由、支持自定义模板，含独立通知页。",
   "type": "module",
   "main": "lib/index.js",

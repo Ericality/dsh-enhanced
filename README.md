@@ -19,20 +19,20 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.65   # 可选：�
 
 | 包 | 主要功能 | 版本 |
 |---|---|---|
-| `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.7 |
+| `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.8 |
 | `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.1 |
-| `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.7 |
-| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价 | 0.6.6 |
+| `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.8 |
+| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价 | 0.6.7 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.2 |
-| `@ericality/dsh-graceful-restart` | 优雅重启：等全部会话空闲后自然退出，不打断回合 | 0.2.7 |
+| `@ericality/dsh-graceful-restart` | 优雅重启：等全部会话空闲后自然退出，不打断回合 | 0.2.8 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级与 seam 中间件 | 0.1.12 |
-| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.5.20 |
+| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；支持手机局域网扫码打开完整界面 | 0.6.0 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.11.65 |
-| `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.11.10 |
+| `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.11.11 |
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.6 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.11 |
-| `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.7 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派 | 0.16.2 |
+| `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.8 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派 | 0.16.3 |
 
 ## 共享库
 

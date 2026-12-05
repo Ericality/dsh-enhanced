@@ -61,26 +61,31 @@ window.__ModuleLoader__.load({
 			".cfg-qdetail{white-space:pre-wrap;word-break:break-word;font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border-radius:8px;padding:6px 8px;margin:0}",
 			".cfg-qdetail[data-tone=error]{color:var(--dsw-alias-state-error-primary)}",
 			".cfg-qdetail[data-tone=ok]{color:var(--dsw-alias-state-success-primary)}",
-			".cfg-dep{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--dsw-alias-state-warn-primary,#d97706);border-left-width:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:19px;margin:0 0 4px}",
-			".cfg-dep-ico{flex:none;font-size:13px;line-height:19px}",
-			".cfg-dep-body{min-width:0;display:flex;flex-direction:column;gap:3px}",
-			".cfg-dep-title{font-weight:500}",
-			".cfg-dep-text{color:var(--dsw-alias-label-secondary)}",
-			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 5px;word-break:break-all}",
-			".dsh-ledger-fb{display:flex;align-items:center;gap:8px;box-sizing:border-box;max-width:100%;margin:8px 0 2px;padding:6px 11px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;font-variant-numeric:tabular-nums}",
-			".dsh-ledger-fb[data-fallback=\"1\"]{border-style:dashed}",
-			".dsh-ledger-fb-ico{flex:none;opacity:.75;font-size:12px;line-height:18px}",
-			".dsh-ledger-fb-main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-			".dsh-ledger-fb-amt{flex:none;font-weight:600;color:var(--dsw-alias-label-primary)}",
-			".dsh-ledger-fb-tag{flex:none;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary)}",
+			".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#7d838f);padding:1px 0;margin:0 0 6px}",
+			".cfg-dep-ico{flex:none;width:13px;height:13px;border-radius:50%;border:1.3px solid var(--dsw-alias-state-warn-primary,#d97706);color:var(--dsw-alias-state-warn-primary,#d97706);font-size:9.5px;line-height:10px;font-weight:700;text-align:center;box-sizing:border-box;align-self:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
+			".cfg-dep-line{min-width:0}",
+			".cfg-dep-title{color:var(--dsw-alias-state-warn-primary,#d97706);font-weight:650}",
+			".cfg-dep-text{color:var(--dsw-alias-label-tertiary,#7d838f)}",
+			".cfg-dep-more{flex:none}",
+			".cfg-dep-summary{list-style:none;cursor:pointer;color:var(--dsw-alias-label-secondary,#61666b);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;white-space:nowrap}",
+			".cfg-dep-summary::-webkit-details-marker{display:none}",
+			".cfg-dep-more[open]{flex-basis:100%;margin:2px 0 0 20px}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2,#f5f6f7);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:5px;padding:1px 6px;word-break:break-all}",
+			".dsh-ledger-fb{display:flex;align-items:center;gap:6px;box-sizing:border-box;max-width:100%;align-self:flex-start;margin:7px 0 0 2px;padding:2px 9px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:17px;font-variant-numeric:tabular-nums;white-space:nowrap}",
+			".dsh-ledger-fb-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-state-warn-primary,#d97706);opacity:.85}",
+			".dsh-ledger-fb-main{min-width:0;overflow:hidden;text-overflow:ellipsis}",
+			".dsh-ledger-fb-main b,.dsh-ledger-fb-amt{font-weight:650;color:var(--dsw-alias-label-secondary)}",
+			".dsh-ledger-fb-sep{color:var(--dsw-alias-label-tertiary);opacity:.55}",
+			".dsh-ledger-fb-tag{flex:none;color:var(--dsw-alias-state-warn-primary,#d97706);font-weight:650;font-size:10px;line-height:14px;padding:0 5px;border-radius:999px;border:1px solid var(--dsw-alias-state-warn-primary,#d97706);opacity:.85}",
+			".dsh-ledger-fb[data-fallback=\"1\"]{border:0}",
 			"@media (max-width:720px){.cfg-qrow{grid-template-columns:1fr 1fr;gap:6px}}"
 		].join("");
 
 		function injectCss() {
 			try {
-				if (!document.getElementById("dsh-cfg-css")) {
+				if (!document.getElementById("dsh-cfg-css-cost-ledger")) {
 					var st = document.createElement("style");
-					st.id = "dsh-cfg-css";
+					st.id = "dsh-cfg-css-cost-ledger";
 					st.textContent = INJECTED_CSS;
 					(document.head || document.documentElement).appendChild(st);
 				}
@@ -464,14 +469,17 @@ window.__ModuleLoader__.load({
 		function bannerRendererPresent() {
 			try { return typeof window !== "undefined" && !!window.__DSH_NOTICE_CLIENT_VER__; } catch (e) { return false; }
 		}
-		function depNotice(tr) {
+		function depNotice() {
 			if (bannerRendererPresent()) return null;
 			return React.createElement("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", role: "note" }, [
-				React.createElement("span", { className: "cfg-dep-ico", key: "i" }, "⚠"),
-				React.createElement("div", { className: "cfg-dep-body", key: "b" }, [
-					React.createElement("span", { className: "cfg-dep-title", key: "t" }, "未检测到横幅卡片插件：回合卡已降级为简版气泡"),
-					React.createElement("span", { className: "cfg-dep-text", key: "x" }, "完整回合卡（可折叠、峰谷拆分、额度快照、委托树）由 " + NOTICE_BANNER_PKG + " 渲染；缺失时每回合改为会话末尾一行灰色气泡，只含本回合与累计金额。记账、本设置页、/cost-now 与 session_cost 不受影响。"),
-					React.createElement("span", { className: "cfg-dep-text", key: "c" }, ["安装后即恢复完整卡：", React.createElement("code", { className: "cfg-dep-code", key: "cmd" }, "dsh plugin add " + NOTICE_BANNER_PKG)])
+				React.createElement("span", { className: "cfg-dep-ico", key: "i" }, "!"),
+				React.createElement("span", { className: "cfg-dep-line", key: "l" }, [
+					React.createElement("b", { className: "cfg-dep-title", key: "t" }, "未安装横幅插件"),
+					React.createElement("span", { className: "cfg-dep-text", key: "x" }, " · 回合卡降级为一行简版，记账与命令不受影响"),
+				]),
+				React.createElement("details", { className: "cfg-dep-more", key: "d" }, [
+					React.createElement("summary", { className: "cfg-dep-summary", key: "s" }, "安装命令"),
+					React.createElement("code", { className: "cfg-dep-code", key: "c" }, "dsh plugin add @ericality/dsh-notice-banner")
 				])
 			]);
 		}
@@ -497,7 +505,7 @@ window.__ModuleLoader__.load({
 			for (var i = 0; i < arr.length; i++) { if (arr[i] && arr[i].t === turnNo) return arr[i]; }
 			return null;
 		}
-		/** 回合尾简版气泡：仅在横幅渲染方缺失且有该回合账本条目时出现；有横幅时恒空。 */
+		/** 回合尾简版小胶囊：仅在横幅渲染方缺失且有该回合账本条目时出现；有横幅时恒空。 */
 		function LedgerFallbackTail(props) {
 			var sid = props && typeof props.sessionId === "string" ? props.sessionId : "";
 			var turnNo = props && props.turn && typeof props.turn.turn === "number" ? props.turn.turn : null;
@@ -527,11 +535,13 @@ window.__ModuleLoader__.load({
 			var delta = entry.delta ? String(entry.delta) : "";
 			var clock = entry.clock ? String(entry.clock) : "";
 			return React.createElement("div", { className: "dsh-ledger-fb", "data-fallback": "1", "data-ledger-turn": String(turnNo), title: "完整回合卡需要横幅卡片插件（" + NOTICE_BANNER_PKG + "）；当前为降级简版" }, [
-				React.createElement("span", { className: "dsh-ledger-fb-ico", key: "i" }, "◔"),
-				React.createElement("span", { className: "dsh-ledger-fb-main", key: "m" }, ["费用账本 · 本回合 ", delta ? delta : total, clock ? " · " + clock : ""]),
-				React.createElement("span", { className: "dsh-ledger-fb-amt", key: "a" }, (delta ? "累计 " : "") + total),
-				React.createElement("span", { className: "dsh-ledger-fb-tag", key: "t" }, "简版")
+				React.createElement("span", { className: "dsh-ledger-fb-dot", key: "d" }),
+				React.createElement("span", { className: "dsh-ledger-fb-tag", key: "g" }, "简版"),
+				React.createElement("span", { className: "dsh-ledger-fb-main", key: "m" }, ["本回合 ", React.createElement("b", { key: "b1" }, delta || total)]),
+				React.createElement("span", { className: "dsh-ledger-fb-sep", key: "s" }, "·"),
+				React.createElement("span", { className: "dsh-ledger-fb-amt", key: "a" }, "累计 " + total)
 			]);
+
 		}
 
 		// ---------- 注册 ----------

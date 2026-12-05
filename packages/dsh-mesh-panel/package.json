@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-mesh-panel",
-  "version": "0.5.20",
+  "version": "0.6.0",
   "description": "多端互联面板：双向配对、证书指纹钉住、对端只读日志与地址自动校正。",
   "type": "module",
   "main": "lib/index.js",

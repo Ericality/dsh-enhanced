@@ -1,6 +1,6 @@
 # @ericality/dsh-mesh-panel
 
-A multi-device mesh panel that pairs DSH instances and exposes peers read-only.
+A multi-device mesh panel that pairs DSH instances, exposes peers read-only, and opens the full UI on a phone over LAN.
 
 多端互联面板：把多台设备配对成只读互联面板，在一台设备的界面里查看对端会话、状态与日志。
 
@@ -9,7 +9,7 @@ A multi-device mesh panel that pairs DSH instances and exposes peers read-only.
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.19
+dsh plugin --profile web add @ericality/dsh-mesh-panel@0.6.0
 ```
 
 需要先安装共享底座 @ericality/dsh-host-compat。
@@ -22,6 +22,8 @@ dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.19
 - 地址自动校正：对端上报地址与观测地址不一致时，按心跳结果自动更新。
 - 自监听服务：对端以独立端口提供健康检查、配对与控制接口，浏览器经同源路径中继访问。
 - 面板管理：添加、重命名、重连与删除对端，并可查看中继日志。
+- 手机局域网访问：面板生成一次性二维码，手机扫码后以会话 cookie 打开完整界面；二维码默认 60 秒滚动，会话默认 8 小时，来源 IP 变化即失效，可单台或全部撤销。
+- 监听鉴权：局域网来访必须带已配对证书、对端 token 或有效手机会话；未授权只能看到说明页。
 - 单机可用：未配对时面板照常打开，显示本机指纹与配对入口。
 - 入口开关：左栏「多端互联」默认显示，关闭后入口收进「更多」菜单。
 
@@ -37,6 +39,11 @@ dsh plugin --profile web add @ericality/dsh-mesh-panel@0.5.19
 | maxConcurrency | 32 | 同时处理的请求数上限 |
 | autoApprove | false | 打开后配对请求免人工确认，默认关闭 |
 | 左栏入口 | 显示 | 打开后左栏显示「多端互联」；关闭时收进「更多」菜单 |
+| 手机访问开关 | 关 | 打开后才能生成二维码；关闭即清空全部手机授权 |
+| 二维码刷新 | 60 秒 | 自动换新码，旧码立即作废 |
+| 手机会话有效期 | 8 小时 | 1 小时 / 8 小时 / 24 小时 / 7 天 / 永不过期 |
+| 手机最大授权数 | 5 | 到上限须先撤销 |
+| 对外地址 | 空 | 二维码用的局域网地址；容器或反代部署时手填 |
 
 对端地址示例：https://peer.example.com:8470/ 。填写对端实际可访问的地址，端口与对端监听端口一致。
 

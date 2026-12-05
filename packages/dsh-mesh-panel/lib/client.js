@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
 		var h = React.createElement;
 
 		// 构建时写入的客户端版本（服务端版本在 view.version 里；两者一起显示，升级没落地时一眼可见）。
-		var CLIENT_VERSION = "0.5.19";
+		var CLIENT_VERSION = "0.6.0";
 		var PANEL_ID = "mesh-panel";
 		var EMPTY_FORM = { host: "", port: "", protocol: "auto", label: "", peerId: "", controlBase: "", viewUrl: "", advanced: false };
 		var ERR_TEXT = { "fingerprint-mismatch": "证书指纹不符，已拒绝连接（不降级明文）", "no-pin": "未钉住对端证书指纹，请先点“生成配对码”并核对指纹", "pin-corrupt": "本机保存的指纹与证书不一致，请重新配对", "insecure-transport": "对端已钉住 https 指纹，拒绝明文连接", "rate-limited": "配对尝试过于频繁，请 1 分钟后再试", "code-locked": "该配对码错误次数过多，已作废，请重新生成", "unknown-code": "配对码不存在", "code-used": "配对码已使用", "code-expired": "配对码已过期", "busy": "请求过多，请稍后再试", "token-rejected": "对端不认旧 token（401），已拒绝强制信任；请重新配对", "no-old-pin": "本机没有旧指纹，强制信任不适用；请重新配对", "not-https": "明文 http 节点没有证书可信任", "authorization-invalid": "授权无效（401），需重新配对", "address-unavailable": "对端地址不可用，请补地址" };
@@ -279,6 +279,16 @@ window.__ModuleLoader__.load({
 				var cfg = cfgS[0];
 				var setCfg = cfgS[1];
 				var dirtyRef = React.useRef(false);
+				var lanCfgS = ppr.useState({ enabled: false, qrTtlSec: "60", sessionTtlSec: "28800", neverExpire: false, maxSessions: "5", hostOverride: "" });
+				var lanCfg = lanCfgS[0], setLanCfg = lanCfgS[1];
+				var lanDirty = React.useRef(false);
+				var lanQrS = ppr.useState(null);
+				var lanQr = lanQrS[0], setLanQr = lanQrS[1];
+				var lanBusyS = ppr.useState(false);
+				var lanBusy = lanBusyS[0], setLanBusy = lanBusyS[1];
+				var lanMsgS = ppr.useState("");
+				var lanMsg = lanMsgS[0], setLanMsg = lanMsgS[1];
+				var lanQrShown = React.useRef(false);
 				var trustS = ppr.useState({});
 				var trust = trustS[0];
 				var setTrust = trustS[1];
@@ -320,6 +330,22 @@ window.__ModuleLoader__.load({
 						setCfg({ port: String(view.settings.saved.port), bind: view.settings.saved.bind, protocol: view.settings.saved.protocol, maxConcurrency: String(view.settings.saved.maxConcurrency || 32), autoApprove: Boolean(view.settings.saved.autoApprove), guiPort: String(view.settings.saved.guiPort || 0), publicBase: String(view.settings.saved.publicBase || "") });
 					}
 				}, [savedSig]);
+				var lanSig = view && view.lan && view.lan.settings ? JSON.stringify(view.lan.settings) + "|" + String(view.lan.enabled) : "";
+				ppr.useEffect(function () {
+					if (view && view.lan && view.lan.settings && !lanDirty.current) {
+						var s2 = view.lan.settings;
+						setLanCfg({ enabled: Boolean(view.lan.enabled), qrTtlSec: String(s2.qrTtlSec), sessionTtlSec: String(s2.sessionTtlSec), neverExpire: Boolean(s2.neverExpire), maxSessions: String(s2.maxSessions), hostOverride: String(s2.hostOverride || "") });
+					}
+				}, [lanSig]);
+				ppr.useEffect(function () {
+					var enabled = Boolean(view && view.lan && view.lan.enabled);
+					if (!enabled) return undefined;
+					var timer = setInterval(function () {
+						if (!lanQrShown.current) return;
+						call("lan.qr", {}).then(function (res) { if (res && res.ok && res.value) setLanQr(res.value); }, function () {});
+					}, 55000);
+					return function () { clearInterval(timer); };
+				}, [Boolean(view && view.lan && view.lan.enabled)]);
 				ppr.useEffect(function () {
 					var id = "mesh-panel-responsive";
 					if (document.getElementById(id)) return;
@@ -609,6 +635,102 @@ window.__ModuleLoader__.load({
 							refresh();
 						}
 					});
+				}
+				function onLanPatch(key, value) {
+					var n2 = copyObject(lanCfg);
+					n2[key] = value;
+					lanDirty.current = true;
+					setLanCfg(n2);
+				}
+				function onSaveLan() {
+					setLanBusy(true); setErr(""); setLanMsg("");
+					call("lan.set-settings", { enabled: Boolean(lanCfg.enabled), qrTtlSec: Number(lanCfg.qrTtlSec), sessionTtlSec: Number(lanCfg.sessionTtlSec), neverExpire: Boolean(lanCfg.neverExpire), maxSessions: Number(lanCfg.maxSessions), hostOverride: String(lanCfg.hostOverride || "") }).then(function (res) {
+						setLanBusy(false);
+						if (res && res.ok) { lanDirty.current = false; setLanMsg("手机访问设置已保存"); refresh(); }
+						else setErr(errText(res));
+					});
+				}
+				function onToggleLan() {
+					var next = !Boolean(lanCfg.enabled);
+					onLanPatch("enabled", next);
+					setLanBusy(true); setErr(""); setLanMsg("");
+					call("lan.set-settings", { enabled: next }).then(function (res) {
+						setLanBusy(false);
+						if (res && res.ok) { lanDirty.current = false; lanQrShown.current = false; setLanQr(null); setLanMsg(next ? "手机访问已开启" : "手机访问已关闭，全部手机授权已失效"); refresh(); }
+						else setErr(errText(res));
+					});
+				}
+				function onLanQr() {
+					setLanBusy(true); setErr("");
+					call("lan.qr", {}).then(function (res) {
+						setLanBusy(false);
+						if (res && res.ok && res.value) { lanQrShown.current = true; setLanQr(res.value); }
+						else setErr(errText(res));
+					});
+				}
+				function onLanRevoke(id) {
+					setLanBusy(true);
+					call("lan.revoke", { id: id }).then(function (res) {
+						setLanBusy(false);
+						if (res && res.ok) { setLanMsg(id === "all" ? "已撤销全部手机" : "已撤销该手机"); refresh(); }
+						else setErr(errText(res));
+					});
+				}
+				function lanPanel() {
+					if (!view || !view.lan) return null;
+					var L = view.lan;
+					var sessions = L.sessions || [];
+					var qr = lanQr;
+					var box = { border: "1px solid var(--dsw-alias-border-l2, #ddd)", borderRadius: 10, padding: "10px 12px", marginBottom: 12, background: "var(--dsw-alias-bg-layer-1)" };
+					var addr = L.base && L.base.url ? L.base.url + "（" + (L.base.source === "override" ? "手填" : "自动探测") + "）" : "未探测到局域网地址，请在高级设置填写对外地址";
+					return h("div", { "data-mesh-lan": "1", "data-mesh-lan-enabled": L.enabled ? "1" : "0", style: box }, [
+						h("div", { key: "h", style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 6 } }, [
+							h("div", { key: "t", style: { fontSize: 13, fontWeight: 600 } }, "手机局域网访问"),
+							h("label", { key: "sw", style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, fontSize: 12 } }, [
+								h("input", { key: "c", type: "checkbox", "data-mesh-lan-set": "enabled", checked: Boolean(lanCfg.enabled), disabled: lanBusy, onChange: function () { onToggleLan(); } }),
+								h("span", { key: "s" }, lanCfg.enabled ? "已开启" : "未开启"),
+							]),
+						]),
+						h("div", { key: "d", style: { fontSize: 11.5, opacity: 0.7, marginBottom: 6 } }, "同一局域网内扫码打开本机完整界面；二维码一次性且每分钟刷新，换到 cookie 后免扫，来源 IP 变化会失效。"),
+						(L.warnings || []).map(function (w, i) { return h("div", { key: "w" + i, "data-mesh-lan-warn": "1", style: { fontSize: 11.5, color: "#8a6d1f", background: "#fff8e1", border: "1px solid #f0e0a8", borderRadius: 8, padding: "5px 8px", marginBottom: 6 } }, String(w)); }),
+						h("div", { key: "addr", style: { fontSize: 12, marginBottom: 8, wordBreak: "break-all" } }, "访问地址：" + addr),
+						L.enabled ? h("div", { key: "qrzone", style: { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" } }, [
+							qr && qr.svg
+								? h("div", { key: "qr", "data-mesh-lan-qr": "1", style: { flex: "none", width: 170, height: 170, background: "#fff", padding: 8, borderRadius: 10, boxSizing: "border-box" }, dangerouslySetInnerHTML: { __html: qr.svg } })
+								: h("div", { key: "noqr", style: { flex: "none", width: 170, height: 170, border: "1px dashed var(--dsw-alias-border-l2, #ccc)", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, opacity: 0.6, textAlign: "center", padding: 10, boxSizing: "border-box" } }, "点右侧按钮生成二维码"),
+							h("div", { key: "side", style: { flex: "1 1 220px", display: "flex", flexDirection: "column", gap: 8 } }, [
+								h("div", { key: "u", "data-mesh-lan-url": qr ? qr.url : "", style: { fontSize: 11, wordBreak: "break-all", opacity: 0.75 } }, qr ? qr.url : "二维码每 60 秒自动刷新，旧码立即作废"),
+								h("div", { key: "act", style: { display: "flex", gap: 8, flexWrap: "wrap" } }, [
+									h("button", { key: "g", type: "button", "data-mesh-lan-act": "qr", disabled: lanBusy, onClick: onLanQr }, qr ? "刷新二维码" : "生成二维码"),
+									h("button", { key: "r", type: "button", "data-mesh-lan-act": "revoke-all", disabled: lanBusy || !sessions.length, onClick: function () { onLanRevoke("all"); } }, "撤销全部手机"),
+								]),
+								h("div", { key: "n", style: { fontSize: 11, opacity: 0.6 } }, "手机拿到的是完整 owner 权限；仅限可信局域网，换网络或 IP 后需重新扫码。"),
+							]),
+						]) : null,
+						sessions.length ? h("div", { key: "sess", style: { marginTop: 10, borderTop: "1px solid var(--dsw-alias-border-l2, #eee)", paddingTop: 8 } }, [
+							h("div", { key: "t", style: { fontSize: 12, fontWeight: 600, marginBottom: 6 } }, "已授权手机（" + sessions.length + "）"),
+							sessions.map(function (s) {
+								return h("div", { key: "s" + s.id, "data-mesh-lan-session": s.id, style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 11, opacity: 0.85, marginBottom: 4 } }, [
+									h("span", { key: "a", style: { fontWeight: 600 } }, "手机 " + String(s.id)),
+									h("span", { key: "b" }, "IP " + String(s.ip)),
+									h("span", { key: "c" }, "有效期至 " + (s.expiresAt ? new Date(s.expiresAt).toLocaleString() : "永久")),
+									h("button", { key: "d", type: "button", "data-mesh-lan-act": "revoke", disabled: lanBusy, onClick: function () { onLanRevoke(s.fullId); }, style: { marginLeft: "auto" } }, "撤销"),
+								]);
+							}),
+						]) : null,
+						h("details", { key: "adv", style: { marginTop: 10, fontSize: 11.5 } }, [
+							h("summary", { key: "s", style: { cursor: "pointer" } }, "高级设置"),
+							h("div", { key: "g", style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8 } }, [
+								h("label", { key: "h", style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 } }, "对外地址", h("input", { key: "i", "data-mesh-lan-set": "hostOverride", value: lanCfg.hostOverride, placeholder: "https://mesh.example.com:8470", onChange: function (e) { onLanPatch("hostOverride", e.target.value); }, style: { width: 220, padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } })),
+								h("label", { key: "q", style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 } }, "二维码刷新", h("select", { key: "i", "data-mesh-lan-set": "qrTtlSec", value: lanCfg.qrTtlSec, onChange: function (e) { onLanPatch("qrTtlSec", e.target.value); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "30" }, "30 秒"), h("option", { value: "60" }, "60 秒（推荐）"), h("option", { value: "120" }, "2 分钟"))),
+								h("label", { key: "t", style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 } }, "会话有效期", h("select", { key: "i", "data-mesh-lan-set": "sessionTtlSec", value: lanCfg.sessionTtlSec, onChange: function (e) { onLanPatch("sessionTtlSec", e.target.value); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "3600" }, "1 小时"), h("option", { value: "28800" }, "8 小时（推荐）"), h("option", { value: "86400" }, "24 小时"), h("option", { value: "604800" }, "7 天"))),
+								h("label", { key: "m", style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 } }, "最大授权数", h("input", { key: "i", "data-mesh-lan-set": "maxSessions", value: lanCfg.maxSessions, inputMode: "numeric", onChange: function (e) { onLanPatch("maxSessions", e.target.value); }, style: { width: 64, padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } })),
+								h("label", { key: "n", style: { display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 } }, h("input", { key: "i", type: "checkbox", "data-mesh-lan-set": "neverExpire", checked: Boolean(lanCfg.neverExpire), onChange: function (e) { onLanPatch("neverExpire", e.target.checked); } }), "永不过期"),
+								h("button", { key: "b", type: "button", "data-mesh-lan-act": "save", disabled: lanBusy, onClick: onSaveLan }, "保存高级设置"),
+							]),
+						]),
+						lanMsg ? h("div", { key: "msg", "data-mesh-lan-msg": "1", style: { marginTop: 8, fontSize: 12, color: "#2e7d32" } }, lanMsg) : null,
+					]);
 				}
 				function onProbe(id) {
 					setBusy(true); setErr(""); setMsg("");
@@ -966,6 +1088,7 @@ window.__ModuleLoader__.load({
 							? h("div", { "data-mesh-proto-warn": "1", style: { marginTop: 6, fontSize: 12, color: "#b3261e" } }, "将关闭 TLS：配对码与 token 明文传输，仅用于排障并尽快改回 https。")
 							: null,
 					),
+					lanPanel(),
 					h("div", { "data-mesh-toolbar": "1", style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 } },
 						h("input", { "data-mesh-search": "1", value: search, placeholder: "搜索名称或地址", onChange: function (e) { setSearch(e.target.value); }, style: { padding: "6px 8px", border: "1px solid #ccc", borderRadius: 6, width: 180 } }),
 						h("select", { "data-mesh-sort": "1", value: sort, onChange: function (e) { setSort(e.target.value); }, style: { padding: "6px 8px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "name" }, "按名称"), h("option", { value: "status" }, "按状态")),
