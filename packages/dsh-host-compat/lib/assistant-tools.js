@@ -115,8 +115,8 @@ export function isMcpGroupId(id) {
 	return typeof id === "string" && id.startsWith("mcp:");
 }
 
-/** 问答助手保留的宿主/官方工具白名单：联网搜索/抓取/提问 + 阅读文件/查找工作区（read/glob/grep/read_image）+ 执行 python 或生成 SVG（bash）+ 展示文件（present）+ 改会话标题（session_rename）。其余宿主工具一律默认屏蔽；白名单外的新工具自动落入屏蔽。 */
+/** 问答助手保留的宿主/官方工具白名单：联网搜索/抓取/提问 + 文件读写（read/write/edit/apply_patch）+ 查找工作区（glob/grep）+ 看图片（read_image）+ 执行 python 或生成 SVG（bash）+ 展示文件（present）+ 改会话标题（session_rename）。其余宿主工具一律默认屏蔽；白名单外的新工具自动落入屏蔽。 */
 export const HOST_ALLOW_TOOLS = Object.freeze([
 	"web_search", "web_fetch", "ask_user_question",
-	"read", "glob", "grep", "read_image", "bash", "present", "session_rename"
+	"read", "write", "edit", "apply_patch", "glob", "grep", "read_image", "bash", "present", "session_rename"
 ]);

@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-host-compat 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.22] - 2026-12-06
+
+### 新增
+
+- 问答助手 preset 补齐常用能力（用户要求「文件读写都应该有」）：实际装入 `dsh-tool-fs`（read/write/edit/apply_patch/read_image）、`dsh-tool-fs-search`（glob/grep）、`dsh-tool-bash`、`dsh-tool-present` 与本包的 `assistant-session-rename`（session_rename 改会话标题）；白名单同步加入 write/edit/apply_patch；persona 口径更新（可在工作区读写文件、执行 python/SVG 绘图并用 present 展示）。
+
 ## [0.1.21] - 2026-12-06
 
 ### 修改

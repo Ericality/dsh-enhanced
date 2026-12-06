@@ -1459,7 +1459,7 @@ window.__ModuleLoader__.load({
 						pph("span", { className: "hc-as-badge", "data-kind": "tools", key: "badge" }, "工具 " + String(host.toolCount)),
 						pph("span", { className: "hc-as-badge", "data-kind": "warn", key: "state" }, "固定屏蔽")
 					]),
-					pph("div", { className: "hc-as-tools", key: "t" }, "团队任务板、子 agent、任务队列、定时任务、目标、插件管理等；问答助手只保留联网搜索/抓取、读文件/查工作区、bash(python/SVG)、present、改会话标题。")
+					pph("div", { className: "hc-as-tools", key: "t" }, "团队任务板、子 agent、任务队列、定时任务、目标、插件管理等；问答助手保留联网搜索/抓取、文件读写、查工作区/看图、bash(python/SVG)、present、改会话标题。")
 				]),
 				pph("button", {
 					key: "sw", type: "button", role: "switch", className: "hc-asw", "data-hc-host-switch": "1",
