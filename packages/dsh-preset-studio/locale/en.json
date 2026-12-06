@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Preset Studio",
+    "description": "Inspect and edit an agent preset's name, description, order and rules; rules are injected into that preset's system prompt.",
+    "detail": "README.md"
+  }
+}

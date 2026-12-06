@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-host-compat 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.24] - 2026-12-06
+
+### 变更
+
+- 问答助手 preset 迁至 `@ericality/dsh-preset-studio`（预设改由「预设工作室」托管，规则可在界面编辑）：本包删除 `preset-assistant` 声明，避免同 id 重复注册；`assistant-guard`、`assistant-session-rename`、`assistant-tools` 等导出保留，供工作室托管的问答助手引用。`VERSION`/`GUARD_VERSION` 同步 0.1.24，其余行为不变。
+
 ## [0.1.23] - 2026-12-06
 
 ### 修复

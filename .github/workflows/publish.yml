@@ -85,7 +85,7 @@ jobs:
           L1="dsh-cost-tier dsh-cost-tree dsh-reconcile"
           L2="dsh-host-compat"
           L3="dsh-cost-pricing dsh-banner-kit"
-          L4="dsh-notice-banner dsh-bg-image dsh-quick-insert dsh-pwa dsh-mesh-panel dsh-fileserve"
+          L4="dsh-notice-banner dsh-bg-image dsh-quick-insert dsh-pwa dsh-mesh-panel dsh-fileserve dsh-preset-studio"
           L5="dsh-sessions-cost dsh-cost-ledger dsh-cost-guard dsh-balance dsh-notify dsh-graceful-restart dsh-taskqueue"
           case "$LAYER" in
             l1) PACKAGES="$L1" ;;

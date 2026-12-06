@@ -16,7 +16,7 @@
 | l1 | `dsh-cost-tier`、`dsh-cost-tree`、`dsh-reconcile` | 纯库底座，无发布依赖 |
 | l2 | `dsh-host-compat` | 可安装插件共享底座，全部插件依赖 |
 | l3 | `dsh-cost-pricing`、`dsh-banner-kit` | 依赖 l1 与 l2 的库 |
-| l4 | `dsh-notice-banner`、`dsh-bg-image`、`dsh-quick-insert`、`dsh-pwa`、`dsh-mesh-panel`、`dsh-fileserve` | 依赖 l2 与 l3 的独立插件 |
+| l4 | `dsh-notice-banner`、`dsh-bg-image`、`dsh-quick-insert`、`dsh-pwa`、`dsh-mesh-panel`、`dsh-fileserve`、`dsh-preset-studio` | 依赖 l2 与 l3 的独立插件 |
 | l5 | `dsh-sessions-cost`、`dsh-cost-ledger`、`dsh-cost-guard`、`dsh-balance`、`dsh-notify`、`dsh-graceful-restart`、`dsh-taskqueue` | 费用、通知与任务队列家族 |
 
 层内顺序即依赖序；上一层全部发布成功后再发下一层。私有包与废弃包不进入上述五层，见第 6 节。
@@ -40,6 +40,7 @@
 | `dsh-quick-insert` | `host-compat` |
 | `dsh-mesh-panel` | `host-compat` |
 | `dsh-fileserve` | `host-compat` |
+| `dsh-preset-studio` | `host-compat` |
 | `dsh-host-compat` | 无 |
 
 共享库：

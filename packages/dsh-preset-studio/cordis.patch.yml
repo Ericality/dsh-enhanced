@@ -1,0 +1,6 @@
+# 发布包：单个 insert 行，不含任何部署相关默认值。
+# 预设不在此声明——host 插件在运行时把 plugin-data/preset-studio/presets/ 下的定义注册进 agentPresets；
+# 问答助手预设由本包首发（原先声明在 @ericality/dsh-host-compat 0.1.23 的 cordis.patch.yml，0.1.24 起移除）。
+- insert:
+    - id: preset-studio
+      name: '@ericality/dsh-preset-studio'

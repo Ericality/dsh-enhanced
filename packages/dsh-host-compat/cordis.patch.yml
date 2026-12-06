@@ -1,55 +1,7 @@
 # 发布包：单个 insert 行，不含任何部署相关默认值（敏感项一律留空，由使用方在配置页填写）。
-# 0.1.17（B 线）追加 assistant agent preset 声明；0.1.22 起给问答助手补齐常用能力：
-#   tool-web（search+fetch）、tool-ask-user、tool-fs（read/write/edit/read_image）、tool-fs-search（glob/grep）、
-#   tool-bash、tool-present、本包的 assistant-session-rename（改会话标题）、compaction 组；
-#   末行 assistant-guard 只在该 preset 的 scope 链上 restrict 掉「助手模式」未手动开启的三方插件/MCP/开发类工具。
+# 0.1.24：问答助手 preset 迁到 @ericality/dsh-preset-studio（预设改由「预设工作室」托管，规则可在界面编辑）。
+#   同 id 重复注册会失败，故本包不再声明 preset-assistant；本包的 assistant-guard、assistant-session-rename、
+#   assistant-tools 等导出保留，供工作室托管的问答助手预设引用。
 - insert:
     - id: host-compat
       name: '@ericality/dsh-host-compat'
-    - id: preset-assistant
-      name: '@deepseek-ai/dsh-agent-preset'
-      config:
-        id: assistant
-        name: 问答助手
-        description: 问答型助手：只保留官方联网搜索、抓取与提问工具；屏蔽宿主适配层未手动开启的三方插件工具。
-        order: 5
-        plugins:
-          - id: persona
-            name: '@deepseek-ai/dsh-persona'
-            config:
-              prefix: 你是部署在 DeepSeek Harness 里的中文问答助手。回答直接、准确、简洁；需要事实时用 web_search/web_fetch 查证并给出链接；需要用户选择或补充信息时用 ask_user_question。你可以在工作区读写文件、查找文件、执行命令（含用 python 或生成 SVG 画图），并用 present 展示结果；修改文件前先说明意图，改动保持最小。
-              complete: true
-              includeRuntimeContext: false
-          - id: tool-web
-            name: '@deepseek-ai/dsh-tool-web'
-            config:
-              fetch: true
-              searchTimeoutMs: 60000
-          - id: tool-ask-user
-            name: '@deepseek-ai/dsh-tool-ask-user'
-          - id: tool-fs
-            name: '@deepseek-ai/dsh-tool-fs'
-            config:
-              applyPatch: false
-          - id: tool-fs-search
-            name: '@deepseek-ai/dsh-tool-fs-search'
-            config:
-              sampleOverCapGlobResults: false
-          - id: tool-bash
-            name: '@deepseek-ai/dsh-tool-bash'
-          - id: tool-present
-            name: '@deepseek-ai/dsh-tool-present'
-          - id: assistant-session-rename
-            name: '@ericality/dsh-host-compat/assistant-session-rename'
-          - id: compaction
-            name: cordis:group
-            group: true
-            isolate:
-              compaction: true
-            config:
-              - id: compaction-basic
-                name: '@deepseek-ai/dsh-compaction-basic'
-              - id: command-compact
-                name: '@deepseek-ai/dsh-command-compact'
-          - id: assistant-guard
-            name: '@ericality/dsh-host-compat/assistant-guard'
