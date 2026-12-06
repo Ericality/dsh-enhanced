@@ -26,7 +26,7 @@ export const name = "host-compat-assistant-guard";
 /** 只依赖工具注册表：restrict 必须在有 scope 的 preset 上下文里调用。 */
 export const inject = ["tools"];
 
-const GUARD_VERSION = "0.1.20";
+const GUARD_VERSION = "0.1.21";
 const STATE_FILE = "assistant-guard.json";
 const DEFAULT_POLL_MS = 2000;
 const HEARTBEAT_MS = 60000;
@@ -62,7 +62,7 @@ export function readAssistantConfig(file = uiFile()) {
 }
 
 /** 纯函数：按配置算「应屏蔽工具名」的全集（未按当前已注册工具裁剪）。
- *  口径 = **白名单**：助手会话只保留 HOST_ALLOW_TOOLS（联网搜索/抓取/提问）+ 已手动开启插件的工具 +
+ *  口径 = **白名单**：助手会话只保留 HOST_ALLOW_TOOLS（联网搜索/抓取/提问/读文件/查工作区/read_image/bash/python-SVG/present/改会话标题）+ 已手动开启插件的工具 +
  *  已手动开启 MCP 分组的工具；其余宿主工具（命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标/MCP 记忆等）
  *  一律默认屏蔽。新工具无需改表也会自动落入屏蔽（默认安全）。 */
 export function computeDesiredDeny(config, knownToolNames = []) {

@@ -1459,7 +1459,7 @@ window.__ModuleLoader__.load({
 						pph("span", { className: "hc-as-badge", "data-kind": "tools", key: "badge" }, "工具 " + String(host.toolCount)),
 						pph("span", { className: "hc-as-badge", "data-kind": "warn", key: "state" }, "固定屏蔽")
 					]),
-					pph("div", { className: "hc-as-tools", key: "t" }, "命令执行、文件读写、团队任务板、子 agent、任务队列、定时任务、目标等；问答助手只保留联网搜索/抓取/提问。")
+					pph("div", { className: "hc-as-tools", key: "t" }, "团队任务板、子 agent、任务队列、定时任务、目标、插件管理等；问答助手只保留联网搜索/抓取、读文件/查工作区、bash(python/SVG)、present、改会话标题。")
 				]),
 				pph("button", {
 					key: "sw", type: "button", role: "switch", className: "hc-asw", "data-hc-host-switch": "1",
@@ -1488,7 +1488,7 @@ window.__ModuleLoader__.load({
 				pph("div", { className: "hc-as-master", key: "master" }, [
 					pph("div", { className: "hc-as-main", key: "m" }, [
 						pph("div", { className: "hc-as-t", key: "t" }, "助手模式"),
-						pph("div", { className: "hc-as-d", key: "d" }, "总开关打开后，问答助手默认只保留联网搜索、抓取与提问工具：插件工具与 MCP 工具默认整体屏蔽（打开行开关＝启用该组），命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标等宿主工具固定屏蔽。插件本体不卸载，标准 preset 会话不受影响；关闭总开关后本功能完全不动作。"),
+						pph("div", { className: "hc-as-d", key: "d" }, "总开关打开后，问答助手保留联网搜索/抓取、阅读理解文件与查找工作区（含 read_image）、执行 python 或生成 SVG（bash）、展示文件（present）、改会话标题（session_rename）；插件工具与 MCP 工具默认整体屏蔽（打开行开关＝启用该组），团队任务板/子 agent/任务队列/定时/目标等宿主工具固定屏蔽。插件本体不卸载，标准 preset 会话不受影响；关闭总开关后本功能完全不动作。"),
 						pph("div", { className: "hc-as-state", key: "s", "data-hc-as-state": "1", "data-on": on ? "1" : "0" }, summaryText)
 					]),
 					masterSwitch
