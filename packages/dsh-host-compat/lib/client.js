@@ -172,6 +172,7 @@ window.__ModuleLoader__.load({
 					".hc-as-ver{flex:none;font-size:10.5px;line-height:16px;color:var(--dsw-alias-label-tertiary,#9aa3b2);font-variant-numeric:tabular-nums}",
 					".hc-as-badge{flex:none;font-size:10px;line-height:16px;border-radius:5px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));color:var(--dsw-alias-label-secondary,#9aa3b2);background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.14))}",
 					".hc-as-badge[data-kind=\"tools\"]{border-color:color-mix(in srgb,var(--hc-as-accent) 40%,transparent);color:var(--hc-as-accent);background:color-mix(in srgb,var(--hc-as-accent) 10%,transparent)}",
+					".hc-as-badge[data-kind=\"on\"]{border-color:color-mix(in srgb,var(--hc-as-accent) 45%,transparent);color:var(--hc-as-accent);background:color-mix(in srgb,var(--hc-as-accent) 12%,transparent)}",
 					".hc-as-badge[data-kind=\"warn\"]{border-color:color-mix(in srgb,#f59e0b 45%,transparent);color:#b45309;background:color-mix(in srgb,#f59e0b 10%,transparent)}",
 					".hc-as-desc{font-size:11px;line-height:1.65;color:var(--dsw-alias-label-tertiary,#9aa3b2);overflow-wrap:anywhere}",
 					".hc-as-tools{font-size:10.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary,#9aa3b2);overflow-wrap:anywhere}",
@@ -1373,42 +1374,46 @@ window.__ModuleLoader__.load({
 			var on = cfg.enabled === true;
 			var masterSwitch = pph("button", {
 				key: "master", type: "button", role: "switch", className: "hc-asw", "data-hc-as-master": "1",
-				"aria-checked": on ? "true" : "false", "aria-label": "助手模式总开关",
+				"aria-checked": on ? "true" : "false", "aria-label": "助手模式总开关（关闭后不做任何屏蔽）",
 				disabled: st.busy === true,
 				onClick: function () { if (st.busy) return; runtime.setEnabled(!on); }
 			}, pph("i", null));
 			var summaryText = on
-				? "已开启 · 屏蔽 " + String(summary.blocked || 0) + " 个插件的工具（" + String(summary.toolsBlocked || 0) + " 个工具名）· 已手动开启 " + String(summary.allowed || 0) + " 个"
+				? "已开启 · 默认屏蔽 " + String(summary.blocked || 0) + " 个插件（" + String(summary.toolsBlocked || 0) + " 个工具）· 已手动启用 " + String(summary.allowed || 0) + " 个"
 				: "已关闭 · 不做任何屏蔽（与标准会话工具面一致）";
 			var rows = plugins.map(function (p) {
 				if (!p) return null;
 				var blocked = p.blocked !== false;
+				var enabled = !blocked;
 				var unsupported = p.supported !== true;
 				var badge = unsupported
 					? pph("span", { className: "hc-as-badge", "data-kind": "warn", key: "badge" }, "未纳入（无工具清单）")
 					: (p.toolCount ? pph("span", { className: "hc-as-badge", "data-kind": "tools", key: "badge" }, "工具 " + String(p.toolCount)) : pph("span", { className: "hc-as-badge", key: "badge" }, "无宿主工具"));
+				var stateBadge = unsupported
+					? pph("span", { className: "hc-as-badge", "data-kind": "warn", key: "state" }, "固定屏蔽")
+					: (enabled ? pph("span", { className: "hc-as-badge", "data-kind": "on", key: "state" }, "已启用") : pph("span", { className: "hc-as-badge", key: "state" }, "默认屏蔽"));
 				var toolsLine = unsupported
-					? "无工具清单：默认整体屏蔽，不能单独开启"
+					? "无工具清单：固定屏蔽，开关不可开启"
 					: (p.tools && p.tools.length ? "包含工具：" + p.tools.join("、") : "该插件未注册宿主工具，屏蔽无实际效果");
 				return pph("div", {
 					className: "hc-as-row", key: "row-" + p.id, "data-hc-as-row": p.id,
-					"data-hc-as-unsupported": unsupported ? "1" : "0", "data-hc-as-blocked": blocked ? "1" : "0"
+					"data-hc-as-unsupported": unsupported ? "1" : "0", "data-hc-as-blocked": blocked ? "1" : "0", "data-hc-as-enabled": enabled ? "1" : "0"
 				}, [
 					pph("div", { className: "hc-as-rowmain", key: "m" }, [
 						pph("div", { className: "hc-as-rowline", key: "l1" }, [
 							pph("span", { className: "hc-as-name", key: "n" }, String(p.title || p.id) + " · " + String(p.id)),
 							p.version ? pph("span", { className: "hc-as-ver", key: "v" }, "v" + String(p.version)) : null,
-							badge
+							badge, stateBadge
 						]),
 						p.description ? pph("div", { className: "hc-as-desc", key: "d" }, String(p.description)) : null,
 						pph("div", { className: "hc-as-tools", key: "t" }, toolsLine)
 					]),
 					pph("button", {
 						key: "sw", type: "button", role: "switch", className: "hc-asw", "data-hc-as-plugin": p.id,
-						"aria-checked": unsupported || blocked ? "true" : "false",
-						"aria-label": unsupported ? String(p.id) + "（未纳入，固定屏蔽）" : String(p.id) + " 的屏蔽开关",
+						"aria-checked": !unsupported && enabled ? "true" : "false",
+						"aria-label": unsupported ? String(p.id) + "（未纳入，固定屏蔽，不可开启）" : String(p.id) + "（打开＝在问答助手中启用）",
 						disabled: st.busy === true || !on || unsupported,
-						onClick: function () { if (st.busy || !on || unsupported) return; runtime.setBlocked(p.id, !blocked); }
+						onClick: function () { if (st.busy || !on || unsupported) return; runtime.setBlocked(p.id, blocked); }
 					}, pph("i", null))
 				]);
 			});
@@ -1420,13 +1425,13 @@ window.__ModuleLoader__.load({
 					+ (guard.errors ? " · 错误 " + String(guard.errors) : ""));
 			}
 			var footText = on
-				? "配置保存在宿主适配层 ui.json 的 assistant 键；修改后限制插件 2 秒内重算并对新回合/新会话生效，无需重启。未纳入（无工具清单）的三方插件默认整体屏蔽且不能单独开启。工具名映射表生成于 " + String(mapping.generatedAt || "—") + "。"
+				? "开关含义：打开＝在问答助手中启用该插件（默认全部关闭＝全部屏蔽）。配置保存在宿主适配层 ui.json 的 assistant 键；修改后限制插件 2 秒内重算并对新回合/新会话生效，无需重启。未纳入（无工具清单）的三方插件固定屏蔽且不能单独开启。工具名映射表生成于 " + String(mapping.generatedAt || "—") + "。"
 				: "总开关已关闭：助手 preset 会话不额外屏蔽任何插件工具；逐项开关停用，重新开启后恢复原配置。";
 			return pph("div", { className: "hc-as", "data-hc-as": "1", "data-hc-as-phase": "ready", key: "hc-as" }, [
 				pph("div", { className: "hc-as-master", key: "master" }, [
 					pph("div", { className: "hc-as-main", key: "m" }, [
 						pph("div", { className: "hc-as-t", key: "t" }, "助手模式"),
-						pph("div", { className: "hc-as-d", key: "d" }, "助手 preset 会话中不向模型提供未开启插件的工具；插件本体不卸载，标准 preset 会话不受影响。关闭总开关后本功能完全不动作。"),
+						pph("div", { className: "hc-as-d", key: "d" }, "总开关打开后，问答助手中默认不提供下列插件的工具；行的开关打开＝在问答助手中启用该插件（默认全部关闭＝全部屏蔽）。插件本体不卸载，标准 preset 会话不受影响；关闭总开关后本功能完全不动作。"),
 						pph("div", { className: "hc-as-state", key: "s", "data-hc-as-state": "1", "data-on": on ? "1" : "0" }, summaryText)
 					]),
 					masterSwitch

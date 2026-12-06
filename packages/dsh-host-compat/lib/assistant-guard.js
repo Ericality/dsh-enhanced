@@ -26,7 +26,7 @@ export const name = "host-compat-assistant-guard";
 /** 只依赖工具注册表：restrict 必须在有 scope 的 preset 上下文里调用。 */
 export const inject = ["tools"];
 
-const GUARD_VERSION = "0.1.17";
+const GUARD_VERSION = "0.1.18";
 const STATE_FILE = "assistant-guard.json";
 const DEFAULT_POLL_MS = 2000;
 const HEARTBEAT_MS = 60000;
