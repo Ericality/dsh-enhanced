@@ -20,13 +20,13 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { ASSISTANT_TOOL_MAP, ASSISTANT_TOOL_MAP_META, isMappedPackage } from "./assistant-tools.js";
+import { ASSISTANT_TOOL_MAP, ASSISTANT_TOOL_MAP_META, HOST_ALLOW_TOOLS, isMappedPackage, deriveMcpGroups } from "./assistant-tools.js";
 
 export const name = "host-compat-assistant-guard";
 /** 只依赖工具注册表：restrict 必须在有 scope 的 preset 上下文里调用。 */
 export const inject = ["tools"];
 
-const GUARD_VERSION = "0.1.19";
+const GUARD_VERSION = "0.1.20";
 const STATE_FILE = "assistant-guard.json";
 const DEFAULT_POLL_MS = 2000;
 const HEARTBEAT_MS = 60000;
@@ -61,17 +61,26 @@ export function readAssistantConfig(file = uiFile()) {
 	}
 }
 
-/** 纯函数：按配置算「应屏蔽工具名」的全集（未按当前已注册工具裁剪）。 */
-export function computeDesiredDeny(config) {
+/** 纯函数：按配置算「应屏蔽工具名」的全集（未按当前已注册工具裁剪）。
+ *  口径 = **白名单**：助手会话只保留 HOST_ALLOW_TOOLS（联网搜索/抓取/提问）+ 已手动开启插件的工具 +
+ *  已手动开启 MCP 分组的工具；其余宿主工具（命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标/MCP 记忆等）
+ *  一律默认屏蔽。新工具无需改表也会自动落入屏蔽（默认安全）。 */
+export function computeDesiredDeny(config, knownToolNames = []) {
 	const cfg = normalizeAssistantConfig(config);
 	if (!cfg.enabled) return [];
-	const deny = [];
+	const known = [...new Set((Array.isArray(knownToolNames) ? knownToolNames : []).filter((n) => typeof n === "string" && n))];
+	if (!known.length) return [];
+	const permit = new Set(HOST_ALLOW_TOOLS);
 	for (const [pkg, tools] of Object.entries(ASSISTANT_TOOL_MAP)) {
 		if (!isMappedPackage(pkg)) continue;
-		if (cfg.allowed.includes(pkg)) continue;
-		for (const tool of tools) deny.push(tool);
+		if (!cfg.allowed.includes(pkg)) continue;
+		for (const tool of tools) permit.add(tool);
 	}
-	return [...new Set(deny)];
+	for (const group of deriveMcpGroups(known)) {
+		if (!cfg.allowed.includes(group.id)) continue;
+		for (const tool of group.tools) permit.add(tool);
+	}
+	return known.filter((name) => !permit.has(name)).sort();
 }
 
 /** 从 ctx.tools.restrict 的 unknown-name 错误里解析宿主当前 known 全局工具名（用于卸载后重试）。 */
@@ -167,6 +176,23 @@ export function createGuard(ctx, options = {}) {
 			reconciles: state.reconciles,
 			applies: state.applies,
 			mappedAt: ASSISTANT_TOOL_MAP_META.generatedAt,
+			hostTools: (() => {
+				try {
+					const known = [...state.known];
+					const allow = new Set(HOST_ALLOW_TOOLS);
+					const hostOnly = known.filter((n) => !allow.has(n) && !/^mcp__/.test(n) && !HOST_ALLOW_TOOLS.includes(n));
+					return { allow: [...HOST_ALLOW_TOOLS], knownCount: known.length, hostOnlyCount: hostOnly.length };
+				} catch { return { allow: [], knownCount: 0, hostOnlyCount: 0 }; }
+			})(),
+			mcp: (() => {
+				try {
+					const groups = deriveMcpGroups([...state.known]).map((g) => ({
+						id: g.id, title: g.title, toolCount: g.tools.length,
+						blocked: cfg.enabled ? !cfg.allowed.includes(g.id) : false
+					}));
+					return { groups, blockedTools: cfg.enabled ? groups.filter((g) => g.blocked).reduce((n, g) => n + g.toolCount, 0) : 0 };
+				} catch { return { groups: [], blockedTools: 0 }; }
+			})(),
 			files: { ui: cfgFile, state: guardFile() }
 		};
 		if (!writeJson0600(guardFile(), next)) logWarn("诊断文件写盘失败（限制本身不受影响）");
@@ -179,7 +205,7 @@ export function createGuard(ctx, options = {}) {
 		try {
 			const visibleBefore = visibleToolNames();
 			const cfg = readAssistantConfig(cfgFile);
-			const desiredAll = computeDesiredDeny(cfg);
+			const desiredAll = computeDesiredDeny(cfg, [...state.known]);
 			const desired = desiredAll.filter((n) => state.known.has(n));
 			const changed = force || cfg.enabled !== state.appliedEnabled || !sameSet(desired, state.appliedNames);
 			let applied = false;

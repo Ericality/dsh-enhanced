@@ -41,6 +41,7 @@ import {
 	webServerPrefix,
 } from "./seams.js";
 import { normalizeAssistant, readPluginCatalog, invalidateCatalog, readJsonFileSafe } from "./assistant-catalog.js";
+import { deriveMcpGroups, HOST_ALLOW_TOOLS, ASSISTANT_TOOL_MAP } from "./assistant-tools.js";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -52,7 +53,7 @@ export const name = "dsh-host-compat";
 /** 宿主服务依赖：RPC 注册 + 客户端连接（apply 在 connection 就绪后执行，保证 §4.6 注册成功） */
 export const inject = ["connection", "webServer"];
 
-const VERSION = "0.1.19"; // 0.1.19（2026-12-06，修复 0.1.18 回归）：逐项开关点击回调失真（把当前屏蔽态当目标态传入，点击后又被重新屏蔽/无法打开）；改回传 !blocked。0.1.18（2026-12-06，用户反馈修正）：助手模式逐项开关语义反转——打开＝在问答助手中启用该插件（此前打开＝开始屏蔽，歧义）；摘要/状态徽标/脚注文案同步；无服务端行为变更。0.1.17（2026-12-06，B 线）：助手模式——ui.json 增 assistant 配置与 /api/host-compat/assistant.get|set 端点（非官方插件清单/默认全屏蔽/逐项开启）；cordis.patch.yml 增 assistant agent preset 与 preset 作用域限制插件 assistant-guard；0.1.16 未改代码、仅发布链路试点；0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
+const VERSION = "0.1.20"; // 0.1.20（2026-12-06，用户要求收窄助手工具面）：助手模式改白名单口径——只保留联网搜索/抓取/提问；插件工具与 MCP 工具（mcp__* 按 server 分组）默认整体屏蔽、可逐组开启；命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标等宿主内建工具固定屏蔽；新增 assistant.get 的 mcp/host 分组载荷。0.1.19（2026-12-06，修复 0.1.18 回归）：逐项开关点击回调失真（把当前屏蔽态当目标态传入，点击后又被重新屏蔽/无法打开）；改回传 !blocked。0.1.18（2026-12-06，用户反馈修正）：助手模式逐项开关语义反转——打开＝在问答助手中启用该插件（此前打开＝开始屏蔽，歧义）；摘要/状态徽标/脚注文案同步；无服务端行为变更。0.1.17（2026-12-06，B 线）：助手模式——ui.json 增 assistant 配置与 /api/host-compat/assistant.get|set 端点（非官方插件清单/默认全屏蔽/逐项开启）；cordis.patch.yml 增 assistant agent preset 与 preset 作用域限制插件 assistant-guard；0.1.16 未改代码、仅发布链路试点；0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
 const CHANNEL = "/host-compat"; // §6
 const BANNER_KIND = "compat"; // §8（RD-7）
 const OWN_ID = "dsh-host-compat";
@@ -129,10 +130,49 @@ function assistantPayload() {
 	}));
 	const blockedRows = plugins.filter((p) => p.blocked === true);
 	const toolsBlocked = blockedRows.reduce((n, p) => n + (p.toolCount || 0), 0);
+	// MCP 工具面（非插件）：从限制器诊断的 knownTools 推导 server 分组；与插件同口径，默认整体屏蔽、可逐组开启。
+	const guard = readGuardState();
+	const knownToolNames = Array.isArray(guard?.knownTools) ? guard.knownTools : [];
+	const mcpGroups = deriveMcpGroups(knownToolNames).map((g) => ({
+		id: g.id,
+		server: g.server,
+		title: g.title,
+		tools: g.tools,
+		toolCount: g.tools.length,
+		blocked: !cfg.allowed.includes(g.id),
+		canToggle: true
+	}));
+	const mcpBlockedRows = mcpGroups.filter((g) => g.blocked === true);
+	const mcpToolsTotal = mcpGroups.reduce((n, g) => n + g.toolCount, 0);
+	const mcpToolsBlocked = mcpBlockedRows.reduce((n, g) => n + g.toolCount, 0);
+	// 宿主内建工具：白名单外、且不属于插件映射/MCP 分组的宿主工具（命令/文件编辑/团队任务板/子 agent/队列/定时/目标等）
+	const allowSet = new Set(HOST_ALLOW_TOOLS);
+	const mappedToolSet = new Set(Object.values(ASSISTANT_TOOL_MAP).flat());
+	const mcpToolSet = new Set(mcpGroups.flatMap((g) => g.tools));
+	const hostOnly = knownToolNames.filter((n) => !allowSet.has(n) && !mappedToolSet.has(n) && !mcpToolSet.has(n));
+	const host = {
+		title: "宿主内建工具（问答助手不需要）",
+		toolCount: hostOnly.length,
+		blocked: true,
+		canToggle: false,
+		sample: hostOnly.slice(0, 12),
+		allow: [...HOST_ALLOW_TOOLS]
+	};
 	return {
 		assistant: cfg,
 		enabled: cfg.enabled,
 		plugins,
+		host,
+		mcp: {
+			groups: mcpGroups,
+			summary: {
+				total: mcpGroups.length,
+				blocked: mcpBlockedRows.length,
+				allowed: mcpGroups.filter((g) => !g.blocked).length,
+				toolsTotal: mcpToolsTotal,
+				toolsBlocked: mcpToolsBlocked
+			}
+		},
 		summary: {
 			total: plugins.length,
 			supported: plugins.filter((p) => p.supported).length,
@@ -143,7 +183,7 @@ function assistantPayload() {
 		},
 		catalog: { source: catalog.source, error: catalog.error, at: catalog.at, profileDir: catalog.profileDir || "" },
 		mapping: catalog.mapping,
-		guard: readGuardState(),
+		guard,
 		hostVersion: (() => { try { return String(hostInfo()?.version ?? ""); } catch { return ""; } })(),
 		version: VERSION
 	};
@@ -796,8 +836,12 @@ function rpcHandler(endpoint, payload) {
 				if (!Array.isArray(raw.allowed)) return badRequest("assistant.allowed 必须是字符串数组");
 				if (raw.allowed.some((v) => typeof v !== "string")) return badRequest("assistant.allowed 必须是字符串数组");
 			}
-			// 只保存已纳入且确实存在于当前清单的包名（未纳入固定屏蔽，不进 allowed；未知来源丢弃）
+			// 只保存已纳入且确实存在于当前清单的包名 / MCP 分组 id（未纳入固定屏蔽，不进 allowed；未知来源丢弃）
 			const known = new Set(readPluginCatalog({ rootCtx, fallbackStatus: buildStatus }).plugins.filter((p) => p.supported).map((p) => p.id));
+			try {
+				const gs = deriveMcpGroups(Array.isArray(readGuardState()?.knownTools) ? readGuardState().knownTools : []);
+				for (const g of gs) known.add(g.id);
+			} catch { /* MCP 分组不可读 ⇒ 本次只保存插件 id */ }
 			next.allowed = next.allowed.filter((id) => known.has(id));
 			const w = writeUiPrefsSync({ assistant: next });
 			if (!w.ok) return w;

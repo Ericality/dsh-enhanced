@@ -1379,7 +1379,7 @@ window.__ModuleLoader__.load({
 				onClick: function () { if (st.busy) return; runtime.setEnabled(!on); }
 			}, pph("i", null));
 			var summaryText = on
-				? "已开启 · 默认屏蔽 " + String(summary.blocked || 0) + " 个插件（" + String(summary.toolsBlocked || 0) + " 个工具）· 已手动启用 " + String(summary.allowed || 0) + " 个"
+				? "已开启 · 插件默认屏蔽 " + String(summary.blocked || 0) + " 个（" + String(summary.toolsBlocked || 0) + " 工具）· 已启用 " + String(summary.allowed || 0) + " 个 · MCP 默认屏蔽 " + String((data.mcp && data.mcp.summary && data.mcp.summary.blocked) || 0) + " 组 · 宿主工具固定屏蔽 " + String((data.host && data.host.toolCount) || 0) + " 个"
 				: "已关闭 · 不做任何屏蔽（与标准会话工具面一致）";
 			var rows = plugins.map(function (p) {
 				if (!p) return null;
@@ -1417,6 +1417,63 @@ window.__ModuleLoader__.load({
 					}, pph("i", null))
 				]);
 			});
+			var mcp = (data.mcp && Array.isArray(data.mcp.groups)) ? data.mcp : { groups: [], summary: {} };
+			var mcpRows = (mcp.groups || []).map(function (g) {
+				if (!g) return null;
+				var mcpBlocked = g.blocked !== false;
+				var mcpEnabled = !mcpBlocked;
+				var mcpTools = Array.isArray(g.tools) ? g.tools : [];
+				var mcpToolsLine = mcpTools.length
+					? "包含工具：" + mcpTools.slice(0, 6).join("、") + (mcpTools.length > 6 ? " 等 " + String(mcpTools.length) + " 个" : "")
+					: "该分组当前无已注册工具";
+				return pph("div", {
+					className: "hc-as-row", key: "mcp-" + g.id, "data-hc-mcp-group": g.id,
+					"data-hc-mcp-blocked": mcpBlocked ? "1" : "0", "data-hc-mcp-enabled": mcpEnabled ? "1" : "0"
+				}, [
+					pph("div", { className: "hc-as-rowmain", key: "m" }, [
+						pph("div", { className: "hc-as-rowline", key: "l1" }, [
+							pph("span", { className: "hc-as-name", key: "n" }, String(g.title || g.id) + " · " + String(g.id)),
+							pph("span", { className: "hc-as-badge", "data-kind": "tools", key: "badge" }, "工具 " + String(g.toolCount || mcpTools.length)),
+							mcpEnabled
+								? pph("span", { className: "hc-as-badge", "data-kind": "on", key: "state" }, "已启用")
+								: pph("span", { className: "hc-as-badge", key: "state" }, "默认屏蔽")
+						]),
+						pph("div", { className: "hc-as-tools", key: "t" }, mcpToolsLine)
+					]),
+					pph("button", {
+						key: "sw", type: "button", role: "switch", className: "hc-asw", "data-hc-mcp-switch": g.id,
+						"aria-checked": mcpEnabled ? "true" : "false",
+						"aria-label": String(g.id) + "（打开＝在问答助手中启用该组 MCP 工具）",
+						disabled: st.busy === true || !on,
+						onClick: function () { if (st.busy || !on) return; runtime.setBlocked(g.id, !mcpBlocked); }
+					}, pph("i", null))
+				]);
+			});
+			var host = data.host && typeof data.host === "object" ? data.host : null;
+			var hostRow = (host && (host.toolCount || 0) > 0) ? pph("div", {
+				className: "hc-as-row", key: "host", "data-hc-host-row": "1", "data-hc-host-blocked": "1"
+			}, [
+				pph("div", { className: "hc-as-rowmain", key: "m" }, [
+					pph("div", { className: "hc-as-rowline", key: "l1" }, [
+						pph("span", { className: "hc-as-name", key: "n" }, String(host.title || "宿主内建工具")),
+						pph("span", { className: "hc-as-badge", "data-kind": "tools", key: "badge" }, "工具 " + String(host.toolCount)),
+						pph("span", { className: "hc-as-badge", "data-kind": "warn", key: "state" }, "固定屏蔽")
+					]),
+					pph("div", { className: "hc-as-tools", key: "t" }, "命令执行、文件读写、团队任务板、子 agent、任务队列、定时任务、目标等；问答助手只保留联网搜索/抓取/提问。")
+				]),
+				pph("button", {
+					key: "sw", type: "button", role: "switch", className: "hc-asw", "data-hc-host-switch": "1",
+					"aria-checked": "false", "aria-label": "宿主内建工具（固定屏蔽，不可开启）", disabled: true
+				}, pph("i", null))
+			]) : null;
+			var mcpSection = mcpRows.length ? pph("div", { key: "mcp-sec" }, [
+				pph("div", { className: "hc-as-d", key: "h", style: { marginTop: "4px" } }, "MCP 工具（非官方工具面，默认屏蔽；打开＝在问答助手中启用该组）"),
+				pph("div", { className: "hc-as-list", key: "list", role: "group", "aria-label": "MCP 工具分组开关" }, mcpRows)
+			]) : null;
+			var hostSection = hostRow ? pph("div", { key: "host-sec" }, [
+				pph("div", { className: "hc-as-d", key: "h", style: { marginTop: "4px" } }, "宿主内建工具（固定屏蔽）"),
+				pph("div", { className: "hc-as-list", key: "list" }, [hostRow])
+			]) : null;
 			var guardLine = null;
 			if (guard && typeof guard === "object") {
 				guardLine = pph("div", { className: "hc-as-tools", key: "gl", "data-hc-as-guard": "1" },
@@ -1425,18 +1482,20 @@ window.__ModuleLoader__.load({
 					+ (guard.errors ? " · 错误 " + String(guard.errors) : ""));
 			}
 			var footText = on
-				? "开关含义：打开＝在问答助手中启用该插件（默认全部关闭＝全部屏蔽）。配置保存在宿主适配层 ui.json 的 assistant 键；修改后限制插件 2 秒内重算并对新回合/新会话生效，无需重启。未纳入（无工具清单）的三方插件固定屏蔽且不能单独开启。工具名映射表生成于 " + String(mapping.generatedAt || "—") + "。"
+				? "开关含义：打开＝在问答助手中启用该插件/该组 MCP 工具（默认全部关闭＝全部屏蔽）。白名单内只保留联网搜索、抓取、提问三个宿主工具；未纳入（无工具清单）的三方插件与宿主内建工具固定屏蔽。配置保存在宿主适配层 ui.json 的 assistant 键；修改后限制插件 2 秒内重算并对新回合/新会话生效，无需重启。工具名映射表生成于 " + String(mapping.generatedAt || "—") + "。"
 				: "总开关已关闭：助手 preset 会话不额外屏蔽任何插件工具；逐项开关停用，重新开启后恢复原配置。";
 			return pph("div", { className: "hc-as", "data-hc-as": "1", "data-hc-as-phase": "ready", key: "hc-as" }, [
 				pph("div", { className: "hc-as-master", key: "master" }, [
 					pph("div", { className: "hc-as-main", key: "m" }, [
 						pph("div", { className: "hc-as-t", key: "t" }, "助手模式"),
-						pph("div", { className: "hc-as-d", key: "d" }, "总开关打开后，问答助手中默认不提供下列插件的工具；行的开关打开＝在问答助手中启用该插件（默认全部关闭＝全部屏蔽）。插件本体不卸载，标准 preset 会话不受影响；关闭总开关后本功能完全不动作。"),
+						pph("div", { className: "hc-as-d", key: "d" }, "总开关打开后，问答助手默认只保留联网搜索、抓取与提问工具：插件工具与 MCP 工具默认整体屏蔽（打开行开关＝启用该组），命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标等宿主工具固定屏蔽。插件本体不卸载，标准 preset 会话不受影响；关闭总开关后本功能完全不动作。"),
 						pph("div", { className: "hc-as-state", key: "s", "data-hc-as-state": "1", "data-on": on ? "1" : "0" }, summaryText)
 					]),
 					masterSwitch
 				]),
 				pph("div", { className: "hc-as-list", key: "list", role: "group", "aria-label": "非官方插件屏蔽开关" }, rows.length ? rows : [pph("div", { className: "hc-empty", key: "empty" }, "没有发现非官方插件（清单来源：" + String((data.catalog && data.catalog.source) || "unknown") + "）")]),
+				hostSection,
+				mcpSection,
 				guardLine,
 				pph("p", { className: "hc-as-foot", key: "foot", "data-hc-as-foot": "1" }, footText),
 				st.error ? pph("div", { className: "hc-as-err", key: "err" }, "读取/保存失败（" + String(st.error.code) + "：" + String(st.error.message) + "）") : null

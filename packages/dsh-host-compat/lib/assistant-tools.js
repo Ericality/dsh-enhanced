@@ -62,3 +62,58 @@ export function isMappedPackage(packageName) {
 export function toolsOfPackage(packageName) {
 	return isMappedPackage(packageName) ? ASSISTANT_TOOL_MAP[String(packageName)] : null;
 }
+
+/** 宿主内建 MCP 资源工具（非服务器前缀；助手 preset 一般不需要，默认屏蔽）。 */
+export const MCP_RESOURCE_TOOLS = Object.freeze(["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]);
+/** MCP 服务器展示名（未列出的用 server id）。 */
+export const MCP_SERVER_LABELS = Object.freeze({ memory: "记忆服务（MCP）" });
+/** 资源组 id（内建 MCP 资源工具）。 */
+export const MCP_RESOURCES_GROUP_ID = "mcp:resources";
+
+/**
+ * 从工具名集合推导 MCP 工具分组：`mcp__<server>__<tool>` ⇒ 每组 `{ id:"mcp:<server>", server, title, tools }`；
+ * 内建资源工具（list/read mcp resources）归 `mcp:resources` 一组。返回按 id 排序的数组（纯函数）。
+ * @param {string[]} toolNames 宿主全局工具名（如 assistant-guard 的 knownTools）
+ */
+export function deriveMcpGroups(toolNames) {
+	const byServer = new Map();
+	const resources = [];
+	for (const raw of Array.isArray(toolNames) ? toolNames : []) {
+		const name = String(raw || "");
+		if (!name) continue;
+		const m = /^mcp__([A-Za-z0-9_]+)__/.exec(name);
+		if (m) {
+			const server = m[1];
+			if (!byServer.has(server)) byServer.set(server, []);
+			byServer.get(server).push(name);
+			continue;
+		}
+		if (MCP_RESOURCE_TOOLS.includes(name)) resources.push(name);
+	}
+	const groups = [];
+	for (const [server, tools] of [...byServer.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+		groups.push(Object.freeze({
+			id: `mcp:${server}`,
+			server,
+			title: MCP_SERVER_LABELS[server] || `MCP 服务（${server}）`,
+			tools: Object.freeze(tools.slice().sort())
+		}));
+	}
+	if (resources.length) {
+		groups.push(Object.freeze({
+			id: MCP_RESOURCES_GROUP_ID,
+			server: "resources",
+			title: "MCP 资源工具",
+			tools: Object.freeze(resources.slice().sort())
+		}));
+	}
+	return groups;
+}
+
+/** 是否为 MCP 分组 id（用于 allowed 白名单校验）。 */
+export function isMcpGroupId(id) {
+	return typeof id === "string" && id.startsWith("mcp:");
+}
+
+/** 问答助手保留的宿主/官方工具白名单（其余宿主工具一律默认屏蔽；白名单外的新工具自动落入屏蔽）。 */
+export const HOST_ALLOW_TOOLS = Object.freeze(["web_search", "web_fetch", "ask_user_question"]);
