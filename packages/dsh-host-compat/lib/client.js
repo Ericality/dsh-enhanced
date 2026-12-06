@@ -1413,7 +1413,7 @@ window.__ModuleLoader__.load({
 						"aria-checked": !unsupported && enabled ? "true" : "false",
 						"aria-label": unsupported ? String(p.id) + "（未纳入，固定屏蔽，不可开启）" : String(p.id) + "（打开＝在问答助手中启用）",
 						disabled: st.busy === true || !on || unsupported,
-						onClick: function () { if (st.busy || !on || unsupported) return; runtime.setBlocked(p.id, blocked); }
+						onClick: function () { if (st.busy || !on || unsupported) return; runtime.setBlocked(p.id, !blocked); }
 					}, pph("i", null))
 				]);
 			});
