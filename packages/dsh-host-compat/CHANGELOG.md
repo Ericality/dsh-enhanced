@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-host-compat 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.23] - 2026-12-06
+
+### 修复
+
+- 修复 0.1.22 的 preset 装配失败：`tool-fs` 补 `applyPatch: false`、`tool-fs-search` 补 `sampleOverCapGlobResults: false`（与官方 standard preset 同配置）。否则创建问答助手会话时报 `agent-preset/invalid`，助手 preset 无法使用。
+
 ## [0.1.22] - 2026-12-06
 
 ### 新增
