@@ -9,7 +9,7 @@ Adds home-screen installation for mobile browsers with live-generated icons and 
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-pwa@0.3.5
+dsh plugin --profile web add @ericality/dsh-pwa@0.3.8
 ```
 
 需要先安装共享底座 @ericality/dsh-host-compat。

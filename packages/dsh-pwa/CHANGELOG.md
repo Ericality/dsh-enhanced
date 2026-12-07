@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-pwa 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.3.8] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P2（docs/协作任务/插件样式统一/计划.md#e.）：设置卡整体迁移到共享内核 cfg-* 基元（cfg-card、cfg-field、cfg-input 32 高 8 圆角、cfg-select、cfg-options/cfg-option 图标三选、cfg-actions/cfg-btn-primary 强调色实底、cfg-status），owner 差异样式加 [data-pwa-config] 前缀防内核顺序覆盖；共享内核单一源与同步、门禁沿用 P1；功能、配置键与 RPC 端点不变。
+
 ## [0.3.7] - 2026-12-06
 
 ### 变更

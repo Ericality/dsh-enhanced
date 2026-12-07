@@ -75,61 +75,114 @@ window.__ModuleLoader__.load({
 			var st = document.createElement("style");
 			st.id = "dsh-cg-card-css";
 			st.textContent = [
-				// 卡根不再自绘胶囊外壳 (契约 §5.1: border/background/border-radius/外层 padding 全部去掉;
-				// 外壳与折叠由容器 quick-insert 的 .dsh-lp-card 提供, 卡内元素样式自主) —— 同时删掉卡自带的
-				// 标题行 .cg-head / 徽标 .cg-badge (改由 summary 槽的 CostGuardSummary 渲染, 契约 §5.2)
-				".cg-card{flex-direction:column;gap:11px;display:flex;box-sizing:border-box;min-width:0}",
-				".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#7d838f);padding:1px 0;margin:0 0 6px}",
-				".cfg-dep-ico{flex:none;width:13px;height:13px;border-radius:50%;border:1.3px solid var(--dsw-alias-state-warn-primary,#d97706);color:var(--dsw-alias-state-warn-primary,#d97706);font-size:9.5px;line-height:10px;font-weight:700;text-align:center;box-sizing:border-box;align-self:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
+				"/* @ui-kernel:settings:begin */",
+				"body{--pp-text-primary:var(--dsw-alias-label-primary);--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 42%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 50%,var(--dsw-alias-label-primary))}",
+				"body{--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 25%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 25%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-label-primary))}",
+				"body{--pp-sf-page:65%;--pp-sf-field:52%;--pp-sf-panel:50%;--pp-sf-list:50%;--pp-sf-row:30%;--pp-sf-entry:48%;--pp-sf-solid:84%;--pp-sf-chip:45%}",
+				"body{--pp-blur-page:10px;--pp-sat-page:1.7;--pp-blur-panel:10px;--pp-sat-panel:1.3;--pp-blur-field:8px;--pp-sat-field:1.2;--pp-blur-solid:2px;--pp-sat-solid:1.02;--pp-blur-row:6px;--pp-sat-row:1.15}",
+				"body[data-ds-dark-theme]{--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 68%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 70%,var(--dsw-alias-label-primary));--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,var(--dsw-alias-label-primary))}",
+				"body[data-ds-dark-theme]{--pp-sf-page:72%;--pp-sf-field:55%;--pp-sf-panel:52%;--pp-sf-list:52%;--pp-sf-row:28%;--pp-sf-entry:50%;--pp-sf-solid:86%;--pp-sf-chip:48%}",
+				"body[data-ds-dark-theme]{--pp-sat-page:1.6;--pp-sat-panel:1.35;--pp-sat-field:1.25;--pp-sat-solid:1.02;--pp-sat-row:1.15}",
+				".dsh-pp-page,.cfg-card{--pp-line-accent:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 60%,var(--dsw-alias-label-primary));--pp-line-accent-soft:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 18%,transparent);--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,var(--dsw-alias-label-primary))}",
+				"body[data-ds-dark-theme] .dsh-pp-page,body[data-ds-dark-theme] .cfg-card{--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 10%,var(--dsw-alias-label-primary))}",
+				".cfg-card{display:flex;flex-direction:column;gap:16px;color:var(--dsw-alias-label-primary)}",
+				".cfg-intro{color:var(--pp-text-secondary);margin:0;font-size:13px;line-height:20px}",
+				".cfg-section{display:flex;flex-direction:column;gap:12px}",
+				".cfg-section-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}",
+				".cfg-section-t{font-size:13px;font-weight:600;line-height:20px}",
+				".cfg-section-meta{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary);margin-left:auto}",
+				".cfg-fields{display:flex;flex-direction:column;gap:14px}",
+				".cfg-field{border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:6px;padding:12px 14px;backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));-webkit-backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+				".cfg-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}",
+				".cfg-label{color:var(--dsw-alias-label-primary);flex:1;min-width:0;font-size:13px;font-weight:500;line-height:20px}",
+				".cfg-hint{color:var(--pp-text-tertiary);margin:0;font-size:12px;line-height:18px}",
+				".cfg-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}",
+				".cfg-switch-line{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+				".cfg-switch{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+				".cfg-switch:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+				".cfg-switch[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 68%,transparent)}",
+				".cfg-switch[aria-checked=\"true\"]:after{left:19px;background:var(--dsw-alias-label-primary-foreground)}",
+				".cfg-switch:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
+				".cfg-switch:disabled{opacity:.55;cursor:default}",
+				".cfg-check{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary);cursor:pointer}",
+				".cfg-check input{width:16px;height:16px;margin:0;accent-color:var(--pp-accent,var(--dsw-alias-state-business-primary));cursor:pointer}",
+				".cfg-input,.cfg-select,.cfg-textarea{box-sizing:border-box;border:1px solid var(--pp-line-accent-soft);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;height:32px;backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02));-webkit-backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02))}",
+				".cfg-input{padding:0 10px;width:120px}",
+				".cfg-input:focus,.cfg-select:focus,.cfg-textarea:focus{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 15%,transparent)}",
+				".cfg-input:disabled,.cfg-select:disabled,.cfg-textarea:disabled{opacity:.55;cursor:default}",
+				".cfg-select{padding:0 8px;width:100%}",
+				".cfg-textarea{height:auto;min-height:72px;line-height:20px;padding:8px 10px;width:100%;resize:vertical}",
+				".cfg-plain{font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+				".cfg-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+				".cfg-status{flex:1;min-width:0;font-size:12.5px;line-height:18px}",
+				".cfg-status[data-tone=ok]{color:var(--pp-state-ok)}",
+				".cfg-status[data-tone=warn]{color:var(--pp-state-warn)}",
+				".cfg-status[data-tone=error]{color:var(--pp-state-error)}",
+				".cfg-status[data-tone=muted]{color:var(--pp-text-tertiary)}",
+				".cfg-btn{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;padding:0 16px}",
+				".cfg-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+				".cfg-btn:disabled{opacity:.55;cursor:default}",
+				".cfg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
+				".cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:transparent;color:var(--dsw-alias-label-primary-foreground)}",
+				".cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,var(--dsw-alias-label-primary-foreground))}",
+				".cfg-btn-danger{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+				".cfg-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--pp-state-error) 10%,transparent)}",
+				".cfg-btn-ghost{border-color:transparent;background:transparent;color:var(--pp-text-secondary)}",
+				".cfg-btn-sm{box-sizing:border-box;height:26px;padding:0 12px;border-radius:999px;font-size:12px}",
+				".cfg-btn-icon{box-sizing:border-box;width:26px;height:26px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}",
+				".cfg-btn-icon[data-tone=error]{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+				".cfg-note{border:1px solid var(--pp-line-accent);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);padding:8px 10px;font-size:12px;line-height:18px;color:var(--pp-text-secondary)}",
+				".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,transparent);color:var(--pp-state-warn)}",
+				".cfg-empty{padding:24px 12px;text-align:center;font-size:12.5px;line-height:18px;color:var(--pp-text-tertiary)}",
+				".cfg-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:0 5px;word-break:break-all}",
+				".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--pp-text-tertiary);padding:1px 0;margin:0 0 6px}",
+				".cfg-dep-ico{flex:none;width:13px;height:13px;border-radius:50%;border:1.3px solid var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary);font-size:9.5px;line-height:10px;font-weight:700;text-align:center;box-sizing:border-box;align-self:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
 				".cfg-dep-line{min-width:0}",
-				".cfg-dep-title{color:var(--dsw-alias-state-warn-primary,#d97706);font-weight:650}",
-				".cfg-dep-text{color:var(--dsw-alias-label-tertiary,#7d838f)}",
+				".cfg-dep-title{color:var(--pp-state-warn);font-weight:650}",
+				".cfg-dep-text{color:var(--pp-text-tertiary)}",
 				".cfg-dep-more{flex:none}",
-				".cfg-dep-summary{list-style:none;cursor:pointer;color:var(--dsw-alias-label-secondary,#61666b);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;white-space:nowrap}",
+				".cfg-dep-summary{list-style:none;cursor:pointer;color:var(--pp-text-secondary);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;white-space:nowrap}",
 				".cfg-dep-summary::-webkit-details-marker{display:none}",
 				".cfg-dep-more[open]{flex-basis:100%;margin:2px 0 0 20px}",
-				".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--dsw-alias-bg-layer-2,#f5f6f7);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:5px;padding:1px 6px;word-break:break-all}",
-				// 本卡主题色 (warn 琥珀); 契约 §3.1/§5.4: 卡侧显式声明, 不依赖容器按 key 哈希分配
-				".dsh-lp-card[data-lp-key=\"cost-guard\"]{--lp-accent:#f59e0b}",
-				".cg-note{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 6%,transparent);border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 22%,transparent);border-radius:8px;padding:6px 10px;font-size:11.5px;line-height:1.75;color:var(--dsw-alias-label-secondary)}",
-				".cg-note b{color:var(--dsw-alias-state-warn-primary,#fbbf24);font-weight:600}",
-				".cg-note code,.cg-hint code,.cg-flabel code{font-family:ui-monospace,'SF Mono',Consolas,monospace;font-size:10.5px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.12));border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 4px}",
-				".cg-details{border-top:1px dashed var(--dsw-alias-border-l2);padding-top:9px}",
-				".cg-details[open]{padding-bottom:2px}",
-				".cg-details summary{cursor:pointer;display:flex;align-items:center;gap:7px;color:var(--dsw-alias-label-secondary);font-size:12.5px;font-weight:600;user-select:none;padding:2px 0;list-style:none}",
-				".cg-details summary::-webkit-details-marker{display:none}",
-				".cg-details summary:hover{color:var(--dsw-alias-label-primary)}",
-				".cg-arr{font-size:9px;color:var(--dsw-alias-label-tertiary);transition:transform .15s ease;flex:none}",
-				".cg-details[open] summary .cg-arr{transform:rotate(90deg)}",
-				".cg-tag{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 15%,transparent);border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 40%,transparent);color:var(--dsw-alias-state-warn-primary,#fbbf24);font-size:9.5px;font-weight:600;padding:0 7px;border-radius:8px;line-height:15px;flex:none;white-space:nowrap}",
-				".cg-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;align-items:end;margin-top:8px}",
-				".cg-field{display:flex;flex-direction:column;gap:3px;min-width:0}",
-				".cg-flabel{display:flex;align-items:baseline;gap:6px;color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px;flex-wrap:wrap}",
-				".cg-key{color:var(--dsw-alias-label-tertiary);font-size:10px;font-family:ui-monospace,'SF Mono',Consolas,monospace}",
-				".cg-fdef{color:var(--dsw-alias-label-tertiary);font-size:10.5px;line-height:15px}",
-				".cg-ctrl{display:flex;gap:6px;align-items:center;min-width:0}",
-				".cg-input{box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);flex:1;min-width:0;height:30px;font:inherit;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:8px;padding:0 9px;font-size:12.5px;line-height:22px}",
-				".cg-input:focus{border-color:var(--dsw-alias-state-warn-primary,#f59e0b);outline:none}",
-				".cg-input::placeholder{color:var(--dsw-alias-label-tertiary)}",
-				".cg-unit{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary);min-width:0}",
-				".cg-reset{flex:none;width:22px;height:22px;border-radius:6px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 22%,transparent);background:transparent;color:var(--dsw-alias-state-warn-primary,#fbbf24);cursor:pointer;font-size:12px;line-height:1;padding:0}",
-				".cg-reset:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 14%,transparent)}",
-				".cg-reset:disabled{opacity:.35;cursor:default}",
-				".cg-err{color:var(--dsw-alias-state-danger-primary,#ef4444);font-size:10.5px;line-height:14px}",
-				".cg-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}",
-				".cg-btn{box-sizing:border-box;height:30px;font:inherit;cursor:pointer;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 45%,transparent);border-radius:15px;color:var(--dsw-alias-state-warn-primary,#fbbf24);background:transparent;padding:0 14px;font-size:12.5px;flex:none}",
-				".cg-btn:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 14%,transparent)}",
-				".cg-btn:disabled{opacity:.5;cursor:default}",
-				".cg-btn-solid{background:var(--dsw-alias-state-warn-primary,#f59e0b);border-color:transparent;color:#241a02;font-weight:600}",
-				".cg-btn-solid:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 88%,transparent)}",
-				".cg-hint{font-size:11px;line-height:1.7;color:var(--dsw-alias-label-tertiary);margin:0}",
-				".cg-saved{color:var(--dsw-alias-state-success-primary,#22c55e);font-size:11px}",
-				".cg-ro{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px 14px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.1));border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;padding:8px 10px;margin-top:8px}",
-				".cg-ro-item{display:flex;flex-direction:column;gap:2px;min-width:0}",
-				".cg-rk{font-size:11px;font-family:ui-monospace,'SF Mono',Consolas,monospace;color:var(--dsw-alias-label-secondary);display:flex;align-items:center;gap:5px;flex-wrap:wrap}",
-				".cg-rv{font-size:12px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}",
-				".cg-rbadge{font-size:9px;color:var(--dsw-alias-label-tertiary);border:1px solid var(--dsw-alias-border-l2);border-radius:7px;padding:0 5px;line-height:13px;font-weight:500;flex:none}",
-				"@media (max-width:560px){.cg-grid{grid-template-columns:1fr}}"
+				".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 6px;word-break:break-all}",
+				".cfg-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2);margin:0 0 12px;min-width:0;overflow-x:auto}",
+				".cfg-tab{box-sizing:border-box;font:inherit;font-size:12.5px;font-weight:600;line-height:18px;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--pp-text-secondary);cursor:pointer;flex:none}",
+				".cfg-tab:hover{color:var(--dsw-alias-label-primary)}",
+				".cfg-tab[aria-selected=\"true\"]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--pp-accent,var(--dsw-alias-state-business-primary))}",
+				".cfg-tab:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px;border-radius:4px}",
+				".cfg-seg{display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);border:1px solid var(--pp-line-accent-soft)}",
+				".cfg-seg-btn{box-sizing:border-box;height:26px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--pp-text-secondary);font:inherit;font-size:12px;cursor:pointer}",
+				".cfg-seg-btn[aria-pressed=\"true\"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);color:var(--dsw-alias-label-primary);box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+				".cfg-options{display:flex;gap:10px;flex-wrap:wrap;min-width:0}",
+				".cfg-option{box-sizing:border-box;min-width:0;flex:1 1 180px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:4px;text-align:left;font:inherit;padding:10px 12px;color:var(--dsw-alias-label-primary);cursor:pointer}",
+				".cfg-option[aria-pressed=\"true\"]{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));border-width:1.5px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 8%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent))}",
+				".cfg-badge{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;border:1px solid transparent;font-size:11px;line-height:16px;font-weight:600;flex:none}",
+				".cfg-badge[data-tone=neutral]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);color:var(--pp-text-secondary);border-color:var(--dsw-alias-border-l2)}",
+				".cfg-badge[data-tone=accent]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 16%,transparent);color:var(--pp-accent-text);border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 42%,transparent)}",
+				".cfg-badge[data-tone=ok]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--pp-state-ok);border-color:color-mix(in srgb,var(--pp-state-ok) 40%,transparent)}",
+				".cfg-badge[data-tone=warn]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--pp-state-warn);border-color:color-mix(in srgb,var(--pp-state-warn) 40%,transparent)}",
+				".cfg-badge[data-tone=error]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 38%,transparent)}",
+				".cfg-list{display:flex;flex-direction:column;border:1px solid var(--pp-line-accent);border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-list,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+				".cfg-row{display:flex;align-items:center;gap:8px;padding:8px 10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-row,30%),transparent);min-width:0}",
+				".cfg-row+.cfg-row{border-top:1px solid var(--dsw-alias-border-l2)}",
+				".cfg-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+				".cfg-row-t{font-size:12.5px;line-height:18px;font-weight:500}",
+				".cfg-row-d{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary)}",
+				".cfg-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent)}",
+				".cfg-table{border-collapse:collapse;width:100%;font-size:12px;min-width:560px}",
+				".cfg-table th,.cfg-table td{border-bottom:1px solid var(--dsw-alias-border-l2);padding:6px 9px;text-align:left;white-space:nowrap}",
+				".cfg-table th{color:var(--pp-text-tertiary);font-weight:600}",
+				".cfg-table tr:last-child td{border-bottom:0}",
+				"@media (max-width:480px){.cfg-grid-2{grid-template-columns:1fr}}",
+				"/* @ui-kernel:settings:end */",
+				".cfg-card[data-cg-root]{--pp-accent:light-dark(#cc4000,#ff5f26)}",
+				".cfg-card[data-cg-root] .cg-group>summary{list-style:none;cursor:pointer;align-items:baseline;gap:8px;flex-wrap:wrap;padding:2px 0}",
+				".cfg-card[data-cg-root] .cg-group>summary::-webkit-details-marker{display:none}",
+				".cfg-card[data-cg-root] .cfg-input{flex:1;width:auto;min-width:0}",
+				".cfg-card[data-cg-root] .cg-unit{flex:none;font-size:10.5px;color:var(--pp-text-tertiary);min-width:0}",
+				".cfg-card[data-cg-root] .cg-key{color:var(--pp-text-tertiary);font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}",
+				".cfg-card[data-cg-root] code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 4px}",
+				".cfg-card[data-cg-root] .cg-note b{color:var(--pp-state-warn);font-weight:600}"
 			].join("\n");
 			(document.head || document.documentElement).appendChild(st);
 		}
@@ -338,7 +391,7 @@ window.__ModuleLoader__.load({
 		}
 		function depNotice() { return react.createElement(DepNotice); }
 
-			var note = h("div", { className: "cg-note" }, [
+			var note = h("div", { className: "cfg-note cg-note", "data-cg-note": "1" }, [
 				h("b", null, "唯一配置入口"),
 				"：本卡取代 patch config / 命令配置 —— 修改经 ",
 				h("code", null, "/costguard-cfg"),
@@ -352,10 +405,10 @@ window.__ModuleLoader__.load({
 			]);
 
 			if (!loaded) {
-				return h("div", { className: "cg-card" }, [
+				return h("div", { className: "cfg-card", "data-cg-root": "" }, [
 					depNotice(),
 					note,
-					h("div", { className: "cg-hint" }, state && state.status === "error"
+					h("p", { className: "cfg-hint" }, state && state.status === "error"
 						? "配置读取失败：" + (state.error || "") + "（RPC 未注册？需容器重启后生效）"
 						: "加载中…")
 				]);
@@ -369,16 +422,16 @@ window.__ModuleLoader__.load({
 						: (patch[f.key] !== undefined ? "patch 默认 " + patch[f.key] + (f.unit === "元" ? " 元" : f.unit === "回合" ? " 回合" : f.unit === "×" ? "" : " " + f.unit) : "");
 					var overridden = ovr[f.key] !== undefined;
 					var err = errors[f.key];
-					return h("div", { className: "cg-field", key: f.key }, [
-						h("label", { className: "cg-flabel" }, [
-							h("span", null, f.zh),
+					return h("div", { className: "cfg-field", key: f.key }, [
+						h("div", { className: "cfg-head" }, [
+							h("span", { className: "cfg-label" }, f.zh),
 							h("code", { className: "cg-key" }, f.key),
-							overridden ? h("span", { className: "cg-tag" }, "已覆盖") : null
+							overridden ? h("span", { className: "cfg-badge", "data-tone": "accent", "data-cg-overridden": f.key }, "已覆盖") : null
 						]),
-						noteLine ? h("div", { className: "cg-fdef" }, noteLine) : null,
-						h("div", { className: "cg-ctrl" }, [
+						noteLine ? h("p", { className: "cfg-hint" }, noteLine) : null,
+						h("div", { className: "cfg-head" }, [
 							h("input", {
-								className: "cg-input",
+								className: "cfg-input",
 								type: "text",
 								inputMode: "decimal",
 								value: val,
@@ -396,11 +449,10 @@ window.__ModuleLoader__.load({
 							h("span", { className: "cg-unit" }, f.unit),
 							h("button", {
 								type: "button",
-								className: "cg-reset",
+								className: "cfg-btn-icon",
 								title: overridden ? "恢复默认（清除该覆盖，回到 patch 值）" : (g.ovrLike ? "该键未覆盖（留空即为不覆盖）" : "当前已是默认（patch 值）"),
 								disabled: busy || (!overridden && !Object.prototype.hasOwnProperty.call(drafts, f.key)),
 								onClick: function () {
-									// 有草稿 → 仅丢弃草稿; 有覆盖 → 服务端 reset
 									if (Object.prototype.hasOwnProperty.call(drafts, f.key)) {
 										var next = Object.assign({}, drafts);
 										delete next[f.key];
@@ -411,50 +463,50 @@ window.__ModuleLoader__.load({
 								}
 							}, "↺")
 						]),
-						err ? h("div", { className: "cg-err" }, err) : null
+						err ? h("p", { className: "cfg-status", "data-tone": "error" }, err) : null
 					]);
 				});
-				return h("details", { className: "cg-details", key: g.id, open: g.open }, [
-					h("summary", null, [
-						h("span", { className: "cg-arr" }, "▶"),
-						g.title,
-						h("span", { className: "cg-tag" }, g.tag)
+				return h("details", { className: "cfg-section cg-group", key: g.id, open: g.open, "data-cg-group": g.id }, [
+					h("summary", { className: "cfg-section-head" }, [
+						h("span", { className: "cfg-section-t" }, g.title),
+						h("span", { className: "cfg-section-meta" }, g.tag)
 					]),
-					h("div", { className: "cg-grid" }, fieldEls)
+					h("div", { className: "cfg-fields" }, fieldEls)
 				]);
 			});
 
-			var roEl = h("details", { className: "cg-details" }, [
-				h("summary", null, [
-					h("span", { className: "cg-arr" }, "▶"),
-					"遗留仅展示（只读 · 不再参与触发）",
-					h("span", { className: "cg-tag" }, "废弃 / 仅 /costguard-test 参考")
+			var roEl = h("details", { className: "cfg-section cg-group", "data-cg-group": "legacy" }, [
+				h("summary", { className: "cfg-section-head" }, [
+					h("span", { className: "cfg-section-t" }, "遗留仅展示（只读 · 不再参与触发）"),
+					h("span", { className: "cfg-section-meta" }, "废弃 / 仅 /costguard-test 参考")
 				]),
-				h("div", { className: "cg-ro" }, RO_ITEMS.map(function (r) {
+				h("div", { className: "cfg-list" }, RO_ITEMS.map(function (r) {
 					var v = legacy[r.key];
-					return h("div", { className: "cg-ro-item", key: r.key }, [
-						h("div", { className: "cg-rk" }, [r.key, h("span", { className: "cg-rbadge" }, r.tag)]),
-						h("div", { className: "cg-rv" }, "默认 " + (v !== undefined ? v : "—") + " · " + r.note)
+					return h("div", { className: "cfg-row", key: r.key }, [
+						h("div", { className: "cfg-row-main" }, [
+							h("span", { className: "cfg-row-t" }, [r.key, h("span", { className: "cfg-badge", "data-tone": "neutral", key: "b" }, r.tag)]),
+							h("span", { className: "cfg-row-d" }, "默认 " + (v !== undefined ? v : "—") + " · " + r.note)
+						])
 					]);
 				}))
 			]);
 
-			var actions = h("div", { className: "cg-actions" }, [
+			var actions = h("div", { className: "cfg-actions" }, [
 				h("button", {
 					type: "button",
-					className: "cg-btn cg-btn-solid",
+					className: "cfg-btn cfg-btn-primary",
 					disabled: busy,
 					onClick: resetAll
 				}, "整卡重置默认（patch 默认）"),
 				savedAt !== null
-					? h("span", { className: "cg-saved", key: "saved" }, "✓ 已保存")
-					: h("span", { className: "cg-hint" }, "单项 ↺ 恢复默认 · 修改即时生效"),
+					? h("span", { className: "cfg-status", "data-tone": "ok", key: "saved" }, "✓ 已保存")
+					: h("span", { className: "cfg-hint" }, "单项 ↺ 恢复默认 · 修改即时生效"),
 				cfg && cfg.updatedAt
-					? h("span", { className: "cg-hint" }, "服务端同步于 " + fmtTime(cfg.updatedAt))
+					? h("span", { className: "cfg-hint" }, "服务端同步于 " + fmtTime(cfg.updatedAt))
 					: null
 			]);
 
-			var footer = h("div", { className: "cg-hint" }, [
+			var footer = h("p", { className: "cfg-hint" }, [
 				"命令调整：",
 				h("code", null, "/costguard-stats"),
 				" 查看 与 ",
@@ -466,30 +518,7 @@ window.__ModuleLoader__.load({
 				" 两覆盖字段随 set/clear 一并移除（不入卡，回落实测均值链）。数值以实际保存为准。"
 			]);
 
-			// 标题行/徽标行已交给容器折叠胶囊的 summary 槽 (CostGuardSummary), 卡内不再自绘 (契约 §5.2);
-			// 卡内分组级折叠 (.cg-details 保守/激进/预测/覆盖 ×4) 全部保留
-			return h("div", { className: "cg-card" }, [depNotice(), note].concat(groupEls, [actions, roEl, footer]));
-		}
-
-		// ---------- 费用提醒卡 · summary (折叠标题行: 图标 + 标题 + 徽标 + 实时摘要, 契约 §5.1) ----------
-		// 与 item 卡共用同一个 inject 返回值 (hooks.costGuardCfg 实时订阅 ⇒ 改卡后摘要立即跟随)
-		function CostGuardSummary(props) {
-			var h = react.createElement;
-			var state = props.useCostGuardCfg(function (s) { return s; });
-			var loaded = !!(state && state.loaded);
-			var hint = "读取中…"; // 未加载 ⇒ 契约 §5.1: 摘要不得为空
-			if (loaded) {
-				var cfg = (state && state.cfg) || {};
-				var ovr = cfg.overrides && typeof cfg.overrides === "object" ? cfg.overrides : {};
-				var n = Object.keys(ovr).length;
-				hint = "档位 " + tierOf(ovr) + " · " + (n > 0 ? n + " 项覆盖" : "无覆盖");
-			}
-			return h(react.Fragment, null, [
-				h("span", { className: "lp-ico", key: "ico" }, "💰"),
-				h("span", { className: "lp-title", key: "title" }, "费用提醒"),
-				h("span", { className: "lp-badge", key: "badge" }, "本地插件"),
-				h("span", { className: "lp-hint", key: "hint" }, hint)
-			]);
+			return h("div", { className: "cfg-card", "data-cg-root": "" }, [depNotice(), note].concat(groupEls, [actions, roEl, footer]));
 		}
 
 		// ---------- 注册 ----------

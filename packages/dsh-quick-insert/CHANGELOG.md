@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-quick-insert 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.13] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P2：按钮行编辑改 cfg-card/cfg-list/cfg-row（行内 cfg-input 32 高 8 圆角）、上移下移删除改 cfg-btn-icon、添加按钮 cfg-btn-ghost、预览条套 cfg-note、动作区 cfg-btn-primary 强调色实底；owner 规则加 [data-qi-config] 前缀；功能、配置键与 RPC 端点不变。
+
 ## [0.1.12] - 2026-12-06
 
 ### 变更

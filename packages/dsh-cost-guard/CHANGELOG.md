@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-cost-guard 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.3.11] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P2：卡根改 cfg-card 并补 owner 强调色，说明条 cfg-note，分组折叠改 cfg-section/cfg-section-head，字段改 cfg-field/cfg-head/cfg-input，恢复默认 cfg-btn-icon，动作区 cfg-btn-primary，遗留只读区 cfg-list/cfg-row，页脚 cfg-hint；删除整段 cg-* 基础样式（仅保留 owner 差异）；功能、配置键与 RPC 端点不变。
+
 ## [0.3.10] - 2026-12-07
 
 ### 修复
