@@ -11,8 +11,8 @@ window.__ModuleLoader__.load({
 		// ═══════════════════════════════════════════════════════════════════
 		//  常量
 		// ═══════════════════════════════════════════════════════════════════
-		/** 设置卡唯一 key (settings.localplugin.item, 本地插件列)。 */
-		const ROW_ID = "bg-image";
+		/** 包名统一标识: 页根 data-pp-page / 入口 data-pp-entry / 设置卡 data-cfg-root / accent 选择器共用。 */
+		const PKG = "@ericality/dsh-bg-image";
 		/** 多语言命名空间。 */
 		const NS = "ui-bg-image";
 		/**
@@ -494,279 +494,189 @@ body {
 @media (max-width: 768px) {
 	.bgImg_credit { display: none !important; }
 }
-/* ── 设置卡 UI (v3.0.0: 本地插件列「壁纸」卡; 由 设置>通用 迁入;
-   2026-09-12 折叠胶囊卡契约 §5: 卡根不再自绘胶囊外壳/标题行 —— 外壳由容器 .dsh-lp-card 提供,
-   标题/徽标/实时摘要由兄弟槽 settings.localplugin.summary 的 BgImageSummary 渲染) ── */
-/* 折叠胶囊强调色: 卡侧显式声明 (契约 §3.1/§3.2 —— 撞色让位: 品牌蓝与相邻卡冲突 ⇒ teal), 不使用品牌蓝 */
-.dsh-lp-card[data-lp-key="bg-image"] { --lp-accent: #14b8a6; }
-.bgImg_card { display: flex; flex-direction: column; gap: 10px; }
-.bgImg_row { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
-.bgImg_title { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--dsw-alias-label-primary); }
-.bgImg_desc { font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); margin: 0; }
-.bgImg_field { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--dsw-alias-border-l2); }
-/* 8.0.6 分组折叠 (手风琴): 详情/摘要原生语义, 深浅主题与手机都跟随主题变量; 默认只有核心组展开 */
-.bgImg_group { border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; padding: 0 12px; }
-.bgImg_group[open] { padding-bottom: 4px; }
-.bgImg_groupSum {
-	display: flex; align-items: center; gap: 8px; padding: 11px 0; cursor: pointer;
-	font-size: 13px; line-height: 20px; font-weight: 600; color: var(--dsw-alias-label-primary);
-	user-select: none; list-style: none;
+/* ── 路线 B 设置面 owner 例外 (P3): 内核 98 条在独立标签 dsh-bgimg-kernel-css, 这里只放内核无法表达的差异 ──
+   每条都带 .cfg-card[data-cfg-root="@ericality/dsh-bg-image"] 前缀提高特异性, 防多包内核顺序互相覆盖。
+   · 滑块 = 原生 range (内核无此基元): 统一 32 高 + 强调色
+   · 颜色选择器 = 原生 color 固有外观
+   · 本机图片 chip / fileThumb = 图片预览 (动态尺寸与缩略图)
+   · 图片列表缩略图网格 = 图片尺寸/裁剪例外
+   · 行选中态 / 路径省略 / 行内操作行 = 列表领域状态 */
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_range {
+	width: 100%; height: 32px; accent-color: var(--pp-accent, var(--dsw-alias-state-business-primary)); cursor: pointer;
 }
-.bgImg_groupSum::-webkit-details-marker { display: none; }
-.bgImg_groupSum::after { content: "▾"; margin-left: auto; color: var(--dsw-alias-label-tertiary); transition: transform .16s ease; }
-.bgImg_group[open] > .bgImg_groupSum::after { transform: rotate(180deg); }
-.bgImg_groupSum:hover { color: var(--dsw-alias-label-primary); }
-.bgImg_groupBody { display: flex; flex-direction: column; }
-.bgImg_groupBody > .bgImg_field:first-child, .bgImg_groupBody > .bgImg_field:first-child .bgImg_field:first-child { border-top: none; }
-.bgImg_color {
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_color {
 	width: 46px; height: 30px; padding: 0; flex: none; cursor: pointer;
 	border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent;
 }
-@media (max-width: 640px) {
-	.bgImg_group { padding: 0 10px; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_wide { width: 100%; flex: 1 1 auto; min-width: 0; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_rowline { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_rowline > .cfg-input,
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_rowline > .cfg-select { flex: 1 1 auto; width: auto; min-width: 0; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_rowline > .cfg-btn,
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_rowline > .cfg-btn-sm { flex: none; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_actions { flex-wrap: wrap; justify-content: flex-start; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_psrow { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_ps { flex: 0 0 76px; width: 76px; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_fileInput { display: none; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_fileChip {
+	display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 4px;
+	border: 1px solid var(--pp-line-accent-soft); border-radius: 8px;
+	background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) var(--pp-sf-solid, 84%), transparent); min-width: 0; max-width: 100%;
 }
-.bgImg_label { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
-.bgImg_inline { display: flex; align-items: center; gap: 8px; }
-/* 服务端壁纸源段: 两列网格 (窄屏退化为单列) */
-.bgImg_details { border-top: 1px dashed var(--dsw-alias-border-l2); padding-top: 8px; }
-.bgImg_details summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 500; user-select: none; }
-.bgImg_details summary:hover { color: var(--dsw-alias-label-primary); }
-.bgImg_srvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
-@media (max-width: 640px) {
-	.bgImg_srvgrid { grid-template-columns: 1fr; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_fileThumb {
+	width: 24px; height: 24px; border-radius: 6px; flex: none;
+	border: 1px solid var(--dsw-alias-border-l2);
+	/* 图片预览占位缩略图 (未选图/内嵌图时显示), 保留 8.1.0 原观感 */
+	background: linear-gradient(140deg, #2f6d5f, #79c7a8 55%, #f0c674);
 }
-.bgImg_srvgrid .bgImg_field { margin: 0; }
-.bgImg_input {
-	flex: 1; min-width: 0; height: 34px; padding: 0 10px; box-sizing: border-box;
-	border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px;
-	background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary);
-	font: inherit; font-size: 13px;
-}
-.bgImg_button {
-	flex: none; height: 34px; padding: 0 14px; border: none; border-radius: 10px;
-	/* 8.1.0: 统一插件青绿强调色 (深/浅主题都用深色文字, 对比度稳定), 不再用品牌蓝 */
-	background: #14b8a6; color: #04231f;
-	font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
-}
-.bgImg_button:hover { filter: brightness(1.08); }
-.bgImg_fileBtn, .bgImg_reset {
-	align-self: flex-start; height: 32px; padding: 0 14px; border-radius: 10px;
-	border: 1px solid var(--dsw-alias-border-l2); background: transparent;
-	color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer;
-}
-.bgImg_fileBtn:hover, .bgImg_reset:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.bgImg_slider { flex: 1; min-width: 0; }
-.bgImg_value {
-	flex: none; min-width: 46px; text-align: right; font-size: 13px;
-	color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums;
-}
-.bgImg_hint { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); margin: 0; }
-.bgImg_radio {
-	display: inline-flex; align-items: center; gap: 6px;
-	font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); cursor: pointer;
-}
-.bgImg_radio input { accent-color: var(--pp-accent, #14b8a6); cursor: pointer; }
-.bgImg_select {
-	height: 34px; padding: 0 10px; box-sizing: border-box;
-	border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px;
-	background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary);
-	font: inherit; font-size: 13px;
-}
-/* ── 图片列表 (v7.0.0): 页签 / 工具栏 / 缩略图网格 / 文字行 ── */
-.bgImg_listWrap { display: flex; flex-direction: column; gap: 8px; }
-.bgImg_tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.bgImg_tab {
-	height: 26px; padding: 0 10px; border-radius: 999px; cursor: pointer;
-	border: 1px solid var(--dsw-alias-border-l2); background: transparent;
-	color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px;
-}
-.bgImg_tab:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.bgImg_tab[data-on="1"] {
-	/* 8.1.0: 选中态用插件青绿淡底 + 主文字色, 浅色/深色主题都保证对比度 */
-	background: rgba(20, 184, 166, .16);
-	border-color: rgba(20, 184, 166, .4);
-	color: var(--dsw-alias-label-primary);
-	font-weight: 600;
-}
-.bgImg_toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.bgImg_tbtn {
-	height: 26px; padding: 0 10px; border-radius: 8px; cursor: pointer;
-	border: 1px solid var(--dsw-alias-border-l2); background: transparent;
-	color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px;
-}
-.bgImg_tbtn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
-.bgImg_tbtn:disabled { opacity: .45; cursor: default; }
-.bgImg_listsel {
-	height: 26px; max-width: 180px; padding: 0 6px; border-radius: 8px;
-	border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-module-platform);
-	color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px;
-}
-.bgImg_grid {
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_fileName { font-size: 12px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_fileSize { font-size: 11px; color: var(--pp-text-tertiary); font-variant-numeric: tabular-nums; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_grid {
 	display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px;
 	max-height: 360px; overflow-y: auto; padding: 2px; box-sizing: border-box;
 }
-.bgImg_tile {
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_tile {
 	position: relative; aspect-ratio: 16 / 10; overflow: hidden; cursor: pointer;
 	border-radius: 10px; border: 2px solid transparent;
-	background: var(--dsw-alias-bg-module-platform);
+	background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) var(--pp-sf-list, 50%), transparent);
 }
-.bgImg_tile[data-sel="1"] { border-color: var(--dsw-alias-label-primary); }
-.bgImg_tileImg { display: block; width: 100%; height: 100%; object-fit: cover; }
-.bgImg_badges { position: absolute; left: 4px; top: 4px; display: flex; gap: 3px; pointer-events: none; }
-.bgImg_badge {
-	font-size: 10px; line-height: 14px; padding: 0 4px; border-radius: 4px;
-	background: rgba(10, 14, 24, .62); color: #fff;
-}
-.bgImg_rows { max-height: 360px; overflow-y: auto; }
-.bgImg_lrow {
-	display: flex; align-items: center; gap: 8px; padding: 3px 2px; cursor: pointer;
-	border-bottom: 1px solid var(--dsw-alias-border-l2); font-size: 12px;
-}
-.bgImg_lrow:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.bgImg_lpath {
-	flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_tile[data-sel="1"] { border-color: var(--pp-accent, var(--dsw-alias-state-business-primary)); }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_tileImg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_badges { position: absolute; left: 4px; top: 4px; display: flex; gap: 3px; pointer-events: none; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_rows { max-height: 360px; overflow-y: auto; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_rowpath {
 	font-family: var(--ds-font-family-code, ui-monospace, monospace);
-	color: var(--dsw-alias-label-primary);
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.bgImg_lsize { flex: none; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
-.bgImg_curRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.bgImg_curPath {
-	flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-	font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 12px;
-	color: var(--dsw-alias-label-secondary);
-}
-/* ── 左侧栏「壁纸」页 (v7.4.0): 页头 + 卡体 ── */
-.bgImg_page { height: 100%; overflow: auto; box-sizing: border-box; padding: 18px 22px; }
-.bgImg_pageHead {
-	display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-	max-width: 1100px; margin: 0 auto 12px; padding: 0 0 12px;
-	border-bottom: 1px solid var(--dsw-alias-border-l2);
-}
-.bgImg_pageIco { display: inline-flex; align-items: center; color: var(--dsw-alias-label-secondary); }
-.bgImg_pageT { display: flex; flex-direction: column; min-width: 0; }
-.bgImg_pageTitle { font-size: 16px; font-weight: 700; color: var(--dsw-alias-label-primary); }
-.bgImg_pageSub { font-size: 11.5px; color: var(--dsw-alias-label-tertiary); margin-top: 2px; }
-.bgImg_pageBadge {
-	font-size: 11px; line-height: 16px; padding: 1px 7px; border-radius: 999px;
-	background: color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
-	color: var(--dsw-alias-label-secondary);
-}
-.bgImg_pageStat { margin-left: auto; font-size: 11.5px; color: var(--dsw-alias-label-secondary); }
-.bgImg_pageBody { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 9px; }
-@media (max-width: 640px) { .bgImg_page { padding: 12px; } }
-/* ── 8.1.0 Tab 布局 (用户 2026-12-04: 长页+折叠难找 ⇒ 外观/来源/图片列表/高级 分页) ── */
-.bgImg_card { --pp-accent: light-dark(#017f76, #02a69a); --bgImgAccent: var(--pp-accent, #14b8a6); --bgImgAccentSoft: color-mix(in srgb, var(--pp-accent, #14b8a6) 15%, transparent); --bgImgAccentLine: color-mix(in srgb, var(--pp-accent, #14b8a6) 38%, transparent);
-	--bgImgAccentText: var(--pp-accent, #14b8a6); --bgImgAccentText: color-mix(in srgb, var(--pp-accent, #14b8a6) 62%, var(--dsw-alias-label-primary)); }
-.bgImg_tabbar {
-	display: flex; gap: 2px; padding: 3px; margin: 2px 0 12px; border-radius: 10px;
-	border: 1px solid var(--dsw-alias-border-l2);
-	background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 80%, transparent);
-}
-.bgImg_tabbtn {
-	appearance: none; flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 8px;
-	color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; font-weight: 500;
-	padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.bgImg_tabbtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.bgImg_tabbtn[aria-selected="true"] {
-	background: var(--bgImgAccentSoft); color: var(--dsw-alias-label-primary); font-weight: 600;
-	box-shadow: inset 0 0 0 1px var(--bgImgAccentLine);
-}
-.bgImg_panel {
-	display: flex; flex-direction: column; gap: 12px; padding: 14px 16px;
-	border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px;
-	background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 72%, transparent);
-}
-.bgImg_panel[hidden] { display: none !important; }
-.bgImg_secTitle { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 650; color: var(--dsw-alias-label-primary); }
-.bgImg_secTitle::after { content: ""; flex: 1; height: 1px; background: var(--dsw-alias-border-l2); }
-.bgImg_grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; }
-@media (max-width: 720px) { .bgImg_grid2 { grid-template-columns: 1fr; } }
-.bgImg_seg {
-	display: flex; gap: 2px; padding: 3px; border-radius: 10px;
-	border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-module-platform);
-}
-.bgImg_seg > button {
-	appearance: none; flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 8px;
-	color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; padding: 5px 8px;
-	cursor: pointer; white-space: nowrap;
-}
-.bgImg_seg > button:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.bgImg_seg > button[aria-pressed="true"] {
-	background: var(--bgImgAccentSoft); color: var(--dsw-alias-label-primary); font-weight: 600;
-	box-shadow: inset 0 0 0 1px var(--bgImgAccentLine);
-}
-.bgImg_sliderRow { display: flex; flex-direction: column; gap: 2px; }
-.bgImg_sliderTop { display: flex; align-items: baseline; gap: 8px; }
-.bgImg_sliderRow .bgImg_slider { width: 100%; accent-color: var(--bgImgAccent); height: 20px; cursor: pointer; }
-.bgImg_labelRow { display: flex; align-items: center; gap: 6px; min-height: 18px; }
-.bgImg_labelRow .bgImg_hint { margin-left: auto; }
-.bgImg_tip {
-	width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--dsw-alias-border-l2);
-	color: var(--dsw-alias-label-tertiary); font-size: 10px; display: inline-grid; place-items: center;
-	cursor: help; flex: none; line-height: 1;
-}
-.bgImg_button--ghost {
-	background: transparent; color: var(--dsw-alias-label-primary);
-	border: 1px solid var(--dsw-alias-border-l2); font-weight: 500;
-}
-.bgImg_button--ghost:hover { background: var(--dsw-alias-interactive-bg-hover); filter: none; }
-.bgImg_button:disabled { opacity: .55; cursor: default; }
-.bgImg_input--ok { border-color: color-mix(in srgb, #2f9e77 58%, var(--dsw-alias-border-l2)) !important; }
-.bgImg_input--err { border-color: #e5484d !important; background: rgba(229, 72, 77, .10) !important; }
-.bgImg_msg {
-	display: flex; align-items: flex-start; gap: 6px; margin: 0; min-height: 15px;
-	font-size: 11.5px; line-height: 1.55; color: var(--dsw-alias-label-tertiary);
-}
-.bgImg_msg::before {
-	content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none; margin-top: 5px;
-	background: currentColor; opacity: .85;
-}
-.bgImg_msg--ok { color: #2f9e77; color: color-mix(in srgb, #2f9e77 74%, var(--dsw-alias-label-primary)); }
-.bgImg_msg--error { color: #e5484d; color: color-mix(in srgb, #e5484d 78%, var(--dsw-alias-label-primary)); }
-.bgImg_msg--warn { color: #d97706; color: color-mix(in srgb, #d97706 80%, var(--dsw-alias-label-primary)); }
-.bgImg_or { display: flex; align-items: center; gap: 10px; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
-.bgImg_or::before, .bgImg_or::after { content: ""; flex: 1; height: 1px; background: var(--dsw-alias-border-l2); }
-.bgImg_fileChip {
-	display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 4px;
-	border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px;
-	background: var(--dsw-alias-bg-module-platform); min-width: 0; max-width: 100%;
-}
-.bgImg_fileThumb {
-	width: 26px; height: 26px; border-radius: 6px; flex: none;
-	border: 1px solid var(--dsw-alias-border-l2);
-	background: linear-gradient(140deg, #2f6d5f, #79c7a8 55%, #f0c674);
-}
-.bgImg_fileName { font-size: 12px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bgImg_fileSize { font-size: 11px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
-.bgImg_iconBtn {
-	width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--dsw-alias-border-l2);
-	background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1;
-	cursor: pointer; flex: none;
-}
-.bgImg_iconBtn:hover { color: #e5484d; border-color: rgba(229, 72, 77, .5); }
-.bgImg_modebar { display: flex; align-items: center; gap: 10px; }
-.bgImg_modebar .bgImg_hint { flex: 1; min-width: 0; }
-.bgImg_textbtn {
-	appearance: none; border: 0; border-bottom: 1px dashed currentColor; background: transparent;
-	color: var(--bgImgAccentText); font: inherit; font-size: 12px; cursor: pointer; padding: 1px 2px;
-}
-.bgImg_note {
-	font-size: 11.5px; line-height: 1.6; color: var(--dsw-alias-label-tertiary);
-	border-left: 2px solid var(--dsw-alias-border-l2); padding: 1px 0 1px 9px; margin: 0;
-}
-.bgImg_srvwrap { display: flex; flex-direction: column; gap: 10px; }
-.bgImg_foot { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--dsw-alias-border-l2); }
-.bgImg_foot .bgImg_hint { flex: 1; min-width: 0; }
-.bgImg_foot .bgImg_reset { margin-left: auto; }
+.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .cfg-row[data-sel="1"] { box-shadow: inset 0 0 0 1px var(--pp-accent, var(--dsw-alias-state-business-primary)); }
 @media (max-width: 640px) {
-	.bgImg_tabbtn { padding: 6px 6px; font-size: 12px; }
-	.bgImg_foot { flex-wrap: wrap; }
-	.bgImg_foot .bgImg_reset { margin-left: 0; }
+	.cfg-card[data-cfg-root="@ericality/dsh-bg-image"] .bgImg_grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
 }
+
 /* 调试角标: 右下角显示当前壁纸目录/文件名 (folder 模式 + 调试模式) */
 .bgImg_credit[data-debug="1"] .bgImg_creditTitle { background: rgba(180, 30, 40, .72); }
 `;
+		}
+
+		// ═══════════════════════════════════════════════════════════════════
+		//  设置面统一内核 (P3 路线 B; 单一源 shared/ui/settings.css)
+		//  · 静态内核单独注入 (独立 style id), 不并入 buildRestCss 动态模板 (那份随设置值重写, 不能混入内核);
+		//  · 标记段内文本由 scripts/sync-ui-kernel.mjs 写入, 禁手改; 本包未登记 migrated.settings (预备段);
+		//  · owner 差异 (滑块/颜色选择器/图片预览/缩略图等) 仍在 buildRestCss 动态模板内, 每条带
+		//    .cfg-card[data-cfg-root="@ericality/dsh-bg-image"] 前缀, 防多包内核顺序覆盖。
+		// ═══════════════════════════════════════════════════════════════════
+		var SETTINGS_KERNEL_CSS = [
+			"/* @ui-kernel:settings:begin */",
+			"body{--pp-text-primary:var(--dsw-alias-label-primary);--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 42%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 50%,var(--dsw-alias-label-primary))}",
+			"body{--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 25%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 25%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-label-primary))}",
+			"body{--pp-sf-page:65%;--pp-sf-field:52%;--pp-sf-panel:50%;--pp-sf-list:50%;--pp-sf-row:30%;--pp-sf-entry:48%;--pp-sf-solid:84%;--pp-sf-chip:45%}",
+			"body{--pp-blur-page:10px;--pp-sat-page:1.7;--pp-blur-panel:10px;--pp-sat-panel:1.3;--pp-blur-field:8px;--pp-sat-field:1.2;--pp-blur-solid:2px;--pp-sat-solid:1.02;--pp-blur-row:6px;--pp-sat-row:1.15}",
+			"body[data-ds-dark-theme]{--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 68%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 70%,var(--dsw-alias-label-primary));--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme]{--pp-sf-page:72%;--pp-sf-field:55%;--pp-sf-panel:52%;--pp-sf-list:52%;--pp-sf-row:28%;--pp-sf-entry:50%;--pp-sf-solid:86%;--pp-sf-chip:48%}",
+			"body[data-ds-dark-theme]{--pp-sat-page:1.6;--pp-sat-panel:1.35;--pp-sat-field:1.25;--pp-sat-solid:1.02;--pp-sat-row:1.15}",
+			".dsh-pp-page,.cfg-card{--pp-line-accent:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 60%,var(--dsw-alias-label-primary));--pp-line-accent-soft:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 18%,transparent);--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme] .dsh-pp-page,body[data-ds-dark-theme] .cfg-card{--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 10%,var(--dsw-alias-label-primary))}",
+			".cfg-card{display:flex;flex-direction:column;gap:16px;color:var(--dsw-alias-label-primary)}",
+			".cfg-intro{color:var(--pp-text-secondary);margin:0;font-size:13px;line-height:20px}",
+			".cfg-section{display:flex;flex-direction:column;gap:12px}",
+			".cfg-section-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}",
+			".cfg-section-t{font-size:13px;font-weight:600;line-height:20px}",
+			".cfg-section-meta{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary);margin-left:auto}",
+			".cfg-fields{display:flex;flex-direction:column;gap:14px}",
+			".cfg-field{border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:6px;padding:12px 14px;backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));-webkit-backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}",
+			".cfg-label{color:var(--dsw-alias-label-primary);flex:1;min-width:0;font-size:13px;font-weight:500;line-height:20px}",
+			".cfg-hint{color:var(--pp-text-tertiary);margin:0;font-size:12px;line-height:18px}",
+			".cfg-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}",
+			".cfg-switch-line{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-switch{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".cfg-switch:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".cfg-switch[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 68%,transparent)}",
+			".cfg-switch[aria-checked=\"true\"]:after{left:19px;background:var(--dsw-alias-label-primary-foreground)}",
+			".cfg-switch:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
+			".cfg-switch:disabled{opacity:.55;cursor:default}",
+			".cfg-check{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary);cursor:pointer}",
+			".cfg-check input{width:16px;height:16px;margin:0;accent-color:var(--pp-accent,var(--dsw-alias-state-business-primary));cursor:pointer}",
+			".cfg-input,.cfg-select,.cfg-textarea{box-sizing:border-box;border:1px solid var(--pp-line-accent-soft);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;height:32px;backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02));-webkit-backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02))}",
+			".cfg-input{padding:0 10px;width:120px}",
+			".cfg-input:focus,.cfg-select:focus,.cfg-textarea:focus{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 15%,transparent)}",
+			".cfg-input:disabled,.cfg-select:disabled,.cfg-textarea:disabled{opacity:.55;cursor:default}",
+			".cfg-select{padding:0 8px;width:100%}",
+			".cfg-textarea{height:auto;min-height:72px;line-height:20px;padding:8px 10px;width:100%;resize:vertical}",
+			".cfg-plain{font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+			".cfg-status{flex:1;min-width:0;font-size:12.5px;line-height:18px}",
+			".cfg-status[data-tone=ok]{color:var(--pp-state-ok)}",
+			".cfg-status[data-tone=warn]{color:var(--pp-state-warn)}",
+			".cfg-status[data-tone=error]{color:var(--pp-state-error)}",
+			".cfg-status[data-tone=muted]{color:var(--pp-text-tertiary)}",
+			".cfg-btn{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;padding:0 16px}",
+			".cfg-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+			".cfg-btn:disabled{opacity:.55;cursor:default}",
+			".cfg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
+			".cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:transparent;color:var(--dsw-alias-label-primary-foreground)}",
+			".cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,var(--dsw-alias-label-primary-foreground))}",
+			".cfg-btn-danger{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+			".cfg-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--pp-state-error) 10%,transparent)}",
+			".cfg-btn-ghost{border-color:transparent;background:transparent;color:var(--pp-text-secondary)}",
+			".cfg-btn-sm{box-sizing:border-box;height:26px;padding:0 12px;border-radius:999px;font-size:12px}",
+			".cfg-btn-icon{box-sizing:border-box;width:26px;height:26px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}",
+			".cfg-btn-icon[data-tone=error]{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+			".cfg-note{border:1px solid var(--pp-line-accent);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);padding:8px 10px;font-size:12px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,transparent);color:var(--pp-state-warn)}",
+			".cfg-empty{padding:24px 12px;text-align:center;font-size:12.5px;line-height:18px;color:var(--pp-text-tertiary)}",
+			".cfg-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:0 5px;word-break:break-all}",
+			".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--pp-text-tertiary);padding:1px 0;margin:0 0 6px}",
+			".cfg-dep-ico{flex:none;width:13px;height:13px;border-radius:50%;border:1.3px solid var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary);font-size:9.5px;line-height:10px;font-weight:700;text-align:center;box-sizing:border-box;align-self:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
+			".cfg-dep-line{min-width:0}",
+			".cfg-dep-title{color:var(--pp-state-warn);font-weight:650}",
+			".cfg-dep-text{color:var(--pp-text-tertiary)}",
+			".cfg-dep-more{flex:none}",
+			".cfg-dep-summary{list-style:none;cursor:pointer;color:var(--pp-text-secondary);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;white-space:nowrap}",
+			".cfg-dep-summary::-webkit-details-marker{display:none}",
+			".cfg-dep-more[open]{flex-basis:100%;margin:2px 0 0 20px}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 6px;word-break:break-all}",
+			".cfg-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2);margin:0 0 12px;min-width:0;overflow-x:auto}",
+			".cfg-tab{box-sizing:border-box;font:inherit;font-size:12.5px;font-weight:600;line-height:18px;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--pp-text-secondary);cursor:pointer;flex:none}",
+			".cfg-tab:hover{color:var(--dsw-alias-label-primary)}",
+			".cfg-tab[aria-selected=\"true\"]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--pp-accent,var(--dsw-alias-state-business-primary))}",
+			".cfg-tab:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px;border-radius:4px}",
+			".cfg-seg{display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);border:1px solid var(--pp-line-accent-soft)}",
+			".cfg-seg-btn{box-sizing:border-box;height:26px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--pp-text-secondary);font:inherit;font-size:12px;cursor:pointer}",
+			".cfg-seg-btn[aria-pressed=\"true\"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);color:var(--dsw-alias-label-primary);box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-options{display:flex;gap:10px;flex-wrap:wrap;min-width:0}",
+			".cfg-option{box-sizing:border-box;min-width:0;flex:1 1 180px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:4px;text-align:left;font:inherit;padding:10px 12px;color:var(--dsw-alias-label-primary);cursor:pointer}",
+			".cfg-option[aria-pressed=\"true\"]{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));border-width:1.5px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 8%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent))}",
+			".cfg-badge{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;border:1px solid transparent;font-size:11px;line-height:16px;font-weight:600;flex:none}",
+			".cfg-badge[data-tone=neutral]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);color:var(--pp-text-secondary);border-color:var(--dsw-alias-border-l2)}",
+			".cfg-badge[data-tone=accent]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 16%,transparent);color:var(--pp-accent-text);border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 42%,transparent)}",
+			".cfg-badge[data-tone=ok]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--pp-state-ok);border-color:color-mix(in srgb,var(--pp-state-ok) 40%,transparent)}",
+			".cfg-badge[data-tone=warn]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--pp-state-warn);border-color:color-mix(in srgb,var(--pp-state-warn) 40%,transparent)}",
+			".cfg-badge[data-tone=error]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 38%,transparent)}",
+			".cfg-list{display:flex;flex-direction:column;border:1px solid var(--pp-line-accent);border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-list,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+			".cfg-row{display:flex;align-items:center;gap:8px;padding:8px 10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-row,30%),transparent);min-width:0}",
+			".cfg-row+.cfg-row{border-top:1px solid var(--dsw-alias-border-l2)}",
+			".cfg-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".cfg-row-t{font-size:12.5px;line-height:18px;font-weight:500}",
+			".cfg-row-d{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary)}",
+			".cfg-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent)}",
+			".cfg-table{border-collapse:collapse;width:100%;font-size:12px;min-width:560px}",
+			".cfg-table th,.cfg-table td{border-bottom:1px solid var(--dsw-alias-border-l2);padding:6px 9px;text-align:left;white-space:nowrap}",
+			".cfg-table th{color:var(--pp-text-tertiary);font-weight:600}",
+			".cfg-table tr:last-child td{border-bottom:0}",
+			"@media (max-width:480px){.cfg-grid-2{grid-template-columns:1fr}}",
+			"/* @ui-kernel:settings:end */"
+		].join("");
+		function injectSettingsKernelCss() {
+			try {
+				if (typeof document === "undefined") return;
+				if (document.getElementById("dsh-bgimg-kernel-css")) return;
+				var st = document.createElement("style");
+				st.id = "dsh-bgimg-kernel-css";
+				st.textContent = SETTINGS_KERNEL_CSS;
+				(document.head || document.documentElement).appendChild(st);
+			} catch (e) { /* 样式注入失败不影响功能 */ }
 		}
 
 		// ═══════════════════════════════════════════════════════════════════
@@ -904,8 +814,9 @@ body {
 		//  设置卡组件
 		// ═══════════════════════════════════════════════════════════════════
 		/**
-		 * 「高级」页: 壁纸源 (服务端) 参数 —— lanBase/wanBase/每日刷新时间/抓取超时/扩展名/递归。
-		 * 8.1.0: 壁纸库目录 (baseDir) 移到「来源」页并带选择器, 这里不再重复。
+		 * 「高级」区: 壁纸源 (服务端) 参数 —— lanBase/wanBase/每日刷新时间/抓取超时/扩展名/递归。
+		 * P3 路线 B: 字段改 cfg-field/cfg-input/cfg-switch, 动作条 cfg-actions (保存主按钮 cfg-btn-primary);
+		 * RPC 与保存/重置逻辑不变。8.1.0: 壁纸库目录 (baseDir) 在「来源」区, 这里不再重复。
 		 * props：t、useWallpaperCfg（store）、saveWallpaperCfg/resetWallpaperCfg（操作）。
 		 */
 		function WallpaperServerSection(props) {
@@ -945,50 +856,79 @@ body {
 				saveWallpaperCfg(patch).then(done);
 			};
 			const h = react.createElement;
-			const field = (label, inner, key) => h("div", { className: "bgImg_field", key }, [
-				h("label", { className: "bgImg_label" }, label),
-				inner
+			/** 一行 cfg-field: cfg-head[标签 + 控件] + 可选 cfg-hint (统一设置面内核基元)。 */
+			const field = (label, inner, key, hint) => h("div", { className: "cfg-field", key, "data-cfg-field": key }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, label),
+					inner
+				]),
+				hint ? h("p", { className: "cfg-hint", key: "h" }, hint) : null
 			]);
-			if (cfgState.status === "loading") return h("p", { className: "bgImg_hint" }, t("srv.loading"));
+			/** 布尔项: role=switch 的 cfg-switch (内核禁用原生 checkbox)。 */
+			const switchField = (label, on, onToggle, key) => h("div", { className: "cfg-field", key, "data-cfg-field": key }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, label),
+					h("button", {
+						key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false",
+						"aria-label": label, className: "cfg-switch", "data-cfg-switch": key, onClick: onToggle
+					})
+				])
+			]);
+			if (cfgState.status === "loading") {
+				return h("div", { className: "cfg-fields" }, h("p", { className: "cfg-empty", key: "l" }, t("srv.loading")));
+			}
 			if ((cfgState.status === "error" || cfgState.status === "DEGRADED") && !cfgState.cfg) {
-				return h("div", null, [
-					h("p", { className: "bgImg_hint", key: "e" }, t("srv.loadFail") + (cfgState.error ? `: ${cfgState.error}` : "")),
-					cfgState.degradeReason ? h("p", { className: "bgImg_hint", key: "d" }, `${t("srv.degrade")} (${cfgState.degradeReason})`) : null
+				return h("div", { className: "cfg-fields" }, [
+					h("p", { className: "cfg-status", key: "e", "data-tone": "error" }, t("srv.loadFail") + (cfgState.error ? `: ${cfgState.error}` : "")),
+					cfgState.degradeReason ? h("p", { className: "cfg-status", key: "d", "data-tone": "warn" }, `${t("srv.degrade")} (${cfgState.degradeReason})`) : null
 				]);
 			}
-			return h("div", { className: "bgImg_srvwrap" }, [
-				h("div", { className: "bgImg_secTitle", key: "title" }, t("sec.server")),
-				h("div", { className: "bgImg_srvgrid", key: "grid" }, [
-					field(t("srv.lanBase"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.lanBase : "", placeholder: t("srv.emptyMeansDisabled"), onChange: (e) => set("lanBase", e.target.value) }), "lan"),
-					field(t("srv.wanBase"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.wanBase : "", onChange: (e) => set("wanBase", e.target.value) }), "wan"),
-					field(t("srv.dailyRefreshTime"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.dailyRefreshTime : "", style: { maxWidth: 130 }, onChange: (e) => set("dailyRefreshTime", e.target.value) }), "daily"),
-					field(t("srv.fetchTimeoutMs"), h("input", { className: "bgImg_input", type: "number", min: 1000, value: draft ? draft.fetchTimeoutMs : "", style: { maxWidth: 160 }, onChange: (e) => set("fetchTimeoutMs", e.target.value) }), "timeout"),
-					field(t("srv.allowedExts"), h("input", { className: "bgImg_input", type: "text", value: draft ? draft.allowedExts : "", onChange: (e) => set("allowedExts", e.target.value) }), "exts")
+			return h(react.Fragment, null, [
+				h("div", { className: "cfg-fields", key: "fs" }, [
+					field(t("srv.lanBase"), h("input", {
+						key: "i", className: "cfg-input bgImg_wide", type: "text", value: draft ? draft.lanBase : "",
+						placeholder: t("srv.emptyMeansDisabled"), "aria-label": t("srv.lanBase"),
+						onChange: (e) => set("lanBase", e.target.value)
+					}), "lan", t("srv.emptyMeansDisabled")),
+					field(t("srv.wanBase"), h("input", {
+						key: "i", className: "cfg-input bgImg_wide", type: "text", value: draft ? draft.wanBase : "",
+						"aria-label": t("srv.wanBase"), onChange: (e) => set("wanBase", e.target.value)
+					}), "wan"),
+					field(t("srv.dailyRefreshTime"), h("input", {
+						key: "i", className: "cfg-input", type: "text", value: draft ? draft.dailyRefreshTime : "",
+						"aria-label": t("srv.dailyRefreshTime"), onChange: (e) => set("dailyRefreshTime", e.target.value)
+					}), "daily"),
+					field(t("srv.fetchTimeoutMs"), h("input", {
+						key: "i", className: "cfg-input", type: "number", min: 1000, value: draft ? draft.fetchTimeoutMs : "",
+						"aria-label": t("srv.fetchTimeoutMs"), onChange: (e) => set("fetchTimeoutMs", e.target.value)
+					}), "timeout"),
+					field(t("srv.allowedExts"), h("input", {
+						key: "i", className: "cfg-input bgImg_wide", type: "text", value: draft ? draft.allowedExts : "",
+						"aria-label": t("srv.allowedExts"), onChange: (e) => set("allowedExts", e.target.value)
+					}), "exts"),
+					switchField(t("srv.recursive"), !!(draft && draft.recursive), () => set("recursive", !(draft && draft.recursive)), "recursive")
 				]),
-				h("label", { className: "bgImg_radio", style: { marginTop: 6 }, key: "rec" }, [
-					h("input", { type: "checkbox", checked: !!(draft && draft.recursive), onChange: (e) => set("recursive", e.target.checked) }),
-					h("span", null, t("srv.recursive"))
-				]),
-				h("p", { className: "bgImg_note", key: "moved" }, t("advanced.basedirMoved")),
-				cfgState.degradeReason ? h("p", { className: "bgImg_hint", key: "deg" }, `${t("srv.degrade")} (${cfgState.degradeReason})` + (cfgState.error ? `: ${cfgState.error}` : "")) : null,
-				err ? h("p", { className: "bgImg_hint", key: "err" }, err) : null,
-				h("div", { className: "bgImg_foot", key: "foot" }, [
-					h("button", { className: "bgImg_button", type: "button", onClick: save }, flash ? t("srv.saved") : t("srv.save")),
-					h("button", { className: "bgImg_reset", type: "button", onClick: () => resetWallpaperCfg().then(done) }, t("srv.reset"))
+				cfgState.degradeReason
+					? h("p", { className: "cfg-status", key: "deg", "data-tone": "warn" }, `${t("srv.degrade")} (${cfgState.degradeReason})` + (cfgState.error ? `: ${cfgState.error}` : ""))
+					: null,
+				err ? h("p", { className: "cfg-status", key: "err", "data-tone": "error" }, err) : null,
+				h("div", { className: "cfg-actions", key: "acts" }, [
+					h("span", { className: "cfg-status", key: "st", "data-tone": flash ? "ok" : "muted" }, flash ? t("srv.saved") : t("srv.summary")),
+					h("button", { key: "reset", type: "button", className: "cfg-btn", "data-cfg-reset": "server", onClick: () => resetWallpaperCfg().then(done) }, t("srv.reset")),
+					h("button", { key: "save", type: "button", className: "cfg-btn cfg-btn-primary", "data-cfg-save": "server", onClick: save }, t("srv.save"))
 				])
 			]);
 		}
 
 		/**
-		 * 「图片列表」折叠段 (v7.0.0): 全部图片 / 黑名单 / 收藏夹 / 自定义列表。
-		 * · 两种视图可切换: 缩略图网格 (grid) 与文字清单 (rows); 悬停均显示相对路径 (title);
-		 * · 点击图片选中 (可多选), 工具栏按当前页签给动作: 全部=加黑/加收藏/加自定义列表,
-		 *   黑名单/收藏夹/自定义列表=移出; 自定义列表可新建与删除;
-		 * · 顶部"当前壁纸"一行: 把正在显示的那张一键加进指定列表 (快捷按钮)。
+		 * 「图片列表」区 (v7.0.0; P3 路线 B 改为 cfg-section 常驻展开): 全部图片 / 黑名单 / 收藏夹 / 自定义列表。
+		 * · 筛选 Tab 改 cfg-select; 两种视图仍可切换: 缩略图网格 (grid, 图片尺寸例外) 与文字清单 (rows, 默认);
+		 * · 点击行/瓦片选中 (可多选); 工具栏按当前筛选给批量动作; 行内操作 = 预览 / 删除文件 (cfg-btn-icon);
+		 * · 自定义列表可新建与删除; 保留预览/删除/加入/新建列表/删除列表全部逻辑与原函数。
 		 * props: t、useLists (store)、saveLists、refreshCurrent、listPath (当前文件夹路径, 决定「全部图片」清单)。
 		 */
 		function WallpaperListsSection(props) {
-			const { t, useLists, saveLists, refreshCurrent, listPath, usePreview, setPreview, clearPreview, autoOpen } = props;
+			const { t, useLists, saveLists, refreshCurrent, listPath, usePreview, setPreview, clearPreview } = props;
 			const previewUrl = usePreview ? usePreview((x) => x.url) : null;
 			const listsState = useLists((s) => s);
 			const lists = listsState.lists || emptyLists();
@@ -996,7 +936,7 @@ body {
 			const lSet = new Set(lists.blacklist || []);
 			const kSet = new Set(lists.likes || []);
 			const [tab, setTab] = react.useState(LIST_ALL);
-			const [view, setView] = react.useState("grid");
+			const [view, setView] = react.useState("text");
 			const [sel, setSel] = react.useState([]);
 			const [all, setAll] = react.useState(null);
 			const [loadErr, setLoadErr] = react.useState("");
@@ -1014,10 +954,7 @@ body {
 			 * 拉图片清单: 只在折叠段展开时拉, 且跟随当前"文件夹路径" (总列表 = 当前默认随机的图)。
 			 * 1487 张 ≈ 180 KB, 一次拉全量后本地筛选/分页。
 			 */
-			const [open, setOpen] = react.useState(false);
-			react.useEffect(() => { if (autoOpen && !open) setOpen(true); }, [autoOpen, open]);
 			react.useEffect(() => {
-				if (!open) return;
 				let alive = true;
 				setLoadErr("");
 				setAll(null); // 换目录先清空, 免得旧目录的图串台
@@ -1031,7 +968,7 @@ body {
 					})
 					.catch((e) => { if (alive) setLoadErr(t("lists.loadFail") + " (" + String((e && e.message) || e) + ")"); });
 				return () => { alive = false; };
-			}, [open, listPath]);
+			}, [listPath]);
 
 			/** 统一保存: 写服务端整份列表 → 成功清空选择, 失败上屏 (不静默) */
 			const commit = (next) => {
@@ -1078,14 +1015,6 @@ body {
 				if (s >= 1048576) return (s / 1048576).toFixed(1) + " MB";
 				return Math.max(1, Math.round(s / 1024)) + " KB";
 			};
-			const badgesOf = (p) => {
-				const out = [];
-				if (lSet.has(p)) out.push(react.createElement("span", { className: "bgImg_badge", key: "b" }, t("lists.badgeBlack")));
-				if (kSet.has(p)) out.push(react.createElement("span", { className: "bgImg_badge", key: "k" }, t("lists.badgeLike")));
-				const n = custom.reduce((acc, l) => acc + ((l.items || []).indexOf(p) >= 0 ? 1 : 0), 0);
-				if (n) out.push(react.createElement("span", { className: "bgImg_badge", key: "l" }, "L" + n));
-				return out;
-			};
 			/** 删除选中图片 (v7.6.0): **从硬盘移除** + 从所有列表剔除, 二次确认后执行 */
 			const removeFiles = () => {
 				const targets = sel.slice();
@@ -1123,71 +1052,72 @@ body {
 			};
 
 			const h = react.createElement;
-			const btn = (key, label, onClick, disabled) => h("button", {
-				key, className: "bgImg_tbtn", type: "button", onClick, disabled: !!disabled
+			/** 列表按钮: 次要 cfg-btn-sm; danger 走 cfg-btn-danger。 */
+			const btn = (key, label, onClick, disabled, danger) => h("button", {
+				key, type: "button", className: "cfg-btn cfg-btn-sm" + (danger ? " cfg-btn-danger" : ""),
+				onClick, disabled: !!disabled
 			}, label);
+			const stop = (e) => { if (e && typeof e.stopPropagation === "function") e.stopPropagation(); };
 			const tabs = [
 				[LIST_ALL, t("lists.tabAll")],
 				[LIST_BLACK, t("lists.tabBlack")],
 				[LIST_LIKES, t("lists.tabLikes")]
 			].concat(custom.map((l) => [LIST_PREFIX + l.id, l.name]));
-
-			const actions = [];
-			if (tab === LIST_ALL) {
-				actions.push(btn("ab", t("lists.addBlack"), () => commit(Object.assign({}, lists, { blacklist: addPaths(lists.blacklist, sel) })), !sel.length || busy));
-				actions.push(btn("al", t("lists.addLike"), () => commit(Object.assign({}, lists, { likes: addPaths(lists.likes, sel) })), !sel.length || busy));
-				if (custom.length) {
-					actions.push(h("select", {
-						key: "ts", className: "bgImg_listsel", value: target,
-						onChange: (e) => setTarget(e.target.value)
-					}, [h("option", { value: "", key: "" }, t("lists.pickList"))].concat(custom.map((l) => h("option", { value: l.id, key: l.id }, l.name)))));
-					actions.push(btn("at", t("lists.addToList"), () => {
-						if (!target) return;
-						const l = custom.find((x) => x.id === target);
-						if (l) commit(Object.assign({}, lists, { lists: withList(target, addPaths(l.items, sel)) }));
-					}, !sel.length || !target || busy));
-				}
-			} else if (tab === LIST_BLACK) {
-				actions.push(btn("rb", t("lists.remove"), () => commit(Object.assign({}, lists, { blacklist: dropSel(lists.blacklist) })), !sel.length || busy));
-			} else if (tab === LIST_LIKES) {
-				actions.push(btn("rl", t("lists.remove"), () => commit(Object.assign({}, lists, { likes: dropSel(lists.likes) })), !sel.length || busy));
-			} else if (activeList) {
-				actions.push(btn("rl2", t("lists.remove"), () => commit(Object.assign({}, lists, { lists: withList(activeList.id, dropSel(activeList.items)) })), !sel.length || busy));
-				actions.push(btn("dl", t("lists.deleteList"), () => {
-					if (typeof window !== "undefined" && window.confirm && !window.confirm(t("lists.deleteConfirm"))) return;
-					commit(Object.assign({}, lists, { lists: custom.filter((l) => l.id !== activeList.id) }));
-					setTab(LIST_ALL);
-				}, busy));
-			}
-			actions.push(btn("sa", t("lists.selectPage"), () => setSel(shown.map((it) => it.p)), !shown.length));
-			actions.push(btn("cl", t("lists.clearSel"), () => setSel([]), !sel.length));
-			// 预览选中 (v7.6.0): 立刻把第一张选中图设为背景, 方便看整屏效果 (只改内存, 不动设置)
-			if (setPreview && sel.length) {
-				actions.push(btn("pv", t("lists.preview"), () => {
-					const p = sel[0];
-					const w = isSmallScreen() ? 1280 : 1920;
-					setPreview(`api/wallpaper/thumb?p=${encodeURIComponent(p)}&w=${w}`);
-				}));
-			}
-			// 删除选中文件 (v7.6.0): 从硬盘移除, 二次确认
-			if (props.deleteImage && sel.length) {
-				actions.push(btn("dl", t("lists.deleteFiles"), removeFiles));
-			}
-
+			/** 行内徽标: 黑名单/收藏/自定义列表数 (内核 cfg-badge)。 */
+			const badgeEls = (p) => {
+				const out = [];
+				if (lSet.has(p)) out.push(h("span", { className: "cfg-badge", "data-tone": "error", key: "b" }, t("lists.badgeBlack")));
+				if (kSet.has(p)) out.push(h("span", { className: "cfg-badge", "data-tone": "accent", key: "k" }, t("lists.badgeLike")));
+				const n = custom.reduce((acc, l) => acc + ((l.items || []).indexOf(p) >= 0 ? 1 : 0), 0);
+				if (n) out.push(h("span", { className: "cfg-badge", "data-tone": "neutral", key: "l" }, "L" + n));
+				return out;
+			};
+			/** 行内删除单个图片文件 (原只能批量删; 路线 B 行内操作 cfg-btn-icon)。 */
+			const removeOne = (p) => {
+				const ok = typeof window === "undefined" || !window.confirm ? true : window.confirm(t("lists.deleteFilesConfirm").replace("{n}", "1"));
+				if (!ok) return;
+				setBusy(true);
+				setErr("");
+				Promise.resolve(props.deleteImage ? props.deleteImage(p) : { ok: false }).then((r) => {
+					setBusy(false);
+					if (!r || !r.ok) { setErr(t("lists.deleteFilesFail").replace("{n}", "1")); return; }
+					if (typeof setAll === "function") setAll((prev) => (prev ? prev.filter((it2) => it2.p !== p) : prev));
+					if (previewUrl && clearPreview) { try { clearPreview(); } catch (e) { /* ignore */ } }
+					setSel((prev) => prev.filter((x) => x !== p));
+				}).catch(() => { setBusy(false); setErr(t("lists.saveFail")); });
+			};
 			const renderItem = (it) => {
 				const on = selSet.has(it.p);
 				if (view === "text") {
 					return h("div", {
-						key: it.p, className: "bgImg_lrow", title: it.p, onClick: () => toggle(it.p)
+						key: it.p, className: "cfg-row", title: it.p, role: "option",
+						"data-sel": on ? "1" : "", "aria-selected": on ? "true" : "false",
+						onClick: () => toggle(it.p)
 					}, [
-						h("input", { key: "c", type: "checkbox", checked: on, onChange: () => toggle(it.p) }),
-						h("span", { key: "p", className: "bgImg_lpath" }, it.p),
-						h("span", { key: "s", className: "bgImg_lsize" }, fmtSize(it.s))
-					].concat(badgesOf(it.p)));
+						h("div", { key: "m", className: "cfg-row-main" }, [
+							h("span", { key: "p", className: "cfg-row-t bgImg_rowpath", title: it.p }, it.p),
+							h("span", { key: "d", className: "cfg-row-d" }, [fmtSize(it.s) || "—"].concat(badgeEls(it.p)))
+						]),
+						setPreview ? h("button", {
+							key: "pv", type: "button", className: "cfg-btn-icon",
+							title: t("lists.preview"), "aria-label": t("lists.preview"),
+							onClick: (e) => {
+								stop(e);
+								const w = isSmallScreen() ? 1280 : 1920;
+								setPreview(`api/wallpaper/thumb?p=${encodeURIComponent(it.p)}&w=${w}`);
+							}
+						}, "▶") : null,
+						props.deleteImage ? h("button", {
+							key: "dl", type: "button", className: "cfg-btn-icon", "data-tone": "error",
+							title: t("lists.deleteFiles"), "aria-label": t("lists.deleteFiles"),
+							onClick: (e) => { stop(e); removeOne(it.p); }
+						}, "×") : null
+					]);
 				}
 				return h("div", {
-					key: it.p, className: "bgImg_tile", "data-sel": on ? "1" : "",
-					title: it.p, onClick: () => toggle(it.p),
+					key: it.p, className: "bgImg_tile", "data-sel": on ? "1" : "", title: it.p,
+					role: "option", "aria-selected": on ? "true" : "false",
+					onClick: () => toggle(it.p),
 					onDoubleClick: setPreview ? () => {
 						const w = isSmallScreen() ? 1280 : 1920;
 						setPreview(`api/wallpaper/thumb?p=${encodeURIComponent(it.p)}&w=${w}`);
@@ -1197,83 +1127,139 @@ body {
 						key: "i", className: "bgImg_tileImg", alt: "", loading: "lazy", draggable: false,
 						src: "api/wallpaper/thumb?p=" + encodeURIComponent(it.p) + "&w=160"
 					}),
-					h("div", { key: "b", className: "bgImg_badges" }, badgesOf(it.p))
+					h("div", { key: "b", className: "bgImg_badges" }, badgeEls(it.p))
 				]);
 			};
-			const listBody = view === "text"
-				? h("div", { className: "bgImg_rows" }, shown.map(renderItem))
-				: h("div", { className: "bgImg_grid" }, shown.map(renderItem));
-
-			return h("details", { className: "bgImg_details", open: !!open, onToggle: (e) => setOpen(!!(e.target && e.target.open)) }, [
-				h("summary", { key: "s" }, t("lists.summary")),
-				listsState.status === "DEGRADED" ? h("p", { className: "bgImg_hint", key: "d" }, t("lists.loadFail") + (listsState.error ? ": " + listsState.error : "")) : null,
-				h("div", { className: "bgImg_tabs", key: "tabs", style: { marginTop: 8 } }, tabs.map(([k, label]) =>
-					h("button", {
-						key: k, className: "bgImg_tab", type: "button", "data-on": tab === k ? "1" : "",
-						onClick: () => { setTab(k); setSel([]); setPage(0); }
-					}, label)
-				)),
-				// 新建自定义列表
-				h("div", { className: "bgImg_curRow", key: "new", style: { marginTop: 6 } }, [
-					h("input", {
-						key: "n", className: "bgImg_input", type: "text", value: nameDraft,
-						placeholder: t("lists.namePlaceholder"), style: { maxWidth: 200 },
-						onChange: (e) => setNameDraft(e.target.value),
-						onKeyDown: (e) => { if (e.key === "Enter") newList(); }
-					}),
-					h("button", { key: "c", className: "bgImg_tbtn", type: "button", onClick: newList, disabled: !nameDraft.trim() }, t("lists.create"))
-				]),
-				h("div", { className: "bgImg_toolbar", key: "bar", style: { marginTop: 8 } }, [
-					h("span", { className: "bgImg_hint", key: "cnt" },
-						(sel.length ? t("lists.selected").replace("{n}", sel.length) : t("lists.total").replace("{n}", items.length))
-					)
-				].concat(actions)),
-				// 预览中提示 (v7.6.0): 当前背景是临时预览, 不动设置
-				previewUrl && clearPreview ? h("div", { className: "bgImg_curRow", key: "pvbar", style: { marginTop: 6 } }, [
-					h("span", { className: "bgImg_hint", key: "x" }, t("lists.previewing")),
-					h("span", { className: "bgImg_curPath", key: "p", title: previewUrl }, previewUrl.replace(/^.*[?&]p=/, "").replace(/&.*$/, "").slice(0, 80)),
-					h("button", { className: "bgImg_tbtn", type: "button", key: "c", onClick: () => clearPreview() }, t("lists.previewOff"))
-				]) : null,
-				// 视图切换 + 全选本页 (右对齐)
-				h("div", { className: "bgImg_toolbar", key: "view", style: { justifyContent: "flex-end" } }, [
-					h("button", {
-						key: "g", className: "bgImg_tab", type: "button", "data-on": view === "grid" ? "1" : "",
-						onClick: () => setView("grid")
-					}, t("lists.viewGrid")),
-					h("button", {
-						key: "x", className: "bgImg_tab", type: "button", "data-on": view === "text" ? "1" : "",
-						onClick: () => setView("text")
-					}, t("lists.viewText"))
-				]),
-				err ? h("p", { className: "bgImg_hint", key: "e" }, err) : null,
-				loadErr ? h("p", { className: "bgImg_hint", key: "le" }, loadErr) : null,
-				!all && !loadErr ? h("p", { className: "bgImg_hint", key: "ld" }, t("lists.loading")) : null,
-				all && items.length === 0 ? h("p", { className: "bgImg_hint", key: "em" }, t("lists.empty")) : null,
-				all && items.length ? h("div", { className: "bgImg_listWrap", key: "body", style: { marginTop: 8 } }, [
-					listBody,
-					// 分页控件放在图片列表**下面** (v7.6.0, 用户要求)
-					h("div", { className: "bgImg_toolbar", key: "pager" }, [
-						h("button", { key: "p0", className: "bgImg_tbtn", type: "button", disabled: curPage <= 0, onClick: () => setPage(0) }, t("lists.first")),
-						h("button", { key: "pp", className: "bgImg_tbtn", type: "button", disabled: curPage <= 0, onClick: () => setPage(curPage - 1) }, t("lists.prev")),
-						h("span", { key: "pi", className: "bgImg_hint" }, t("lists.pageOf").replace("{p}", String(curPage + 1)).replace("{n}", String(totalPages))),
-						h("button", { key: "pn", className: "bgImg_tbtn", type: "button", disabled: curPage >= totalPages - 1, onClick: () => setPage(curPage + 1) }, t("lists.next")),
-						h("button", { key: "pl", className: "bgImg_tbtn", type: "button", disabled: curPage >= totalPages - 1, onClick: () => setPage(totalPages - 1) }, t("lists.last")),
-						h("span", { key: "sp3", style: { flex: 1 } }),
-						h("span", { key: "psl", className: "bgImg_hint" }, t("lists.pageSize")),
-						h("select", {
-							key: "ps", className: "bgImg_listsel", value: String(pageSize),
-							onChange: (e) => {
-								const n = Number(e.target.value) || DEFAULT_PAGE_SIZE;
-								setPageSize(n);
-								savePageSize(n);
-								setPage(0);
-							}
-						}, PAGE_SIZES.map((n) => h("option", { value: String(n), key: n }, String(n)))),
-						h("span", { key: "tot", className: "bgImg_hint" }, t("lists.total").replace("{n}", String(total)))
+			// 批量动作 (原 Tab 工具栏 → 同一动作条 cfg-btn-sm; 「加入自定义列表」移到上方字段)
+			const actionEls = [];
+			if (tab === LIST_ALL) {
+				actionEls.push(btn("ab", t("lists.addBlack"), () => commit(Object.assign({}, lists, { blacklist: addPaths(lists.blacklist, sel) })), !sel.length || busy));
+				actionEls.push(btn("al", t("lists.addLike"), () => commit(Object.assign({}, lists, { likes: addPaths(lists.likes, sel) })), !sel.length || busy));
+			} else if (tab === LIST_BLACK) {
+				actionEls.push(btn("rb", t("lists.remove"), () => commit(Object.assign({}, lists, { blacklist: dropSel(lists.blacklist) })), !sel.length || busy));
+			} else if (tab === LIST_LIKES) {
+				actionEls.push(btn("rl", t("lists.remove"), () => commit(Object.assign({}, lists, { likes: dropSel(lists.likes) })), !sel.length || busy));
+			} else if (activeList) {
+				actionEls.push(btn("rl2", t("lists.remove"), () => commit(Object.assign({}, lists, { lists: withList(activeList.id, dropSel(activeList.items)) })), !sel.length || busy));
+				actionEls.push(btn("dl", t("lists.deleteList"), () => {
+					if (typeof window !== "undefined" && window.confirm && !window.confirm(t("lists.deleteConfirm"))) return;
+					commit(Object.assign({}, lists, { lists: custom.filter((l) => l.id !== activeList.id) }));
+					setTab(LIST_ALL);
+				}, busy, true));
+			}
+			actionEls.push(btn("sa", t("lists.selectPage"), () => setSel(shown.map((it) => it.p)), !shown.length));
+			actionEls.push(btn("cl", t("lists.clearSel"), () => setSel([]), !sel.length));
+			if (setPreview && sel.length) {
+				actionEls.push(btn("pv", t("lists.preview"), () => {
+					const p = sel[0];
+					const w = isSmallScreen() ? 1280 : 1920;
+					setPreview(`api/wallpaper/thumb?p=${encodeURIComponent(p)}&w=${w}`);
+				}));
+			}
+			if (props.deleteImage && sel.length) actionEls.push(btn("dlf", t("lists.deleteFiles"), removeFiles, false, true));
+			const filterField = h("div", { className: "cfg-field", key: "filter", "data-cfg-field": "filter" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("lists.filter")),
+					h("select", {
+						key: "s", className: "cfg-select", value: tab, "aria-label": t("lists.filter"),
+						onChange: (e) => { setTab(e.target.value); setSel([]); setPage(0); }
+					}, tabs.map(([k, label]) => h("option", { value: k, key: k }, label)))
+				])
+			]);
+			const newListField = h("div", { className: "cfg-field", key: "new", "data-cfg-field": "newList" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("lists.create")),
+					h("div", { className: "bgImg_rowline", key: "line" }, [
+						h("input", {
+							key: "n", className: "cfg-input", type: "text", value: nameDraft,
+							placeholder: t("lists.namePlaceholder"), "aria-label": t("lists.namePlaceholder"),
+							onChange: (e) => setNameDraft(e.target.value),
+							onKeyDown: (e) => { if (e.key === "Enter") newList(); }
+						}),
+						h("button", {
+								key: "c", type: "button", className: "cfg-btn cfg-btn-sm",
+								"aria-label": t("lists.create"), title: t("lists.create"),
+								onClick: newList, disabled: !nameDraft.trim()
+							}, "＋")
 					])
+				])
+			]);
+			const addToListField = (tab === LIST_ALL && custom.length) ? h("div", { className: "cfg-field", key: "addToList", "data-cfg-field": "addToList" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("lists.addToList")),
+					h("div", { className: "bgImg_rowline", key: "line" }, [
+						h("select", {
+							key: "s", className: "cfg-select", value: target, "aria-label": t("lists.addToList"),
+							onChange: (e) => setTarget(e.target.value)
+						}, [h("option", { value: "", key: "" }, t("lists.pickList"))].concat(custom.map((l) => h("option", { value: l.id, key: l.id }, l.name)))),
+						h("button", {
+							key: "b", type: "button", className: "cfg-btn cfg-btn-sm",
+							disabled: !sel.length || !target || busy,
+							onClick: () => {
+								if (!target) return;
+								const l = custom.find((x) => x.id === target);
+								if (l) commit(Object.assign({}, lists, { lists: withList(target, addPaths(l.items, sel)) }));
+							}
+						}, t("lists.addToList"))
+					])
+				])
+			]) : null;
+			const viewRow = h("div", { className: "cfg-head", key: "view" }, [
+				h("span", { className: "cfg-label", key: "l" }, t("lists.view")),
+				h("div", { className: "cfg-seg", key: "seg", role: "group", "aria-label": t("lists.view") }, [
+					h("button", { key: "g", type: "button", className: "cfg-seg-btn", "aria-pressed": view === "grid", onClick: () => setView("grid") }, t("lists.viewGrid")),
+					h("button", { key: "x", type: "button", className: "cfg-seg-btn", "aria-pressed": view === "text", onClick: () => setView("text") }, t("lists.viewText"))
+				])
+			]);
+			const listBody = view === "text"
+				? h("div", { className: "cfg-list bgImg_rows", key: "body", role: "listbox", "aria-multiselectable": "true" }, shown.map(renderItem))
+				: h("div", { className: "bgImg_grid", key: "body", role: "listbox", "aria-multiselectable": "true" }, shown.map(renderItem));
+			const pager = h("div", { className: "cfg-actions bgImg_actions", key: "pager" }, [
+				h("span", { className: "cfg-status", key: "info", "data-tone": "muted" }, t("lists.pageOf").replace("{p}", String(curPage + 1)).replace("{n}", String(totalPages)) + " · " + t("lists.total").replace("{n}", String(total))),
+				btn("p0", t("lists.first"), () => setPage(0), curPage <= 0),
+				btn("pp", t("lists.prev"), () => setPage(curPage - 1), curPage <= 0),
+				btn("pn", t("lists.next"), () => setPage(curPage + 1), curPage >= totalPages - 1),
+				btn("pl", t("lists.last"), () => setPage(totalPages - 1), curPage >= totalPages - 1),
+				h("span", { key: "ps", className: "bgImg_psrow" }, [
+					h("span", { key: "l", className: "cfg-hint" }, t("lists.pageSize")),
+					h("select", {
+						key: "s", className: "cfg-select bgImg_ps", value: String(pageSize), "aria-label": t("lists.pageSize"),
+						onChange: (e) => {
+							const n = Number(e.target.value) || DEFAULT_PAGE_SIZE;
+							setPageSize(n);
+							savePageSize(n);
+							setPage(0);
+						}
+					}, PAGE_SIZES.map((n) => h("option", { value: String(n), key: n }, String(n))))
+				])
+			]);
+			return h("div", { className: "cfg-section", "data-cfg-section": "lists" }, [
+				h("div", { className: "cfg-section-head", key: "head" }, [
+					h("span", { className: "cfg-section-t", key: "t" }, t("tab.lists")),
+					h("span", { className: "cfg-section-meta", key: "m" }, all ? t("lists.total").replace("{n}", String(items.length)) : t("lists.loading"))
+				]),
+				listsState.status === "DEGRADED"
+					? h("p", { className: "cfg-status", key: "deg", "data-tone": "error" }, t("lists.loadFail") + (listsState.error ? `: ${listsState.error}` : ""))
+					: null,
+				h("div", { className: "cfg-fields", key: "fields" }, [filterField, newListField, addToListField].filter(Boolean)),
+				h("div", { className: "cfg-actions bgImg_actions", key: "bar" }, [
+					h("span", { className: "cfg-status", key: "cnt", "data-tone": "muted" }, sel.length ? t("lists.selected").replace("{n}", String(sel.length)) : t("lists.total").replace("{n}", String(total)))
+				].concat(actionEls)),
+				previewUrl && clearPreview ? h("div", { className: "cfg-actions bgImg_actions", key: "pvbar" }, [
+					h("span", { className: "cfg-status", key: "x", "data-tone": "muted" }, t("lists.previewing")),
+					h("span", { className: "cfg-hint bgImg_ellipsis", key: "p", title: previewUrl }, previewUrl.replace(/^.*[?&]p=/, "").replace(/&.*$/, "").slice(0, 80)),
+					h("button", { key: "c", type: "button", className: "cfg-btn cfg-btn-sm", onClick: () => clearPreview() }, t("lists.previewOff"))
 				]) : null,
-				h("p", { className: "bgImg_hint", key: "tip", style: { marginTop: 6 } }, t("lists.tip")),
-				refreshCurrent ? h("button", { key: "rc", className: "bgImg_tbtn", type: "button", onClick: refreshCurrent, style: { marginTop: 6 } }, t("current.refresh")) : null
+				viewRow,
+				err ? h("p", { className: "cfg-status", key: "e", "data-tone": "error" }, err) : null,
+				loadErr ? h("p", { className: "cfg-status", key: "le", "data-tone": "error" }, loadErr) : null,
+				!all && !loadErr ? h("p", { className: "cfg-empty", key: "ld" }, t("lists.loading")) : null,
+				all && items.length === 0 ? h("p", { className: "cfg-empty", key: "em" }, t("lists.empty")) : null,
+				all && items.length ? h(react.Fragment, { key: "body" }, [listBody, pager]) : null,
+				refreshCurrent ? h("div", { className: "cfg-actions bgImg_actions", key: "foot" }, [
+					btn("rc", t("current.refresh"), refreshCurrent)
+				]) : null,
+				h("p", { className: "cfg-hint", key: "tip" }, t("lists.tip"))
 			]);
 		}
 
@@ -1304,7 +1290,9 @@ body {
 			]);
 		}
 
-		/** 左侧栏「壁纸」页: 页头 (标题/徽标/状态) + 复用「壁纸」卡。 */
+		/** 左侧栏「壁纸」页: 统一页壳 (dsh-pp-page > dsh-pp-inner > dsh-pp-head > dsh-pp-body) + 复用「壁纸」卡。
+		 *  路线 B: 页头保留 22px 图标与标题/说明, 模式·不透明度角标放 head 右侧; 保留 data-bgimg-page 锚点。
+		 *  注: 当前在役页由 makePanelPage 注册渲染 (同壳同卡), 本组件与之保持同一 markup。 */
 		function BgImagePage(props) {
 			const t = props.t;
 			const state = props.useBgImage((s) => s);
@@ -1313,22 +1301,26 @@ body {
 			const modeName = mode === "folder" ? t("mode.folder") : mode === "custom" ? t("mode.custom") : t("mode.daily");
 			const opacity = section.opacity !== void 0 ? section.opacity : DEFAULT_OPACITY;
 			const h = react.createElement;
-			return h("div", { className: "bgImg_page", "data-bgimg-page": "1" }, [
-				h("div", { className: "bgImg_pageHead", key: "h" }, [
-					h("span", { className: "bgImg_pageIco", key: "i" }, h(BgImageIcon, { size: 22 })),
-					h("div", { className: "bgImg_pageT", key: "t" }, [
-						h("div", { className: "bgImg_pageTitle", key: "tt" }, t("page.title")),
-						h("div", { className: "bgImg_pageSub", key: "s" }, t("page.sub"))
+			return h("div", { className: "dsh-pp-page", "data-pp-page": PKG, "data-bgimg-page": "1" }, [
+				h("div", { className: "dsh-pp-inner", key: "in" }, [
+					h("div", { className: "dsh-pp-head", key: "hh" }, [
+						h("span", { className: "dsh-pp-ico", key: "i" }, h(BgImageIcon, { size: 22 })),
+						h("div", { className: "dsh-pp-headtext", key: "tx" }, [
+							h("div", { className: "dsh-pp-title", key: "tt" }, t("page.title")),
+							h("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
+						]),
+						h("span", { className: "cfg-badge", key: "meta", "data-tone": "accent" }, modeName + " · " + opacity + "%")
 					]),
-					h("span", { className: "bgImg_pageBadge", key: "b" }, t("page.badge")),
-					h("span", { className: "bgImg_pageStat", key: "st" }, `${modeName} · ${opacity}%`)
-				]),
-				h("div", { className: "bgImg_pageBody", key: "body" }, h(BgImageCard, props))
+					h("div", { className: "dsh-pp-body", key: "b" }, h(BgImageCard, props))
+				])
 			]);
 		}
 
 		/**
-		 * 设置 > 本地插件 里的「壁纸」卡 (v3.0.0 由 设置 > 通用 > 背景图 迁入)。
+		 * 「壁纸」配置卡 (P3 路线 B): 插件详情页配置段与左栏页共用同一组件。
+		 * 取消 8.1.0 的四 Tab 分页, 外观/来源/图片列表/高级 四区纵向表单卡, 每个设置一行;
+		 * 全部控件走 shared/ui/settings.css 的 cfg-* 内核 (独立 style id dsh-bgimg-kernel-css 注入),
+		 * 本卡不再自带基础控件样式; 原有 store / 操作 / 服务端持久化逻辑不变。
 		 * props：t（翻译）、useBgImage（卡状态 store）、useWallpaperCfg（服务端壁纸源 store）、
 		 *        setField/setImage/reset/preview（注入的操作）、saveWallpaperCfg/resetWallpaperCfg。
 		 */
@@ -1342,8 +1334,6 @@ body {
 			const degradeReason = useBgImage((s) => s.degradeReason);
 			const degradeError = useBgImage((s) => s.error);
 			const mode = effectiveMode(section);
-			// 8.1.0: 顶级 Tab (外观/来源/图片列表/高级) —— 一屏一件事, 不再有长页与折叠项
-			const [tab, setTab] = react.useState("look");
 			const [url, setUrl] = react.useState("");
 			const [opacity, setOpacity] = react.useState(section ? Math.round(clampNum(section.opacity, 50, 100, DEFAULT_OPACITY)) : DEFAULT_OPACITY);
 			const [frost, setFrost] = react.useState(frostOf(section));
@@ -1476,7 +1466,6 @@ body {
 			const onMode = (m) => {
 				setField("mode", m);
 				preview({ mode: m });
-				if (m !== "daily") setTab("source");
 			};
 			const onFile = (e) => {
 				const file = e.target.files && e.target.files[0];
@@ -1589,259 +1578,284 @@ body {
 				["folder", t("mode.folder")],
 				["custom", t("mode.custom")]
 			];
-			const tabDefs = [["look", t("tab.look")], ["source", t("tab.source")], ["lists", t("tab.lists")], ["advanced", t("tab.advanced")]];
 			const modeName = mode === "folder" ? t("mode.folder") : mode === "custom" ? t("mode.custom") : t("mode.daily");
-			const slider = (key, label, min, max, value, text) => h("div", { className: "bgImg_sliderRow", key }, [
-				h("div", { className: "bgImg_sliderTop" }, [
-					h("span", { className: "bgImg_label" }, label),
-					h("span", { className: "bgImg_value" }, text)
+			/** 状态消息 tone: 统一写 cfg-status 的 data-tone (ok/warn/error/muted)。 */
+			const statusTone = (kind) => kind === "ok" ? "ok" : kind === "error" ? "error" : kind === "warn" ? "warn" : "muted";
+			/** 滑块: cfg-field + 原生 range; 内核无 range 基元 ⇒ owner 类 .bgImg_range (buildRestCss 内: 32 高 + 强调色)。 */
+			const slider = (key, label, min, max, value, text) => h("div", { className: "cfg-field", key, "data-cfg-field": key }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, label),
+					h("span", { className: "cfg-plain", key: "v" }, text)
 				]),
 				h("input", {
-					className: "bgImg_slider", type: "range", min, max, value,
-					onInput: (e) => onRange(key, Number(e.target.value))
+					key: "r", className: "bgImg_range", type: "range", min, max, value,
+					"aria-label": label, onInput: (e) => onRange(key, Number(e.target.value))
 				})
 			]);
-			const labelRow = (label, tip, extra) => h("div", { className: "bgImg_labelRow" }, [
-				h("span", { className: "bgImg_label", key: "l" }, label),
-				tip ? h("span", { className: "bgImg_tip", title: tip, key: "t" }, "?") : null,
-				extra ? h("span", { className: "bgImg_hint", style: { marginLeft: "auto" }, key: "e" }, extra) : null
-			]);
-			const msgLine = (m) => h("p", { className: "bgImg_msg bgImg_msg--" + m.kind }, m.text);
 
-			// ── 外观页 ──
-			const tintField = h("div", { className: "bgImg_field", key: "tint" }, [
-				labelRow(t("tint.label"), t("tint.hint")),
-				h("select", { className: "bgImg_select", value: tint, onChange: (e) => onLook("tint", e.target.value) }, [
-					h("option", { value: "auto" }, t("tint.auto")),
-					h("option", { value: "dark" }, t("tint.dark")),
-					h("option", { value: "light" }, t("tint.light")),
-					h("option", { value: "custom" }, t("tint.custom"))
-				]),
-				tint === "custom" ? h("div", { className: "bgImg_inline", style: { marginTop: 4 } }, [
-					h("input", { className: "bgImg_color", type: "color", value: tintColor, onChange: (e) => onLook("tintColor", e.target.value) }),
-					h("span", { className: "bgImg_hint" }, tintColor)
-				]) : null
+			// ── 外观区 (原「外观」Tab): 模式 / 遮罩与磨砂 / 画面细节 / 恢复默认 ──
+			const modeField = h("div", { className: "cfg-field", key: "mode", "data-cfg-field": "mode" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [h("span", { className: "cfg-label", key: "l" }, t("mode.label"))]),
+				h("div", { className: "cfg-options", key: "opts", role: "group", "aria-label": t("mode.label") }, modeOptions.map(([m, label]) =>
+					h("button", {
+						key: m, type: "button", className: "cfg-option", "aria-pressed": mode === m,
+						"data-cfg-option": m, onClick: () => onMode(m)
+					}, h("span", { key: "t" }, label))
+				)),
+				h("p", { className: "cfg-hint", key: "hint" }, t("mode.hint." + mode))
 			]);
-			const fillField = h("div", { className: "bgImg_field", key: "fill" }, [
-				h("span", { className: "bgImg_label" }, t("fill.label")),
-				h("select", { className: "bgImg_select", value: fill, onChange: (e) => onLook("fill", e.target.value) }, [
-					h("option", { value: "cover" }, t("fill.cover")),
-					h("option", { value: "contain" }, t("fill.contain")),
-					h("option", { value: "tile" }, t("fill.tile")),
-					h("option", { value: "blurfill" }, t("fill.blurfill"))
+			const tintField = h("div", { className: "cfg-field", key: "tint", "data-cfg-field": "tint" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("tint.label")),
+					h("select", {
+						key: "s", className: "cfg-select", value: tint, "aria-label": t("tint.label"),
+						onChange: (e) => onLook("tint", e.target.value)
+					}, [
+						h("option", { value: "auto", key: "auto" }, t("tint.auto")),
+						h("option", { value: "dark", key: "dark" }, t("tint.dark")),
+						h("option", { value: "light", key: "light" }, t("tint.light")),
+						h("option", { value: "custom", key: "custom" }, t("tint.custom"))
+					])
+				]),
+				tint === "custom" ? h("div", { className: "cfg-head", key: "color" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("tint.custom")),
+					h("input", {
+						key: "c", className: "bgImg_color", type: "color", value: tintColor,
+						"aria-label": t("tint.custom"), onChange: (e) => onLook("tintColor", e.target.value)
+					}),
+					h("span", { className: "cfg-hint", key: "v" }, tintColor)
+				]) : null,
+				h("p", { className: "cfg-hint", key: "hint" }, t("tint.hint"))
+			]);
+			const fillField = h("div", { className: "cfg-field", key: "fill", "data-cfg-field": "fill" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("fill.label")),
+					h("select", {
+						key: "s", className: "cfg-select", value: fill, "aria-label": t("fill.label"),
+						onChange: (e) => onLook("fill", e.target.value)
+					}, [
+						h("option", { value: "cover", key: "cover" }, t("fill.cover")),
+						h("option", { value: "contain", key: "contain" }, t("fill.contain")),
+						h("option", { value: "tile", key: "tile" }, t("fill.tile")),
+						h("option", { value: "blurfill", key: "blurfill" }, t("fill.blurfill"))
+					])
 				])
 			]);
-			const lookPanel = h("div", { className: "bgImg_panel", key: "look", role: "tabpanel", hidden: tab !== "look" }, [
-				h("div", { className: "bgImg_field", key: "mode" }, [
-					labelRow(t("mode.label"), t("mode.tip")),
-					h("div", { className: "bgImg_seg", role: "group" }, modeOptions.map(([m, label]) =>
-						h("button", { key: m, type: "button", "aria-pressed": mode === m, onClick: () => onMode(m) }, label)
-					)),
-					h("p", { className: "bgImg_hint" }, t("mode.hint." + mode))
+			const lookSection = h("div", { className: "cfg-section", key: "look", "data-cfg-section": "look" }, [
+				h("div", { className: "cfg-section-head", key: "head" }, [
+					h("span", { className: "cfg-section-t", key: "t" }, t("tab.look")),
+					h("span", { className: "cfg-section-meta", key: "m" }, `${modeName} · ${opacity}%`)
 				]),
-				h("div", { className: "bgImg_secTitle", key: "seclook" }, t("sec.look")),
-				h("div", { className: "bgImg_grid2", key: "look" }, [
+				h("div", { className: "cfg-fields", key: "fields" }, [
+					modeField,
 					slider("opacity", t("opacity"), 50, 100, opacity, `${opacity}%`),
 					slider("frost", t("frost"), 0, 40, frost, frost > 0 ? `${frost}px` : t("blur.off")),
 					slider("surfaceBlur", t("panelBlur"), 0, 40, panelBlur, panelBlur > 0 ? `${panelBlur}px` : t("blur.off")),
-					slider("sidebarOpacity", t("sidebarOpacity"), 0, 100, sidebarOpacity, sidebarOpacity > 0 ? `${sidebarOpacity}%` : t("sidebar.follow"))
-				]),
-				h("p", { className: "bgImg_hint", key: "lookhint" }, t("sidebar.hint")),
-				h("div", { className: "bgImg_secTitle", key: "secvisual" }, t("sec.visual")),
-				h("div", { className: "bgImg_grid2", key: "visual" }, [
+					slider("sidebarOpacity", t("sidebarOpacity"), 0, 100, sidebarOpacity, sidebarOpacity > 0 ? `${sidebarOpacity}%` : t("sidebar.follow")),
+					h("p", { className: "cfg-hint", key: "sidehint" }, t("sidebar.hint")),
 					tintField,
 					fillField,
 					slider("brightness", t("brightness"), 50, 150, brightness, `${brightness}%`),
 					slider("saturation", t("saturation"), 0, 200, saturation, `${saturation}%`),
 					slider("vignette", t("vignette"), 0, 100, vignette, vignette > 0 ? `${vignette}%` : t("blur.off"))
 				]),
-				h("div", { className: "bgImg_foot", key: "lookfoot" }, [
-					h("span", { className: "bgImg_hint" }, t("look.footHint")),
-					h("button", { className: "bgImg_reset", type: "button", onClick: () => reset() }, t("reset"))
+				h("div", { className: "cfg-actions", key: "actions" }, [
+					h("span", { className: "cfg-status", key: "s", "data-tone": "muted" }, t("look.footHint")),
+					h("button", { key: "reset", type: "button", className: "cfg-btn", "data-cfg-reset": "", onClick: () => reset() }, t("reset"))
 				])
 			]);
 
-			// ── 来源页: 壁纸库目录 (绝对路径, 选择器 + 校验) ──
-			const baseDirField = h("div", { className: "bgImg_field", key: "baseDir" }, [
-				labelRow(t("baseDir.label"), t("baseDir.tip")),
-				h("div", { className: "bgImg_inline" }, [
-					h("input", {
-						className: "bgImg_input" + (baseDirMsg.kind === "ok" ? " bgImg_input--ok" : baseDirMsg.kind === "error" ? " bgImg_input--err" : ""),
-						type: "text", value: baseDir, placeholder: "（默认目录）", spellCheck: false,
-						onChange: (e) => { setBaseDir(e.target.value); setBaseDirMsg({ kind: "hint", text: t("baseDir.unchecked") }); },
-						onBlur: commitBaseDir,
-						onKeyDown: (e) => { if (e.key === "Enter") commitBaseDir(); }
-					}),
-					h("button", { className: "bgImg_button bgImg_button--ghost", type: "button", onClick: onPickBaseDir, disabled: baseDirBusy }, t("baseDir.pick"))
+			// ── 来源区 (原「来源」Tab): 壁纸库目录 / 随机策略 / 自定义图片 (按模式渲染) ──
+			const baseDirField = h("div", { className: "cfg-field", key: "baseDir", "data-cfg-field": "baseDir" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("baseDir.label")),
+					h("button", { key: "pick", type: "button", className: "cfg-btn cfg-btn-sm", onClick: onPickBaseDir, disabled: baseDirBusy }, t("baseDir.pick"))
 				]),
-				msgLine(baseDirMsg)
+				h("input", {
+					key: "in", className: "cfg-input bgImg_wide", type: "text", value: baseDir,
+					placeholder: t("baseDir.hint"), spellCheck: false, "aria-label": t("baseDir.label"),
+					onChange: (e) => { setBaseDir(e.target.value); setBaseDirMsg({ kind: "hint", text: t("baseDir.unchecked") }); },
+					onBlur: commitBaseDir,
+					onKeyDown: (e) => { if (e.key === "Enter") commitBaseDir(); }
+				}),
+				h("p", { className: "cfg-hint", key: "tip" }, t("baseDir.tip")),
+				h("p", { className: "cfg-status", key: "msg", "data-tone": statusTone(baseDirMsg.kind) }, baseDirMsg.text)
 			]);
-			const subDirField = h("div", { className: "bgImg_field", key: "subDir" }, [
-				labelRow(t("subdir.label"), t("subdir.tip"), t("subdir.optional")),
-				h("div", { className: "bgImg_inline" }, [
-					h("input", {
-						className: "bgImg_input" + (subDirMsg.kind === "ok" ? " bgImg_input--ok" : subDirMsg.kind === "error" ? " bgImg_input--err" : ""),
-						type: "text", value: folderPath, placeholder: t("folder.path.placeholder"), spellCheck: false,
-						onChange: (e) => { onFolderField("folderPath", e.target.value); setSubDirMsg({ kind: "hint", text: t("subdir.hint") }); },
-						onBlur: () => validateSubDir(),
-						onKeyDown: (e) => { if (e.key === "Enter") validateSubDir(); }
-					}),
-					h("button", { className: "bgImg_button bgImg_button--ghost", type: "button", onClick: onPickSubDir }, t("subdir.pick"))
+			const subDirField = h("div", { className: "cfg-field", key: "subDir", "data-cfg-field": "subDir" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("subdir.label")),
+					h("span", { className: "cfg-hint", key: "opt" }, t("subdir.optional")),
+					h("button", { key: "pick", type: "button", className: "cfg-btn cfg-btn-sm", onClick: onPickSubDir }, t("subdir.pick"))
 				]),
-				msgLine(subDirMsg)
+				h("input", {
+					key: "in", className: "cfg-input bgImg_wide", type: "text", value: folderPath,
+					placeholder: t("folder.path.placeholder"), spellCheck: false, "aria-label": t("subdir.label"),
+					onChange: (e) => { onFolderField("folderPath", e.target.value); setSubDirMsg({ kind: "hint", text: t("subdir.hint") }); },
+					onBlur: () => validateSubDir(),
+					onKeyDown: (e) => { if (e.key === "Enter") validateSubDir(); }
+				}),
+				h("p", { className: "cfg-hint", key: "tip" }, t("subdir.tip")),
+				h("p", { className: "cfg-status", key: "msg", "data-tone": statusTone(subDirMsg.kind) }, subDirMsg.text)
 			]);
-			const strategyField = h("div", { className: "bgImg_field", key: "strategy" }, [
-				h("span", { className: "bgImg_label" }, t("folder.strategy")),
-				h("div", { className: "bgImg_seg" }, [["every", t("folder.strategy.every")], ["daily", t("folder.strategy.daily")], ["interval", t("folder.strategy.interval")]].map(([k, label]) =>
-					h("button", { key: k, type: "button", "aria-pressed": strategy === k, onClick: () => onFolderField("strategy", k) }, label)
-				))
+			const strategyField = h("div", { className: "cfg-field", key: "strategy", "data-cfg-field": "strategy" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [h("span", { className: "cfg-label", key: "l" }, t("folder.strategy"))]),
+				h("div", { className: "cfg-options", key: "opts", role: "group", "aria-label": t("folder.strategy") }, [
+					["every", t("folder.strategy.every")],
+					["daily", t("folder.strategy.daily")],
+					["interval", t("folder.strategy.interval")]
+				].map(([k, label]) => h("button", {
+					key: k, type: "button", className: "cfg-option", "aria-pressed": strategy === k,
+					"data-cfg-option": k, onClick: () => onFolderField("strategy", k)
+				}, h("span", { key: "t" }, label))))
 			]);
-			const intervalField = strategy === "interval" ? h("div", { className: "bgImg_field", key: "interval" }, [
-				labelRow(t("folder.interval.label"), null, t("folder.interval.unit")),
-				h("input", { className: "bgImg_input", type: "number", min: 1, value: intervalMin, style: { maxWidth: 120 }, onChange: (e) => onFolderField("intervalMin", e.target.value) })
+			const intervalField = strategy === "interval" ? h("div", { className: "cfg-field", key: "interval", "data-cfg-field": "interval" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("folder.interval.label")),
+					h("input", {
+						key: "i", className: "cfg-input", type: "number", min: 1, value: intervalMin,
+						"aria-label": t("folder.interval.label"), onChange: (e) => onFolderField("intervalMin", e.target.value)
+					}),
+					h("span", { className: "cfg-plain", key: "u" }, t("folder.interval.unit"))
+				])
 			]) : null;
-			const sourceSelectField = h("div", { className: "bgImg_field", key: "source" }, [
-				h("span", { className: "bgImg_label" }, t("source.label")),
-				h("select", { className: "bgImg_select", value: source, onChange: (e) => onFolderField("source", e.target.value) }, [
-					h("option", { value: LIST_ALL, key: LIST_ALL }, t("source.all")),
-					h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("source.likes"))
-				].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name))))
+			const sourceSelectField = h("div", { className: "cfg-field", key: "source", "data-cfg-field": "source" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [h("span", { className: "cfg-label", key: "l" }, t("source.label"))]),
+				h("select", {
+					key: "s", className: "cfg-select", value: source, "aria-label": t("source.label"),
+					onChange: (e) => onFolderField("source", e.target.value)
+				}, [h("option", { value: LIST_ALL, key: LIST_ALL }, t("source.all")), h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("source.likes"))]
+					.concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
+				h("p", { className: "cfg-hint", key: "hint" }, t("source.hint"))
 			]);
-			const lockSecField = h("div", { className: "bgImg_field", key: "lockSec" }, [
-				labelRow(t("folder.lockSec"), null, t("folder.lockSec.unit")),
-				h("input", { className: "bgImg_input", type: "number", min: 1, max: 3600, value: lockSec, style: { maxWidth: 120 }, onChange: (e) => onFolderField("lockSec", e.target.value) })
+			const lockSecField = h("div", { className: "cfg-field", key: "lockSec", "data-cfg-field": "lockSec" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("folder.lockSec")),
+					h("input", {
+						key: "i", className: "cfg-input", type: "number", min: 1, max: 3600, value: lockSec,
+						"aria-label": t("folder.lockSec"), onChange: (e) => onFolderField("lockSec", e.target.value)
+					}),
+					h("span", { className: "cfg-plain", key: "u" }, t("folder.lockSec.unit"))
+				]),
+				h("p", { className: "cfg-hint", key: "hint" }, t("folder.lockSec.desc"))
 			]);
-			const refreshSecField = h("div", { className: "bgImg_field", key: "refreshSec" }, [
-				labelRow(t("folder.refreshSec"), null, t("folder.refreshSec.unit")),
-				h("input", { className: "bgImg_input", type: "number", min: 1, max: 3600, value: refreshSec, style: { maxWidth: 120 }, onChange: (e) => onFolderField("refreshSec", e.target.value) })
+			const refreshSecField = h("div", { className: "cfg-field", key: "refreshSec", "data-cfg-field": "refreshSec" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("folder.refreshSec")),
+					h("input", {
+						key: "i", className: "cfg-input", type: "number", min: 1, max: 3600, value: refreshSec,
+						"aria-label": t("folder.refreshSec"), onChange: (e) => onFolderField("refreshSec", e.target.value)
+					}),
+					h("span", { className: "cfg-plain", key: "u" }, t("folder.refreshSec.unit"))
+				]),
+				h("p", { className: "cfg-hint", key: "hint" }, t("folder.refreshSec.desc"))
 			]);
-			const debugField = h("label", { className: "bgImg_radio", key: "debug" }, [
-				h("input", { type: "checkbox", checked: !!debugPath, onChange: (e) => onFolderField("debugPath", e.target.checked) }),
-				h("span", null, t("debug.label"))
+			const debugField = h("div", { className: "cfg-field", key: "debug", "data-cfg-field": "debugPath" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("debug.label")),
+					h("button", {
+						key: "sw", type: "button", role: "switch", "aria-checked": debugPath ? "true" : "false",
+						"aria-label": t("debug.label"), className: "cfg-switch", "data-cfg-switch": "debugPath",
+						onClick: () => onFolderField("debugPath", !debugPath)
+					})
+				])
 			]);
-			const quickRow = h("div", { className: "bgImg_inline", key: "quick" }, [
-				h("span", { className: "bgImg_label" }, t("current.label")),
-				h("span", { className: "bgImg_hint", title: currentPath || "", style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, currentPath || t("current.unknown")),
-				h("select", { className: "bgImg_select", value: quickTarget, onChange: (e) => setQuickTarget(e.target.value), style: { maxWidth: 150 } }, [
-					h("option", { value: LIST_BLACK, key: LIST_BLACK }, t("lists.tabBlack")),
-					h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("lists.tabLikes"))
-				].concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
-				h("button", { className: "bgImg_tbtn", type: "button", onClick: quickAdd, disabled: !currentPath }, t("current.add")),
-				quickMsg ? h("span", { className: "bgImg_hint" }, quickMsg) : null
+			const quickField = h("div", { className: "cfg-field", key: "quick", "data-cfg-field": "quick" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("current.label")),
+					h("div", { className: "bgImg_rowline", key: "line" }, [
+						h("select", {
+							key: "s", className: "cfg-select", value: quickTarget, "aria-label": t("current.label"),
+							onChange: (e) => setQuickTarget(e.target.value)
+						}, [h("option", { value: LIST_BLACK, key: LIST_BLACK }, t("lists.tabBlack")), h("option", { value: LIST_LIKES, key: LIST_LIKES }, t("lists.tabLikes"))]
+							.concat(listsCustom.map((l) => h("option", { value: LIST_PREFIX + l.id, key: l.id }, l.name)))),
+						h("button", { key: "add", type: "button", className: "cfg-btn cfg-btn-sm", onClick: quickAdd, disabled: !currentPath }, t("current.add"))
+					])
+				]),
+				h("p", { className: "cfg-hint", key: "path" }, currentPath || t("current.unknown")),
+				quickMsg ? h("p", { className: "cfg-status", key: "msg", "data-tone": quickMsg.indexOf("✓") === 0 ? "ok" : "warn" }, quickMsg) : null
 			]);
-			// ── 来源页: 自定义图片 ──
+			// ── 来源区: 自定义图片 (图片链接 / 本机图片) ──
 			const embedded = !!(section && typeof section.image === "string" && section.image.indexOf("data:image/") === 0);
 			const chipInfo = fileMeta || (embedded ? { name: t("custom.embedded"), size: "" } : null);
-			const fileField = h("div", { className: "bgImg_field", key: "file" }, [
-				labelRow(t("custom.localImage"), null, t("custom.fileHint")),
-				h("div", { className: "bgImg_inline" }, [
-					h("button", { className: "bgImg_button bgImg_button--ghost", type: "button", onClick: () => fileRef.current && fileRef.current.click() }, t("custom.filePick")),
-					chipInfo ? h("span", { className: "bgImg_fileChip", key: "chip" }, [
+			const fileField = h("div", { className: "cfg-field", key: "file", "data-cfg-field": "file" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("custom.localImage")),
+					h("button", { key: "pick", type: "button", className: "cfg-btn cfg-btn-sm", onClick: () => fileRef.current && fileRef.current.click() }, t("custom.filePick"))
+				]),
+				chipInfo ? h("div", { className: "cfg-head", key: "chip" }, [
+					h("span", { className: "bgImg_fileChip", key: "c" }, [
 						h("span", { className: "bgImg_fileThumb", key: "thumb" }),
 						h("span", { className: "bgImg_fileName", key: "name", title: chipInfo.name }, chipInfo.name),
 						chipInfo.size ? h("span", { className: "bgImg_fileSize", key: "size" }, chipInfo.size) : null,
-						h("button", { className: "bgImg_iconBtn", key: "clear", type: "button", title: t("custom.fileClear"), onClick: () => { setFileMeta(null); setImage(""); } }, "×")
-					]) : null
-				]),
-				h("input", { ref: fileRef, type: "file", accept: "image/*", style: { display: "none" }, onChange: onFile })
+						h("button", {
+							key: "clear", type: "button", className: "cfg-btn-icon", "data-tone": "error",
+							title: t("custom.fileClear"), "aria-label": t("custom.fileClear"),
+							onClick: () => { setFileMeta(null); setImage(""); }
+						}, "×")
+					])
+				]) : null,
+				h("input", { key: "ref", ref: fileRef, type: "file", accept: "image/*", className: "bgImg_fileInput", onChange: onFile }),
+				h("p", { className: "cfg-hint", key: "hint" }, t("custom.fileHint"))
 			]);
-			const urlField = h("div", { className: "bgImg_field", key: "url" }, [
-				labelRow(t("url.label"), t("url.tip")),
-				h("div", { className: "bgImg_inline" }, [
-					h("input", {
-						className: "bgImg_input", type: "text", value: url, placeholder: t("url.placeholder"),
-						onChange: (e) => setUrl(e.target.value),
-						onKeyDown: (e) => { if (e.key === "Enter") applyUrl(); }
-					}),
-					h("button", { className: "bgImg_button", type: "button", onClick: applyUrl }, t("url.apply"))
-				])
-			]);
-			const folderPanel = [
-				baseDirField,
-				subDirField,
-				h("div", { className: "bgImg_grid2", key: "strat" }, [strategyField, intervalField].filter(Boolean)),
-				h("div", { className: "bgImg_grid2", key: "folder2" }, [sourceSelectField, lockSecField]),
-				h("div", { className: "bgImg_grid2", key: "folder3" }, [refreshSecField, h("div", { className: "bgImg_field", key: "debugwrap" }, [debugField])]),
-				h("p", { className: "bgImg_hint", key: "folderhint" }, t("folder.hint")),
-				h("div", { className: "bgImg_field", key: "quickwrap" }, [quickRow])
-			];
-			const customPanel = [
-				urlField,
-				h("div", { className: "bgImg_or", key: "or" }, h("span", null, t("or"))),
-				fileField,
-				h("p", { className: "bgImg_hint", key: "filehint" }, t("file.hint"))
-			];
-			const sourcePanel = h("div", { className: "bgImg_panel", key: "source", role: "tabpanel", hidden: tab !== "source" }, [
-				h("div", { className: "bgImg_modebar", key: "modebar" }, [
-					h("span", { className: "bgImg_hint" }, t("current.modePrefix") + modeName),
-					h("button", { className: "bgImg_textbtn", type: "button", onClick: () => setTab("look") }, t("go.change"))
+			const urlField = h("div", { className: "cfg-field", key: "url", "data-cfg-field": "url" }, [
+				h("div", { className: "cfg-head", key: "hd" }, [
+					h("span", { className: "cfg-label", key: "l" }, t("url.label")),
+					h("div", { className: "bgImg_rowline", key: "line" }, [
+						h("input", {
+							key: "in", className: "cfg-input", type: "text", value: url, placeholder: t("url.placeholder"),
+							"aria-label": t("url.label"),
+							onChange: (e) => setUrl(e.target.value),
+							onKeyDown: (e) => { if (e.key === "Enter") applyUrl(); }
+						}),
+						h("button", { key: "apply", type: "button", className: "cfg-btn cfg-btn-primary", onClick: applyUrl }, t("url.apply"))
+					])
 				]),
-				h("div", { key: "body" }, mode === "folder" ? folderPanel : mode === "custom" ? customPanel : [h("p", { className: "bgImg_hint", key: "daily" }, t("source.dailyHint"))]),
-				h("p", { className: "bgImg_note", key: "picknote" }, t("picker.note"))
+				h("p", { className: "cfg-hint", key: "hint" }, t("url.tip"))
+			]);
+			const folderFields = [
+				baseDirField, subDirField, strategyField, intervalField, sourceSelectField,
+				lockSecField, refreshSecField, debugField, quickField,
+				h("p", { className: "cfg-hint", key: "folderhint" }, t("folder.hint"))
+			].filter(Boolean);
+			const sourceBody = mode === "folder"
+				? h("div", { className: "cfg-fields", key: "folder" }, folderFields)
+				: mode === "custom"
+					? h("div", { className: "cfg-fields", key: "custom" }, [urlField, fileField])
+					: h("p", { className: "cfg-note", key: "daily" }, t("source.dailyHint"));
+			const sourceSection = h("div", { className: "cfg-section", key: "source", "data-cfg-section": "source" }, [
+				h("div", { className: "cfg-section-head", key: "head" }, [
+					h("span", { className: "cfg-section-t", key: "t" }, t("tab.source")),
+					h("span", { className: "cfg-section-meta", key: "m" }, t("current.modePrefix") + modeName)
+				]),
+				sourceBody,
+				h("p", { className: "cfg-hint", key: "picknote" }, t("picker.note"))
 			]);
 
-			// ── 图片列表页: 直接展开列表 (autoOpen), 不再折叠 ──
-			const listsPanel = h("div", { className: "bgImg_panel", key: "lists", role: "tabpanel", hidden: tab !== "lists" }, h(WallpaperListsSection, {
-				t,
-				useLists,
-				saveLists,
-				refreshCurrent,
-				listPath: folderPath,
-				usePreview,
-				setPreview,
-				clearPreview,
-				deleteImage,
-				autoOpen: tab === "lists"
-			}));
+			// ── 图片列表区 (WallpaperListsSection 自带 cfg-section; 原「图片列表」Tab 整块展开) ──
+			const listsSection = h(WallpaperListsSection, {
+				key: "lists", t, useLists, saveLists, refreshCurrent, listPath: folderPath,
+				usePreview, setPreview, clearPreview, deleteImage
+			});
 
-			// ── 高级页: 壁纸源服务端参数 (baseDir 已移到「来源」页) ──
-			const advancedPanel = h("div", { className: "bgImg_panel", key: "advanced", role: "tabpanel", hidden: tab !== "advanced" }, [
+			// ── 高级区 (原「高级」Tab): 壁纸源服务端参数 (baseDir 已在「来源」区) ──
+			const advancedSection = h("div", { className: "cfg-section", key: "advanced", "data-cfg-section": "advanced" }, [
+				h("div", { className: "cfg-section-head", key: "head" }, [
+					h("span", { className: "cfg-section-t", key: "t" }, t("tab.advanced")),
+					h("span", { className: "cfg-section-meta", key: "m" }, t("sec.server"))
+				]),
 				h(WallpaperServerSection, {
-					key: "srv",
-					t,
+					key: "srv", t,
 					useWallpaperCfg: props.useWallpaperCfg,
 					saveWallpaperCfg: props.saveWallpaperCfg,
 					resetWallpaperCfg: props.resetWallpaperCfg
-				})
+				}),
+				h("p", { className: "cfg-note", key: "moved" }, t("advanced.basedirMoved"))
 			]);
-
-			return h("div", { className: "bgImg_card" }, [
-				h("div", { className: "bgImg_tabbar", key: "tabs", role: "tablist", "aria-label": t("tab.aria") }, tabDefs.map(([id, label]) =>
-					h("button", {
-						key: id, type: "button", role: "tab", className: "bgImg_tabbtn",
-						"aria-selected": tab === id, onClick: () => setTab(id)
-					}, label)
-				)),
-				lookPanel,
-				sourcePanel,
-				listsPanel,
-				advancedPanel,
-				hint ? h("p", { className: "bgImg_hint", key: "hint" }, hint) : null,
-				// 降级提示 (状态面上屏): 本行来自 /bg-image 设壁纸主通道 (与「壁纸源(服务端)」是两条通道)
-				degradeReason ? h("p", { className: "bgImg_hint", key: "degrade" }, `${t("card.degrade")} (${degradeReason})` + (degradeError ? `: ${degradeError}` : "")) : null
-			]);
-		}
-
-		/**
-		 * 折叠标题行 (契约 §5.2/§5.4): 图标/标题/徽标/实时摘要。
-		 * 摘要 = 当前模式中文名 + 面板不透明度; 数据未加载 ⇒ 读取中…
-		 * (读同一个 bgImage store ⇒ 天然响应式; summary 与 body 共用同一 inject 返回值)
-		 */
-		function BgImageSummary(props) {
-			const state = props.useBgImage((s) => s);
-			const h = react.createElement;
-			const loaded = !!(state && state.loaded);
-			const section = (state && state.section) || {};
-			const mode = effectiveMode(section);
-			const modeName = mode === "folder" ? "文件夹随机" : mode === "custom" ? "自定义图片" : "每日壁纸(Bing)";
-			const opacity = section.opacity !== void 0 ? section.opacity : DEFAULT_OPACITY;
-			return h(react.Fragment, null, [
-				// 8.0.6: 插件列表行图标改成与左侧栏同源的新内联 SVG (原 emoji 在深/浅主题下观感不一致)
-				h("span", { className: "lp-ico", key: "ico" }, h(BgImageIcon, { size: 18 })),
-				h("span", { className: "lp-title", key: "title" }, "壁纸"),
-				h("span", { className: "lp-badge", key: "badge" }, "本地插件"),
-				h("span", { className: "lp-hint", key: "hint" }, loaded ? `${modeName} · 不透明度 ${opacity}%` : "读取中…")
-			]);
+			const hintEl = hint ? h("p", { className: "cfg-status", key: "hint", "data-tone": "warn" }, hint) : null;
+			const degradeEl = degradeReason
+				? h("p", { className: "cfg-status", key: "degrade", "data-tone": "error" }, `${t("card.degrade")} (${degradeReason})` + (degradeError ? `: ${degradeError}` : ""))
+				: null;
+			return h("div", { className: "cfg-card bgImg_card", "data-cfg-root": PKG, "data-bgimg-config": "1" }, [lookSection, sourceSection, listsSection, advancedSection, hintEl, degradeEl]);
 		}
 
 		// ═══════════════════════════════════════════════════════════════════
@@ -1885,6 +1899,8 @@ body {
 			"current.added": "✓ 已加入",
 			"current.refresh": "重新读取当前壁纸",
 			"lists.summary": "图片列表（黑名单 / 收藏夹 / 自定义）",
+			"lists.filter": "列表筛选",
+			"lists.view": "视图",
 			"lists.loading": "读取图片清单…",
 			"lists.loadFail": "图片清单读取失败",
 			"lists.saveFail": "列表保存失败",
@@ -2062,6 +2078,8 @@ body {
 			"current.added": "✓ Added",
 			"current.refresh": "Reload current wallpaper",
 			"lists.summary": "Image lists (blacklist / liked / custom)",
+			"lists.filter": "Filter list",
+			"lists.view": "View",
 			"lists.loading": "Loading image list…",
 			"lists.loadFail": "Failed to load the image list",
 			"lists.saveFail": "Failed to save the lists",
@@ -2217,25 +2235,37 @@ body {
 			en: { "page.title": "Wallpaper", "page.sub": "Source, image lists, opacity & blur — same data as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section or this page. Hidden entries move into the sidebar More menu", "entry.menu": "Wallpaper" }
 		};
 		var PP_CSS = [
-			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
-			"[data-pp-page=\"@ericality/dsh-bg-image\"],[data-pp-entry=\"@ericality/dsh-bg-image\"],.bgImg_card{--pp-accent:light-dark(#017f76,#02a69a)}",
+			"/* @ui-kernel:page:begin */",
+			"body{--pp-text-primary:var(--dsw-alias-label-primary);--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 42%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 50%,var(--dsw-alias-label-primary))}",
+			"body{--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 25%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 25%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-label-primary))}",
+			"body{--pp-sf-page:65%;--pp-sf-field:52%;--pp-sf-panel:50%;--pp-sf-list:50%;--pp-sf-row:30%;--pp-sf-entry:48%;--pp-sf-solid:84%;--pp-sf-chip:45%}",
+			"body{--pp-blur-page:10px;--pp-sat-page:1.7;--pp-blur-panel:10px;--pp-sat-panel:1.3;--pp-blur-field:8px;--pp-sat-field:1.2;--pp-blur-solid:2px;--pp-sat-solid:1.02;--pp-blur-row:6px;--pp-sat-row:1.15}",
+			"body[data-ds-dark-theme]{--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 68%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 70%,var(--dsw-alias-label-primary));--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme]{--pp-sf-page:72%;--pp-sf-field:55%;--pp-sf-panel:52%;--pp-sf-list:52%;--pp-sf-row:28%;--pp-sf-entry:50%;--pp-sf-solid:86%;--pp-sf-chip:48%}",
+			"body[data-ds-dark-theme]{--pp-sat-page:1.6;--pp-sat-panel:1.35;--pp-sat-field:1.25;--pp-sat-solid:1.02;--pp-sat-row:1.15}",
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}",
+			".dsh-pp-page,.cfg-card{--pp-line-accent:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 60%,var(--dsw-alias-label-primary));--pp-line-accent-soft:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 18%,transparent);--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme] .dsh-pp-page,body[data-ds-dark-theme] .cfg-card{--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 10%,var(--dsw-alias-label-primary))}",
 			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
 			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
-			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}",
 			".dsh-pp-headtext{min-width:0}",
 			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
-			".dsh-pp-sub{color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-sub{color:var(--pp-text-secondary,var(--dsw-alias-label-secondary));font-size:12.5px;line-height:18px;margin-top:2px}",
 			".dsh-pp-body{margin-top:16px;min-width:0}",
-			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1.5px solid var(--pp-line-accent);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-entry,48%),transparent);padding:12px 14px;margin:0 0 14px;backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
 			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
 			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
-			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
-			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.16));background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#81858c) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
-			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary,#61666b);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".dsh-pp-entry-desc{color:var(--pp-text-tertiary,var(--dsw-alias-label-tertiary));font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,light-dark(#0000001f,#ffffff29));background:color-mix(in srgb,var(--dsw-alias-label-tertiary,light-dark(#81858c,#adb2b8)) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary,light-dark(#61666b,#cfd3d6));box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
 			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff)));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff))) 68%,transparent)}",
-			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px;background:light-dark(#fff,#151517)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px;background:var(--dsw-alias-label-primary-foreground)}",
+			".dsh-pp-sw:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
 			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
-			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}",
+			"/* @ui-kernel:page:end */",
+			"[data-pp-page=\"@ericality/dsh-bg-image\"],[data-pp-entry=\"@ericality/dsh-bg-image\"],.cfg-card[data-cfg-root=\"@ericality/dsh-bg-image\"]{--pp-accent:light-dark(#017f76,#02a69a)}"
 		].join("");
 		function injectPageCss() {
 			try {
@@ -2298,7 +2328,7 @@ body {
 					setBusy(true);
 					Promise.resolve(runtime.save({ sidebarEntry: !on })).then(function () { setBusy(false); }, function () { setBusy(false); });
 				}
-				return pph("div", { className: "dsh-pp-entry", "data-pp-entry": "@ericality/dsh-bg-image", "data-on": on ? "1" : "0" }, [
+				return pph("div", { className: "dsh-pp-entry", "data-pp-entry": PKG, "data-on": on ? "1" : "0" }, [
 					pph("div", { className: "dsh-pp-entry-main", key: "m" }, [
 						pph("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
 						pph("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
@@ -2316,7 +2346,7 @@ body {
 		function makePanelPage(runtime, EntryCard, Icon) {
 			return function PanelPage(props) {
 				var t = runtime.t;
-				return pph("div", { className: "dsh-pp-page", "data-pp-page": "@ericality/dsh-bg-image" }, [
+				return pph("div", { className: "dsh-pp-page", "data-pp-page": PKG, "data-bgimg-page": "1" }, [
 					pph("div", { className: "dsh-pp-inner", key: "in" }, [
 						pph("div", { className: "dsh-pp-head", key: "hh" }, [
 							pph("span", { className: "dsh-pp-ico", key: "i" }, pph(Icon, { size: 22 })),
@@ -2855,9 +2885,8 @@ body {
 				}
 			};
 
-			// 设置菜单「本地插件」列: 「壁纸」卡 (v3.0.0 由 设置 > 通用 > 背景图 迁入;
-			// 设置经 /bg-image RPC 服务端持久化, 所有浏览器统一)
-			// 卡只提供 body; 折叠标题行由兄弟槽 settings.localplugin.summary 提供 (同一个 inject 返回值)
+			// 配置卡 (plugins.bundle.config, 插件详情页配置段) 与左栏页共用同一组件:
+			// P3 路线 B 纵向表单卡; 设置经 /bg-image RPC 服务端持久化, 所有浏览器统一
 			const cardInjected = () => Object.assign({
 				pickDirectory,
 				hooks: {
@@ -2875,6 +2904,7 @@ body {
 				saveLists: listsStore.save,
 				refreshCurrent
 			}, actions);
+			injectSettingsKernelCss();
 			injectPageCss();
 			ctx.effect(() => ctx.locale.register(PANEL_NS, PANEL_DICT), "ui-bg-image: panel dictionaries");
 			const entryRuntime = createEntryRuntime(ctx, (key) => { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } });

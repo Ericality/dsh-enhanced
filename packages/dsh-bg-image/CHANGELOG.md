@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-bg-image 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [8.1.4] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P3（docs/协作任务/插件样式统一/计划.md#e.）：设置面按路线 B 重排为纵向 cfg-section/cfg-fields（外观/来源/图片列表/高级），删除 8.1.0 四 Tab（tab/tablist/tabpanel 全 0）；模式改 cfg-options/cfg-option、滑块保留原生 range（32 高/accent）、下拉改 cfg-select、输入改 cfg-input、布尔项改 cfg-switch；图片列表筛选改 cfg-select、行改 cfg-list/cfg-row、批量动作 cfg-actions；高级区改 cfg-field/cfg-input/cfg-switch 与 cfg-btn-primary。settings 内核用静态 98 条快照（独立 id），buildRestCss 动态模板内设置 UI 静态样式替换为 60 行 owner 例外（每条带 .cfg-card[data-cfg-root] 前缀）；背景层/遮罩/预览/缩略图动态 CSS 零改动。功能、配置键与 RPC 端点不变。
+
 ## [8.1.3] - 2026-12-07
 
 ### 修复

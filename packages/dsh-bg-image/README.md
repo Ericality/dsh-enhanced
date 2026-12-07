@@ -9,7 +9,7 @@ Full-page wallpaper with daily, folder-shuffle and custom image modes plus frost
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-bg-image@8.1.3
+dsh plugin --profile web add @ericality/dsh-bg-image@8.1.4
 ```
 
 需要先安装共享底座 @ericality/dsh-host-compat。

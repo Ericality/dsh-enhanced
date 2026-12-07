@@ -1,5 +1,10 @@
 # 更新日志
 
+## [0.1.6] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P3：新增统一页壳（dsh-pp-page 与 page 标记段 28 条转正登记），删除 ps-tabs/tablist 与主从双栏，设置面按路线 B 改纵向 cfg-section：预设选择 cfg-options、基本信息 cfg-grid-2/cfg-field、预算 cfg-option/cfg-input、规则 cfg-list/cfg-row（增删改/上下移/取文件/快速插入保留）、工具策略 cfg-option/cfg-list/cfg-switch、告警/快照/边界 cfg-note/cfg-field、底部 cfg-actions；owner 差异 18 条加包根前缀。accent 取家族图标色 #9657ff 派生（浅 #7b49d0、深 #b285fe，待正式规范确认）。功能、配置键与 RPC 端点不变。
+
 ## [0.1.5] - 2026-12-07
 
 ### 修复
