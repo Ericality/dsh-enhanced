@@ -1513,23 +1513,21 @@ window.__ModuleLoader__.load({
 						type: "button", role: "tab", key: "tab-" + key,
 						className: "hc-tab", "data-hc-page-tab": key,
 						"aria-selected": tab === key ? "true" : "false",
-						onClick: function () { setTab(key); if (key === "assistant" && assistantRuntime) { try { assistantRuntime.refresh(); } catch (e) { /* 状态行显示错误 */ } } }
+						onClick: function () { setTab(key); }
 					}, label);
 				};
+				// ★0.1.25：工具/插件开关已迁到「预设工作室」（预设级工具策略 + tag 分组）；
+				//   宿主层不再提供「助手模式」tab，避免两套工具限制语义打架（旧端点保留只读迁移用）。
 				var tabbar = pph("div", { className: "hc-tabs", role: "tablist", "data-hc-page-tabs": "1", key: "tabs" }, [
 					tabBtn("config", "适配开关"),
-					tabBtn("assistant", "助手模式"),
 					tabBtn("list", "已接入插件")
 				]);
 				var body;
 				if (tab === "config") {
 					body = pph("div", { className: "dsh-pp-body hc-page-config", "data-hc-page-pane": "config", key: "b" }, [
 						pph(FeaturesSection, { runtime: runtime, key: "features" }),
-						EntrySwitch ? pph(EntrySwitch, { key: "entry" }) : null
-					]);
-				} else if (tab === "assistant") {
-					body = pph("div", { className: "dsh-pp-body hc-page-assistant", "data-hc-page-pane": "assistant", key: "b" }, [
-						pph(AssistantSection, { runtime: assistantRuntime, key: "assistant" })
+						EntrySwitch ? pph(EntrySwitch, { key: "entry" }) : null,
+						pph("p", { className: "hc-as-foot", key: "moved", "data-hc-tools-moved": "preset-studio" }, "工具与插件开关已移到「预设工作室」：选中预设 → 工具页，按标签开关（实时生效，无需重启）。宿主适配层不再提供助手模式。")
 					]);
 				} else {
 					body = pph("div", { className: "dsh-pp-body", "data-hc-page-pane": "list", key: "b" }, [

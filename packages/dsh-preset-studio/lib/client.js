@@ -11,7 +11,8 @@ window.__ModuleLoader__.load({
 		//
 		// 1) 左栏常驻页「预设工作室」(sidebar.panellist + main)：
 		//    预设列表 / 基本信息 / 预算（守卫实时生效）/ 多条规则（文字或文件）/
-		//    占位符快速插入 / 文件缺失告警 / 快照提示词查看 / 「仅新会话生效」提示。
+		//    工具策略（按 tag 分组开关，守卫实时生效）/ 占位符快速插入 / 文件缺失告警 /
+		//    快照提示词查看 / 「仅新会话生效」提示 / 手机窄屏自适应（≤640px 单列）。
 		// 2) 插件页配置卡 (plugins.bundle.config, key = 包名)：
 		//    左栏入口开关、待生效状态、打开工作室。
 		// 3) 左栏入口开关：ui.sidebarEntry 持久化；关闭时入口收起进「更多」菜单。
@@ -28,7 +29,7 @@ window.__ModuleLoader__.load({
 		var zh = {
 			nav: "预设工作室",
 			pageTitle: "预设工作室",
-			pageSub: "改规则和预算。规则与提示词只对新会话生效；预算守卫实时生效。",
+			pageSub: "改规则、预算与工具策略。规则与提示词只对新会话生效；预算与工具守卫实时生效。",
 			refresh: "刷新",
 			empty: "还没有托管的预设。",
 			managed: "托管的预设",
@@ -89,6 +90,39 @@ window.__ModuleLoader__.load({
 			menuEntry: "预设工作室",
 			loadFailed: "加载失败：{msg}",
 			badId: "预设 id 只能用小写字母、数字和连字符",
+			tabRules: "规则与预算",
+			tabTools: "工具",
+			toolsTitle: "工具策略",
+			toolsHint: "控制该预设会话能看到哪些宿主工具。插件本体不卸载，其它预设不受影响；守卫实时生效。",
+			toolsEnabled: "启用工具策略",
+			toolsMode: "模式",
+			modeAll: "不限制",
+			modeAllDesc: "所有宿主工具都可见（默认）。",
+			modeAllow: "仅勾选",
+			modeAllowDesc: "白名单：只放行勾选的标签与工具，其余屏蔽。",
+			modeDeny: "屏蔽勾选",
+			modeDenyDesc: "黑名单：只屏蔽勾选的标签与工具，其余放行。",
+			toolsAllow: "允许",
+			toolsDeny: "屏蔽",
+			toolsDefault: "默认",
+			tagAllowHint: "开关含义：打开＝允许该组工具",
+			tagDenyHint: "开关含义：打开＝屏蔽该组工具",
+			toolsAllModeHint: "当前为「不限制」：工具全部可见，标签开关不生效；切到「仅勾选」或「屏蔽勾选」后可逐组开关。",
+			toolsSelectAll: "全部允许",
+			toolsClear: "全部屏蔽",
+			toolsExpand: "展开工具",
+			toolsCollapse: "收起工具",
+			toolsCount: "{n} 个工具",
+			toolsGuardOk: "守卫已生效：屏蔽 {deny} 项 · 可见 {visible} 项",
+			toolsGuardNone: "守卫尚未上报读数（≤2 秒内刷新）",
+			toolsGuardError: "守卫报错：{msg}",
+			toolsLegacy: "已从宿主适配层迁移旧开关（{n} 项）；旧面板不再生效。",
+			toolsSavedNote: "工具策略由守卫实时生效（≤2 秒）；规则文案仍只对新会话生效。",
+			toolsEmpty: "宿主当前没有可管理的全局工具。",
+			toolsTagCount: "{n} 项",
+			toolsOther: "其它",
+			toolsBlockedByTag: "标签已屏蔽",
+			toolsNeedCatalog: "正在读取工具目录…",
 		};
 		var en = {
 			nav: "Preset Studio",
@@ -154,12 +188,48 @@ window.__ModuleLoader__.load({
 			menuEntry: "Preset Studio",
 			loadFailed: "Load failed: {msg}",
 			badId: "Preset ids use lowercase letters, digits and hyphens only",
+			tabRules: "Rules & budget",
+			tabTools: "Tools",
+			toolsTitle: "Tool policy",
+			toolsHint: "Choose which host tools sessions of this preset can see. Plugins stay loaded and other presets are unaffected; the guard applies live.",
+			toolsEnabled: "Enable tool policy",
+			toolsMode: "Mode",
+			modeAll: "Unrestricted",
+			modeAllDesc: "Every host tool is visible (default).",
+			modeAllow: "Only selected",
+			modeAllowDesc: "Allowlist: only selected tags/tools, the rest are blocked.",
+			modeDeny: "Block selected",
+			modeDenyDesc: "Denylist: only selected tags/tools are blocked, the rest stay.",
+			toolsAllow: "Allowed",
+			toolsDeny: "Blocked",
+			toolsDefault: "Default",
+			tagAllowHint: "On = allow this group",
+			tagDenyHint: "On = block this group",
+			toolsAllModeHint: "Mode is Unrestricted: all tools are visible and tag switches do nothing. Switch to Only selected or Block selected to use tags.",
+			toolsSelectAll: "Allow all",
+			toolsClear: "Block all",
+			toolsExpand: "Show tools",
+			toolsCollapse: "Hide tools",
+			toolsCount: "{n} tools",
+			toolsGuardOk: "Guard active: {deny} blocked, {visible} visible",
+			toolsGuardNone: "No guard reading yet (refreshes within 2s)",
+			toolsGuardError: "Guard error: {msg}",
+			toolsLegacy: "Legacy switches migrated from the host adaptation layer ({n}); the old panel no longer applies.",
+			toolsSavedNote: "Tool policy applies live via the guard (within 2s); rule text still applies to new sessions only.",
+			toolsEmpty: "No host-global tools available.",
+			toolsTagCount: "{n}",
+			toolsOther: "Other",
+			toolsBlockedByTag: "Tag blocked",
+			toolsNeedCatalog: "Loading tool catalog…",
 		};
 
 		// ---------- CSS ----------
 		var CSS = ''
 			+ '.ps-page{--ps-accent:light-dark(' + ACCENT + ',' + ACCENT_DARK + ');display:flex;flex-direction:column;height:100%;min-height:0;color:var(--dsw-alias-label-primary);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",system-ui,sans-serif}'
-			+ '.ps-inner{max-width:1080px;width:100%;margin:0 auto;padding:22px 20px 40px;display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto}'
+			// ★手机适配根因：宿主全局样式不保证 box-sizing，输入框/按钮用 content-box 时 100%+内边距会撑破容器
+			//   ⇒ 页面内统一 border-box（2026-12-07 真机 390 宽实测：.ps-inner 430/390、.ps-row2 354/332）。
+			+ '.ps-page,.ps-page *,.ps-page *::before,.ps-page *::after,.ps-cfg,.ps-cfg *{box-sizing:border-box}'
+			+ '.ps-inner{box-sizing:border-box;max-width:1080px;width:100%;margin:0 auto;padding:22px 20px 40px;display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto}'
 			+ '.ps-head{display:flex;align-items:center;gap:10px;margin-bottom:4px}'
 			+ '.ps-ico{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--ps-accent);background:color-mix(in srgb,var(--ps-accent) 14%,transparent);flex:none}'
 			+ '.ps-title{font-size:18px;font-weight:600}'
@@ -243,7 +313,41 @@ window.__ModuleLoader__.load({
 			+ '.ps-menurow{display:flex;align-items:center;gap:8px;width:100%;appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-primary);padding:6px 8px;border-radius:6px;cursor:pointer;font:inherit}'
 			+ '.ps-menurow:hover{background:var(--dsw-alias-interactive-bg-hover)}'
 			+ '.ps-toastline{font-size:12px;color:var(--dsw-alias-label-tertiary)}'
-			+ '@media(max-width:900px){.ps-grid{grid-template-columns:1fr}.ps-modecards{grid-template-columns:1fr}.ps-row3{grid-template-columns:1fr}}';
+			// 900 断点：单列轨道必须 minmax(0,1fr)（纯 1fr 的 min=auto 会被卡片 min-content 撑到 360+，2026-12-07 真机 360 宽实测）
+			+ '.ps-grid>*,.ps-card{min-width:0}'
+			+ '@media(max-width:900px){.ps-grid{grid-template-columns:minmax(0,1fr)}.ps-modecards{grid-template-columns:1fr}.ps-row3{grid-template-columns:1fr}}'
+			// —— 工具策略页（0.1.3）——
+			+ '.ps-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2);margin:0 0 12px;min-width:0}'
+			+ '.ps-tab{box-sizing:border-box;font:inherit;font-size:12.5px;font-weight:600;line-height:18px;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}'
+			+ '.ps-tab[aria-selected="true"]{color:var(--ps-accent);border-bottom-color:var(--ps-accent)}'
+			+ '.ps-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 10px;min-width:0}'
+			+ '.ps-seg{display:inline-flex;border:1px solid var(--dsw-alias-border-l3);border-radius:8px;overflow:hidden;flex:none;max-width:100%}'
+			+ '.ps-seg button{box-sizing:border-box;font:inherit;font-size:12px;line-height:16px;padding:5px 9px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;min-width:0}'
+			+ '.ps-seg button[aria-checked="true"]{background:color-mix(in srgb,var(--ps-accent) 16%,transparent);color:var(--dsw-alias-label-primary);font-weight:600}'
+			+ '.ps-tagbox{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;margin-top:10px;overflow:hidden;min-width:0}'
+			+ '.ps-tagrow{display:flex;align-items:center;gap:8px;padding:8px 10px;min-width:0;flex-wrap:wrap}'
+			+ '.ps-tagrow .nm{flex:1;min-width:0;font-weight:600;font-size:13px;overflow-wrap:anywhere}'
+			+ '.ps-tagrow .cnt{flex:none;color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums}'
+			+ '.ps-tagrow .st{flex:none;font-size:10.5px;font-weight:700;border-radius:999px;padding:0 7px;line-height:17px;border:1px solid transparent}'
+			+ '.ps-tagrow .st.allow{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 40%,transparent)}'
+			+ '.ps-tagrow .st.deny{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,transparent)}'
+			+ '.ps-tagrow .st.def{color:var(--dsw-alias-label-tertiary);border-color:var(--dsw-alias-border-l2)}'
+			+ '.ps-toolrows{padding:2px 10px 8px 14px;display:flex;flex-direction:column;gap:5px;min-width:0}'
+			+ '.ps-toolrow{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}'
+			+ '.ps-toolrow .nm{flex:1;min-width:0;font-size:12.5px;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}'
+			+ '.ps-toolrow .src{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}'
+			+ '.ps-toolrow .st{flex:none;font-size:10.5px;font-weight:700;border-radius:999px;padding:0 6px;line-height:16px}'
+			+ '.ps-toolrow .st.allow{color:var(--dsw-alias-state-success-primary)}'
+			+ '.ps-toolrow .st.deny{color:var(--dsw-alias-state-error-primary)}'
+			+ '.ps-toolrow .st.def{color:var(--dsw-alias-label-tertiary)}'
+			+ '.ps-sw.sm{width:32px;height:18px}'
+			+ '.ps-sw.sm i{width:12px;height:12px}'
+			+ '.ps-sw.sm[aria-checked="true"] i{margin-left:14px}'
+			+ '.ps-guardline{display:flex;flex-wrap:wrap;gap:6px 12px;color:var(--dsw-alias-label-tertiary);font-size:11.5px;margin:6px 0 0;min-width:0}'
+			+ '.ps-legacy{color:var(--dsw-alias-label-tertiary);font-size:11.5px;margin:4px 0 0}'
+			+ '.ps-tools-note{color:var(--dsw-alias-label-tertiary);font-size:11.5px;line-height:1.6;margin-top:10px}'
+			+ '.ps-warnline{color:var(--dsw-alias-state-error-primary);font-size:12px;margin-top:6px}'
+			+ '@media(max-width:640px){.ps-inner{padding:14px 12px 28px}.ps-head{flex-wrap:wrap}.ps-title{font-size:16px}.ps-sub{font-size:12px}.ps-actions{flex-wrap:wrap;width:100%;justify-content:flex-end}.ps-ehead{flex-direction:column;align-items:stretch}.ps-eactions{margin-left:0;justify-content:flex-end}.ps-row2{grid-template-columns:1fr}.ps-toolbar{gap:6px}.ps-tagrow{padding:8px}.ps-toolrows{padding:0 8px 8px 10px}.ps-rulehead{flex-wrap:wrap}.ps-rulehead input.title{flex-basis:100%;order:3}.ps-ruleact{margin-left:auto}}';
 
 		var styleTagId = "@ericality/dsh-preset-studio/studio.css";
 		function injectCss() {
@@ -387,12 +491,36 @@ window.__ModuleLoader__.load({
 			var focused = React.useRef(null);
 			var fileInputRef = React.useRef(null);
 			var pendingRuleRef = React.useRef(null);
+			// 0.1.3：编辑区分「规则与预算」/「工具」两页；工具目录按需拉取（tools.get）。
+			var tabS = React.useState("rules");
+			var tab = tabS[0], setTab = tabS[1];
+			var toolsSnapS = React.useState(null);
+			var toolsSnap = toolsSnapS[0], setToolsSnap = toolsSnapS[1];
+			var toolsErrS = React.useState(null);
+			var toolsErr = toolsErrS[0], setToolsErr = toolsErrS[1];
+			var expandedS = React.useState({});
+			var expandedMap = expandedS[0], setExpandedMap = expandedS[1];
+			function loadTools() {
+				setToolsErr(null);
+				controller.call("tools.get", {}).then(function (res) {
+					if (res && res.ok && res.value) setToolsSnap(res.value);
+					else setToolsErr((res && res.error && res.error.message) || "tools-load-failed");
+				});
+			}
+			function toggleExpand(tagId) {
+				setExpandedMap(function (prev) {
+					var next = Object.assign({}, prev);
+					next[tagId] = !next[tagId];
+					return next;
+				});
+			}
 
 			React.useEffect(function () {
 				var off = controller.subscribe(function () { bump(function (n) { return n + 1; }); });
 				if (controller.get().status === "idle") controller.load();
 				return off;
 			}, []);
+			React.useEffect(function () { if (tab === "tools") loadTools(); }, [tab, version]);
 
 			var data = controller.get().data;
 			React.useEffect(function () {
@@ -405,6 +533,98 @@ window.__ModuleLoader__.load({
 			var data = controller.get().data;
 			var preset = data && draft ? findPreset(data, draft.id) : undefined;
 			function t2(key, sub) { return t(key, sub || {}); }
+
+			// ---------- 工具策略（预设级；与 guard 的服务端口径一致） ----------
+			function toolsPolicyOf(presetObj) {
+				var raw = presetObj && presetObj.tools && typeof presetObj.tools === "object" ? presetObj.tools : {};
+				var mode = raw.mode === "allow" || raw.mode === "deny" ? raw.mode : "all";
+				function arr(v) { return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }) : []; }
+				return {
+					schema: 1,
+					enabled: raw.enabled !== false,
+					mode: mode,
+					allowTags: arr(raw.allowTags),
+					allowTools: arr(raw.allowTools),
+					denyTags: arr(raw.denyTags),
+					denyTools: arr(raw.denyTools)
+				};
+			}
+			function uniq(list) { var out = []; for (var i = 0; i < list.length; i += 1) if (out.indexOf(list[i]) < 0) out.push(list[i]); return out; }
+			function tagStateOf(policy, tagId) {
+				if (policy.allowTags.indexOf(tagId) >= 0) return "allow";
+				if (policy.denyTags.indexOf(tagId) >= 0) return "deny";
+				return "default";
+			}
+			function tagToolNames(tagId, catalog) {
+				if (!catalog) return [];
+				for (var i = 0; i < catalog.tags.length; i += 1) if (catalog.tags[i].id === tagId) return catalog.tags[i].tools || [];
+				return [];
+			}
+			function toolAllowedByPolicy(policy, toolName, tagId) {
+				if (policy.enabled === false || policy.mode === "all") return true;
+				if (policy.denyTools.indexOf(toolName) >= 0) return false;
+				if (policy.mode === "allow") return policy.allowTools.indexOf(toolName) >= 0 || policy.allowTags.indexOf(tagId) >= 0;
+				// deny：标签或单工具被屏蔽即不可见
+				return !(policy.denyTags.indexOf(tagId) >= 0);
+			}
+			function mutateTools(mutator) {
+				edit(function (p) {
+					var policy = toolsPolicyOf(p);
+					mutator(policy);
+					p.tools = policy;
+				});
+			}
+			function setToolsEnabled(next) { mutateTools(function (policy) { policy.enabled = next; }); }
+			function setToolsMode(mode) { mutateTools(function (policy) { policy.mode = mode; }); }
+			function toggleTag(tagId) {
+				mutateTools(function (policy) {
+					if (policy.mode === "all") return;
+					var key = policy.mode === "allow" ? "allowTags" : "denyTags";
+					var other = policy.mode === "allow" ? "denyTags" : "allowTags";
+					var at = policy[key].indexOf(tagId);
+					if (at >= 0) policy[key].splice(at, 1);
+					else policy[key].push(tagId);
+					// 同一条标签不允许同时出现在 allow/deny
+					var ot = policy[other].indexOf(tagId);
+					if (ot >= 0) policy[other].splice(ot, 1);
+				});
+			}
+			function toggleTool(toolName, tagId) {
+				mutateTools(function (policy) {
+					if (policy.mode === "all") return;
+					var allowed = toolAllowedByPolicy(policy, toolName, tagId);
+					if (policy.mode === "allow") {
+						if (allowed) {
+							if (policy.allowTags.indexOf(tagId) >= 0) policy.denyTools = uniq(policy.denyTools.concat([toolName]));
+							else policy.allowTools = policy.allowTools.filter(function (n) { return n !== toolName; });
+						} else {
+							policy.denyTools = policy.denyTools.filter(function (n) { return n !== toolName; });
+							policy.allowTools = uniq(policy.allowTools.concat([toolName]));
+						}
+					} else {
+						if (allowed) policy.denyTools = uniq(policy.denyTools.concat([toolName]));
+						else policy.denyTools = policy.denyTools.filter(function (n) { return n !== toolName; });
+					}
+				});
+			}
+			function toolsAllowAll(catalog) {
+				mutateTools(function (policy) {
+					policy.mode = "allow";
+					policy.allowTags = catalog ? catalog.tags.map(function (tag) { return tag.id; }) : policy.allowTags.slice();
+					policy.allowTools = [];
+					policy.denyTags = [];
+					policy.denyTools = [];
+				});
+			}
+			function toolsBlockAll() {
+				mutateTools(function (policy) {
+					policy.mode = "allow";
+					policy.allowTags = [];
+					policy.allowTools = [];
+					policy.denyTags = [];
+					policy.denyTools = [];
+				});
+			}
 
 			function pick(id) {
 				if (dirty && !window.confirm(t("dirty"))) return;
@@ -430,6 +650,7 @@ window.__ModuleLoader__.load({
 					description: draft.description,
 					order: draft.order,
 					budget: draft.budget,
+					tools: toolsPolicyOf(draft),
 					rules: draft.rules
 				}).then(function (res) {
 					setBusy(false);
@@ -530,6 +751,14 @@ window.__ModuleLoader__.load({
 			var pending = data && data.ui ? data.ui.pendingApply : null;
 				var presets = data && Array.isArray(data.presets) ? data.presets : [];
 			var warnings = preset && Array.isArray(preset.warnings) ? preset.warnings : [];
+			// 工具策略页数据（按需拉取；未拉到时展示加载/失败态）
+			var toolsPolicy = toolsPolicyOf(draft);
+			var toolsCatalog = toolsSnap && toolsSnap.catalog ? toolsSnap.catalog : null;
+			var toolsPresetRow = toolsSnap && Array.isArray(toolsSnap.presets) && draft
+				? toolsSnap.presets.filter(function (row) { return row.id === draft.id; })[0]
+				: null;
+			var toolsGuard = toolsPresetRow && toolsPresetRow.guard ? toolsPresetRow.guard : null;
+			var toolsLegacy = toolsSnap && toolsSnap.legacy ? toolsSnap.legacy : null;
 			var templates = data && Array.isArray(data.insertTemplates) ? data.insertTemplates : [];
 			var drift = preset && preset.budgetDrift === true;
 
@@ -573,13 +802,17 @@ window.__ModuleLoader__.load({
 							h("button", { key: "save", type: "button", className: "ps-btn primary", onClick: doSave, disabled: busy }, busy ? t("saving") : t("save"))
 						])
 					]),
+					h("div", { key: "tabs", className: "ps-tabs", role: "tablist", "data-ps-tabs": "1" }, [
+						h("button", { key: "r", type: "button", role: "tab", className: "ps-tab", "data-ps-tab": "rules", "aria-selected": tab === "rules" ? "true" : "false", onClick: function () { setTab("rules"); } }, t("tabRules")),
+						h("button", { key: "t", type: "button", role: "tab", className: "ps-tab", "data-ps-tab": "tools", "aria-selected": tab === "tools" ? "true" : "false", onClick: function () { setTab("tools"); loadTools(); } }, t("tabTools"))
+					]),
 					h("div", { key: "meta", className: "ps-row2" }, [
 						h("div", { key: "name", className: "ps-field" }, [h("label", { key: "l" }, t("name")), h("input", { key: "i", type: "text", maxLength: 60, value: draft.name, onChange: function (e) { edit(function (p) { p.name = e.target.value; }); } })]),
 						h("div", { key: "order", className: "ps-field" }, [h("label", { key: "l" }, t("order")), h("input", { key: "i", type: "number", step: 1, value: draft.order, onChange: function (e) { edit(function (p) { p.order = Number(e.target.value); }); } })])
 					]),
 					h("div", { key: "desc", className: "ps-field" }, [h("label", { key: "l" }, t("desc")), h("input", { key: "i", type: "text", maxLength: 200, value: draft.description || "", onChange: function (e) { edit(function (p) { p.description = e.target.value; }); } })]),
 
-					h("div", { key: "budget", className: "ps-block" }, [
+					h("div", { key: "budget", className: "ps-block", style: { display: tab === "rules" ? "block" : "none" } }, [
 						h("div", { key: "bh", className: "ps-blockhead" }, [h("span", { key: "t", className: "bt" }, t("budget")), h("span", { key: "h", className: "ps-hint" }, t("budgetHint"))]),
 						h("div", { key: "modes", className: "ps-modecards", role: "radiogroup", "aria-label": t("budget") }, [
 							h("div", { key: "advisory", className: "ps-mode", role: "radio", tabIndex: 0, "data-ps-mode": "advisory", "aria-checked": draft.budget.mode === "advisory" ? "true" : "false", onClick: function () { edit(function (p) { p.budget.mode = "advisory"; }); } }, [
@@ -599,7 +832,7 @@ window.__ModuleLoader__.load({
 						drift ? h("p", { key: "drift", className: "ps-hint", "data-ps-drift": "1" }, t("drift")) : null
 					]),
 
-					h("div", { key: "rules", className: "ps-block" }, [
+					h("div", { key: "rules", className: "ps-block", style: { display: tab === "rules" ? "block" : "none" } }, [
 						h("div", { key: "rh", className: "ps-blockhead" }, [
 							h("span", { key: "t", className: "bt" }, t("rules")),
 							h("span", { key: "h", className: "ps-hint" }, t("rulesCount", { n: draft.rules ? draft.rules.length : 0 }))
@@ -634,6 +867,94 @@ window.__ModuleLoader__.load({
 						}))
 					]),
 
+					h("div", { key: "tools", className: "ps-block", "data-ps-tools": "1", style: { display: tab === "tools" ? "block" : "none" } }, [
+						h("div", { key: "bh", className: "ps-blockhead" }, [
+							h("span", { key: "t", className: "bt" }, t("toolsTitle")),
+							h("span", { key: "h", className: "ps-hint" }, t("toolsHint"))
+						]),
+						h("div", { key: "enable", className: "ps-cfgrow" }, [
+							h("div", { key: "l", style: { flex: 1, minWidth: 0 } }, [
+								h("div", { key: "a", className: "ct" }, t("toolsEnabled")),
+								h("div", { key: "b", className: "cd" }, toolsPolicy.mode === "allow" ? t("modeAllowDesc") : toolsPolicy.mode === "deny" ? t("modeDenyDesc") : t("modeAllDesc"))
+							]),
+							h("button", { key: "sw", type: "button", role: "switch", className: "ps-sw", "data-ps-tools-enabled": "1", "aria-checked": toolsPolicy.enabled ? "true" : "false", "aria-label": t("toolsEnabled"), onClick: function () { setToolsEnabled(!toolsPolicy.enabled); } }, h("i", null))
+						]),
+						h("div", { key: "mode", className: "ps-toolbar" }, [
+							h("span", { key: "l", className: "ps-hint" }, t("toolsMode")),
+							h("div", { key: "seg", className: "ps-seg", role: "radiogroup", "aria-label": t("toolsMode"), "data-ps-tools-mode": toolsPolicy.mode }, [
+								h("button", { key: "all", type: "button", role: "radio", "data-ps-mode-all": "1", "aria-checked": toolsPolicy.mode === "all" ? "true" : "false", onClick: function () { setToolsMode("all"); } }, t("modeAll")),
+								h("button", { key: "allow", type: "button", role: "radio", "data-ps-mode-allow": "1", "aria-checked": toolsPolicy.mode === "allow" ? "true" : "false", onClick: function () { setToolsMode("allow"); } }, t("modeAllow")),
+								h("button", { key: "deny", type: "button", role: "radio", "data-ps-mode-deny": "1", "aria-checked": toolsPolicy.mode === "deny" ? "true" : "false", onClick: function () { setToolsMode("deny"); } }, t("modeDeny"))
+							])
+						]),
+						toolsPolicy.mode === "all" || toolsPolicy.enabled === false
+							? h("p", { key: "allhint", className: "ps-hint", "data-ps-tools-hint": "1" }, toolsPolicy.enabled === false ? t("toolsEnabled") + "：off" : t("toolsAllModeHint"))
+							: null,
+						toolsGuard
+							? h("div", { key: "guard", className: "ps-guardline", "data-ps-guard": "1" }, [
+								h("span", { key: "a" }, t("toolsGuardOk", { deny: String(toolsGuard.appliedCount || 0), visible: String(toolsGuard.visibleCount == null ? "—" : toolsGuard.visibleCount) })),
+								toolsGuard.errors > 0 || toolsGuard.lastError
+									? h("span", { key: "b", className: "ps-warnline" }, t("toolsGuardError", { msg: String(toolsGuard.lastError || "") }))
+									: null
+							])
+							: h("div", { key: "guard", className: "ps-guardline" }, t("toolsGuardNone")),
+						toolsLegacy && Array.isArray(toolsLegacy.allowed) && toolsLegacy.allowed.length > 0
+							? h("p", { key: "legacy", className: "ps-legacy" }, t("toolsLegacy", { n: String(toolsLegacy.allowed.length) }))
+							: null,
+						h("div", { key: "acts", className: "ps-toolbar" }, [
+							h("button", { key: "a", type: "button", className: "ps-btn small", disabled: toolsPolicy.mode === "all" || toolsPolicy.enabled === false, onClick: function () { toolsAllowAll(toolsCatalog); } }, t("toolsSelectAll")),
+							h("button", { key: "b", type: "button", className: "ps-btn small", disabled: toolsPolicy.mode === "all" || toolsPolicy.enabled === false, onClick: function () { toolsBlockAll(); } }, t("toolsClear"))
+						]),
+						toolsErr
+							? h("p", { key: "terr", className: "ps-warnline", role: "alert" }, t("loadFailed", { msg: toolsErr }))
+							: (toolsCatalog === null
+								? h("p", { key: "tload", className: "ps-hint" }, t("toolsNeedCatalog"))
+								: (toolsCatalog.tags.length === 0
+									? h("p", { key: "tempty", className: "ps-hint" }, t("toolsEmpty"))
+									: h("div", { key: "tagbox", className: "ps-tagbox", "data-ps-tagbox": "1" }, toolsCatalog.tags.map(function (tag) {
+										var state = tagStateOf(toolsPolicy, tag.id);
+										var tagChecked = toolsPolicy.mode === "deny" ? state === "deny" : state === "allow";
+										var tagDisabled = toolsPolicy.enabled === false || toolsPolicy.mode === "all";
+										var open = expandedMap[tag.id] === true;
+										var tagHint = toolsPolicy.mode === "deny" ? t("tagDenyHint") : t("tagAllowHint");
+										return h("div", { key: "tag-" + tag.id, "data-ps-tag": tag.id }, [
+											h("div", { key: "h", className: "ps-tagrow" }, [
+												h("button", { key: "x", type: "button", className: "ps-btn small", "aria-expanded": open ? "true" : "false", onClick: function () { toggleExpand(tag.id); } }, open ? t("toolsCollapse") : t("toolsExpand")),
+												h("span", { key: "n", className: "nm" }, tag.label || tag.id),
+												h("span", { key: "c", className: "cnt" }, t("toolsTagCount", { n: String(tag.count) })),
+												h("span", { key: "s", className: "st " + (state === "allow" ? "allow" : state === "deny" ? "deny" : "def") }, state === "allow" ? t("toolsAllow") : state === "deny" ? t("toolsDeny") : t("toolsDefault")),
+												h("button", {
+													key: "sw", type: "button", role: "switch", className: "ps-sw sm",
+													"data-ps-tag-switch": tag.id, "aria-label": tag.label + "：" + tagHint,
+													"aria-checked": tagChecked ? "true" : "false", disabled: tagDisabled,
+													onClick: function () { if (!tagDisabled) toggleTag(tag.id); }
+												}, h("i", null))
+											]),
+											open
+												? h("div", { key: "tools", className: "ps-toolrows", "data-ps-tag-tools": tag.id }, (tag.tools || []).map(function (toolName) {
+													var meta = null;
+													for (var ti = 0; ti < toolsCatalog.tools.length; ti += 1) if (toolsCatalog.tools[ti].name === toolName) { meta = toolsCatalog.tools[ti]; break; }
+													var toolAllowed = toolAllowedByPolicy(toolsPolicy, toolName, tag.id);
+													var toolDisabled = tagDisabled || (toolsPolicy.mode === "deny" && toolsPolicy.denyTags.indexOf(tag.id) >= 0);
+													var source = meta && meta.official ? "宿主" : meta && meta.plugin ? String(meta.plugin).split("/").pop() : tag.id.indexOf("mcp:") === 0 ? "MCP" : "";
+													return h("div", { key: "tool-" + tag.id + "-" + toolName, className: "ps-toolrow", "data-ps-tool": toolName }, [
+														h("span", { key: "n", className: "nm" }, toolName),
+														source ? h("span", { key: "src", className: "src" }, source) : null,
+														h("span", { key: "s", className: "st " + (toolAllowed ? "allow" : "deny") }, toolAllowed ? t("toolsAllow") : t("toolsDeny")),
+														h("button", {
+															key: "sw", type: "button", role: "switch", className: "ps-sw sm",
+															"data-ps-tool-switch": toolName, "aria-label": toolName,
+															"aria-checked": toolAllowed ? "true" : "false", disabled: toolDisabled,
+															onClick: function () { if (!toolDisabled) toggleTool(toolName, tag.id); }
+														}, h("i", null))
+													]);
+												}))
+												: null
+										]);
+									})))
+						),
+						h("p", { key: "tnote", className: "ps-tools-note" }, t("toolsSavedNote"))
+					]),
 					warnings.length > 0 ? h("div", { key: "warn", className: "ps-warn", role: "alert" }, [
 						h("b", { key: "t" }, t("warnTitle", { n: warnings.length })),
 						h("div", { key: "l" }, warnings.map(function (w) { return h("div", { key: w.id || w.path }, "- " + (w.path || "") + "（" + (w.error || "") + "）"); })),

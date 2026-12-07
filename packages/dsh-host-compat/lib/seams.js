@@ -536,11 +536,25 @@ const SERVICE_KEYS = Object.freeze([
  *  · 判据由**读数**驱动（`#A96` 裁定①），**不得**用 `inject` 是否存在代替；
  *  · `onReady(cb)` 订阅时**先探一次**（catch-up，`#A98` 裁定 1）：若**已就绪** ⇒ 立即回调一次；
  *  · 回调**逐个 try/catch 隔离**：一个订阅方抛错不影响他人（失败语义如实点名，不吞）。 */
-const readySubs = new Set();
-let readyFired = false;
-let lastRpcHandle = null;          // 上一次观测到的 `rpcHandle` 取值（判"跃迁"用）
-/** 上一次的服务类读数（**无 ctx 的调用**沿用此值 ⇒ 不假报缺；2026-09-21 实测血案）。 */
-const lastSvcCaps = {};
+/* ★2026-12-07 注册自愈（遗留 196）：就绪订阅与上次服务类读数必须**跨模块代际存活**。
+ *   背景：宿主 HMR / Plugin Manager 换代时只替换本包模块（消费者用动态 import、不在静态依赖图上），
+ *   旧模块里的 `readySubs` 与旧 `compatBus` 对象一起被丢弃 ⇒ 消费方的 onReady 订阅永久失联。
+ *   做法：状态挂到 globalThis 的 Symbol 单例（同一进程内所有模块代际共享；不随插件 dispose 回收）。
+ */
+const READY_STATE_KEY = Symbol.for("@ericality/dsh-host-compat/ready-state/v1");
+function readyStore() {
+	let store = globalThis[READY_STATE_KEY];
+	if (store && typeof store === "object" && store.subs instanceof Set && typeof store.caps === "object") return store;
+	store = { subs: new Set(), fired: false, lastRpcHandle: null, caps: {}, generation: 0 };
+	try {
+		Object.defineProperty(globalThis, READY_STATE_KEY, { value: store, configurable: true, enumerable: false, writable: false });
+	} catch { /* 定义失败（极端沙箱）⇒ 退回本次模块内状态，功能降级但不抛 */ }
+	return store;
+}
+const readyState = readyStore();
+
+/** 兼容读取（模块内别名；函数按当前全局状态实时取值，**不缓存 Set 引用**）。 */
+const readySubs = readyState.subs;
 
 /** 判"是否已就绪"（就绪 = `rpcHandle === true`）。 */
 function isReady(caps) {
@@ -549,16 +563,18 @@ function isReady(caps) {
 
 /** 播报就绪（幂等）：`reason` 供日志溯源（`transition` = 跃迁那一刻／`catch-up` = 订阅时已就绪）。 */
 function fireReady(reason) {
-	if (readyFired) return 0;
-	readyFired = true;
+	const state = readyStore();
+	if (state.fired) return 0;
+	state.fired = true;
 	let n = 0;
-	for (const sub of [...readySubs]) {
+	const subs = state.subs instanceof Set ? state.subs : readyState.subs;
+	for (const sub of [...subs]) {
 		try {
 			sub(reason);
 			n += 1;
 		} catch (err) {
 			// 单个订阅方抛错 ⇒ 隔离，不阻断他人（调用方另有日志面）
-			readySubs.delete(sub);
+			subs.delete(sub);
 		}
 	}
 	return n;
@@ -575,7 +591,8 @@ export function onReadySubscribe(cb) {
 	try {
 		if (typeof cb !== "function") return { ok: false, reason: "bad-cb" };
 		// catch-up 判据（`#A98` 裁定 1）：**以最后一次服务类读数为准**（`hostInfo(null)` 会因无 ctx 而看不到服务）
-		const alreadyReady = readyFired || lastSvcCaps.rpcHandle === true;
+		const state = readyStore();
+		const alreadyReady = state.fired || state.caps.rpcHandle === true;
 		if (alreadyReady) {
 			try {
 				cb("catch-up");
@@ -593,7 +610,8 @@ export function onReadySubscribe(cb) {
 
 /** 就绪面读数（只读；判据/自检用）。 */
 export function readyStats() {
-	return { fired: readyFired, subs: readySubs.size, lastRpcHandle };
+	const state = readyStore();
+	return { fired: state.fired, subs: state.subs.size, lastRpcHandle: state.lastRpcHandle, generation: state.generation };
 }
 
 /** 导出面（判据/自检用）：`{ count, ttlMs, bootDetectedAt }` —— 只读快照。 */
@@ -602,7 +620,7 @@ export function probeStats() {
 		count: probeCount,
 		ttlMs: REPROBE_TTL_MS,
 		bootDetectedAt: detectionCache ? detectionCache.detectedAt : null,
-		ready: readyFired
+		ready: readyStore().fired
 	};
 }
 
@@ -634,12 +652,14 @@ export function hostInfo(ctx) {
 				/* 现探异常 ⇒ 服务类沿用上一次读数（不假报缺） */
 			}
 		} else {
-			for (const k of SERVICE_KEYS) svcCaps[k] = lastSvcCaps[k];
+			const caps = readyStore().caps;
+			for (const k of SERVICE_KEYS) svcCaps[k] = caps[k];
 		}
 		// ★ **丙**：`rpcHandle` 由"非 true"→"true" ⇒ 播报一次（幂等；catch-up 在订阅侧）
-		if (lastRpcHandle !== null && lastRpcHandle !== true && svcCaps.rpcHandle === true) fireReady("transition");
-		lastRpcHandle = svcCaps.rpcHandle;
-		for (const k of SERVICE_KEYS) lastSvcCaps[k] = svcCaps[k];
+		const ready = readyStore();
+		if (ready.lastRpcHandle !== null && ready.lastRpcHandle !== true && svcCaps.rpcHandle === true) fireReady("transition");
+		ready.lastRpcHandle = svcCaps.rpcHandle;
+		for (const k of SERVICE_KEYS) ready.caps[k] = svcCaps[k];
 		if (detectionCache) {
 			const age = Date.now() - (Date.parse(detectionCache.detectedAt) || 0);
 			// 窗内 ⇒ 复用**包/路径类**快照；服务类一律用本次现探值覆盖

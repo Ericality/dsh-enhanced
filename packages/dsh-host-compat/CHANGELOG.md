@@ -2,6 +2,18 @@
 
 本文件记录 @ericality/dsh-host-compat 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.25] - 2026-12-07
+
+### 修复
+
+- **注册自愈（遗留 196）**：`compatBus` 端点注册表与就绪订阅状态改为 `globalThis` 单例（`Symbol.for("@ericality/dsh-host-compat/compat-bus/v1")` / `…/ready-state/v1"`）。热重载（HMR / Plugin Manager 换代）后新版 apply 会**收养**旧注册表并自动补挂 `/api/host-compat/*` Fetch 路由，消费方（notice-banner 6 个端点、bg-image 1 个）无需重注册、也无需重启；顺带修复 `flushFetchRoutes()` 用裸 handler 注册路由（会把 endpoint 当 payload）的潜在 bug。
+- 新增 additive 面：`compatBus.unregisterEndpoint(name)`、`compatBus.busStats()`；`status` 载荷新增 `bus` 读数（代数 / 收养端点 / 恢复路由数）。
+- 附带：就绪订阅（`readyStats`）跨模块代际共享，消费者注册的 `onReady` 回调不会随中间件换代失联。
+
+### 变更
+
+- 工具/插件开关迁到「预设工作室」：本包移除左栏页「助手模式」tab（工具限制改由 preset-studio 的预设级工具策略 + tag 分组提供）；`assistant.get` / `assistant.set` 端点与 `assistant-guard` 导出保留（旧配置只读迁移用，不再由问答助手预设挂载）。
+
 ## [0.1.24] - 2026-12-06
 
 ### 变更

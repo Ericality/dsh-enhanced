@@ -6,10 +6,14 @@ A shared compatibility base that probes host capabilities and reports capability
 
 宿主升级时，会话事件、命令、工具、RPC 等服务可能改名或消失，插件若各自判断就会散落出多套口径。本包把这类判断收在一处：插件启动时向本包登记自己的能力需求与自检结果，本包统一探测宿主能力、按最差状态汇总，并在插件页的宿主适配层中展示。本包是全部同系列插件的共享底座，安装时需由宿主在顶层提供单实例。
 
+## 工具开关已迁到「预设工作室」（0.1.25）
+
+原「助手模式」tab（按插件屏蔽非官方插件工具）已迁到 `@ericality/dsh-preset-studio`：工具限制改为**预设级工具策略**，按 tag 分组开关，守卫在该预设 scope 实时生效。本包不再渲染助手模式面板；`assistant.get` / `assistant.set` 端点与 `assistant-guard` 导出保留，仅用于旧配置的一次性只读迁移。
+
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-host-compat@0.1.23
+dsh plugin --profile web add @ericality/dsh-host-compat@0.1.25
 ```
 
 其余插件把本包列为普通依赖（安装时自动带入代码，无需先手动预装）；同一 profile 内共用同一份实装，保持单实例。也可先显式安装本包以钉版本。
@@ -25,6 +29,7 @@ const result = probe(["eventTypeRegistry"], "my-plugin", "0.1.0");
 
 ## 功能
 
+- 注册自愈（0.1.25）：`compatBus` 端点注册表与就绪订阅状态存于进程级单例，本包被热重载/换代后会自动收养旧端点并补挂 `/api/host-compat/*` Fetch 路由；消费方无需重注册，也无需重启。新增 `unregisterEndpoint(name)` / `busStats()` 只读面，`status` 载荷含 `bus` 读数。
 - 能力探测：检查宿主是否提供会话事件、命令、工具、团队等能力，并区分必需项与可选项。
 - 三态降级：缺失必需能力报 BLOCKED，缺失可选能力报 DEGRADED，全部就绪为 OK。
 - 状态汇总：把各插件登记的适配状态合并为一份总览，按最差状态呈现。

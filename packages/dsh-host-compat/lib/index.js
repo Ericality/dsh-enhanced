@@ -53,7 +53,7 @@ export const name = "dsh-host-compat";
 /** 宿主服务依赖：RPC 注册 + 客户端连接（apply 在 connection 就绪后执行，保证 §4.6 注册成功） */
 export const inject = ["connection", "webServer"];
 
-const VERSION = "0.1.24"; // 0.1.24（2026-12-06 迁移）：问答助手 preset 迁至 @ericality/dsh-preset-studio，本包删除 preset-assistant 声明（导出与 assistant-guard 保留）。0.1.23（2026-12-06 修复）：assistant preset 的 tool-fs 补 applyPatch:false、tool-fs-search 补 sampleOverCapGlobResults:false（与官方 standard preset 同配置，否则 preset 校验失败无法建会话）。0.1.22（2026-12-06，用户补充）：问答助手 preset 实际装入 tool-fs（文件读写/编辑/read_image）、tool-fs-search（glob/grep）、tool-bash、tool-present 与本包 assistant-session-rename（改会话标题）；白名单同步加 write/edit/apply_patch；persona 口径更新。0.1.21（2026-12-06，用户补充）：助手白名单扩容——在联网/抓取/提问外，保留 read/glob/grep/read_image（读文件与查工作区）、bash（跑 python 或生成 SVG）、present（展示文件）、session_rename（改会话标题）；其余宿主工具仍固定屏蔽。0.1.20（2026-12-06，用户要求收窄助手工具面）：助手模式改白名单口径——只保留联网搜索/抓取/提问；插件工具与 MCP 工具（mcp__* 按 server 分组）默认整体屏蔽、可逐组开启；命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标等宿主内建工具固定屏蔽；新增 assistant.get 的 mcp/host 分组载荷。0.1.19（2026-12-06，修复 0.1.18 回归）：逐项开关点击回调失真（把当前屏蔽态当目标态传入，点击后又被重新屏蔽/无法打开）；改回传 !blocked。0.1.18（2026-12-06，用户反馈修正）：助手模式逐项开关语义反转——打开＝在问答助手中启用该插件（此前打开＝开始屏蔽，歧义）；摘要/状态徽标/脚注文案同步；无服务端行为变更。0.1.17（2026-12-06，B 线）：助手模式——ui.json 增 assistant 配置与 /api/host-compat/assistant.get|set 端点（非官方插件清单/默认全屏蔽/逐项开启）；cordis.patch.yml 增 assistant agent preset 与 preset 作用域限制插件 assistant-guard；0.1.16 未改代码、仅发布链路试点；0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
+const VERSION = "0.1.25"; // 0.1.25（2026-12-07 注册自愈）：compatBus 端点注册表与就绪订阅改为 globalThis 单例，热重载后自动收养旧端点并补挂 Fetch 路由（无需重启、无需消费方重注册）；新增 unregisterEndpoint/busStats additive 键；工具/插件开关迁到「预设工作室」（本包移除助手模式 tab，assistant 端点保留只读迁移用）。0.1.24（2026-12-06 迁移）：问答助手 preset 迁至 @ericality/dsh-preset-studio，本包删除 preset-assistant 声明（导出与 assistant-guard 保留）。0.1.23（2026-12-06 修复）：assistant preset 的 tool-fs 补 applyPatch:false、tool-fs-search 补 sampleOverCapGlobResults:false（与官方 standard preset 同配置，否则 preset 校验失败无法建会话）。0.1.22（2026-12-06，用户补充）：问答助手 preset 实际装入 tool-fs（文件读写/编辑/read_image）、tool-fs-search（glob/grep）、tool-bash、tool-present 与本包 assistant-session-rename（改会话标题）；白名单同步加 write/edit/apply_patch；persona 口径更新。0.1.21（2026-12-06，用户补充）：助手白名单扩容——在联网/抓取/提问外，保留 read/glob/grep/read_image（读文件与查工作区）、bash（跑 python 或生成 SVG）、present（展示文件）、session_rename（改会话标题）；其余宿主工具仍固定屏蔽。0.1.20（2026-12-06，用户要求收窄助手工具面）：助手模式改白名单口径——只保留联网搜索/抓取/提问；插件工具与 MCP 工具（mcp__* 按 server 分组）默认整体屏蔽、可逐组开启；命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标等宿主内建工具固定屏蔽；新增 assistant.get 的 mcp/host 分组载荷。0.1.19（2026-12-06，修复 0.1.18 回归）：逐项开关点击回调失真（把当前屏蔽态当目标态传入，点击后又被重新屏蔽/无法打开）；改回传 !blocked。0.1.18（2026-12-06，用户反馈修正）：助手模式逐项开关语义反转——打开＝在问答助手中启用该插件（此前打开＝开始屏蔽，歧义）；摘要/状态徽标/脚注文案同步；无服务端行为变更。0.1.17（2026-12-06，B 线）：助手模式——ui.json 增 assistant 配置与 /api/host-compat/assistant.get|set 端点（非官方插件清单/默认全屏蔽/逐项开启）；cordis.patch.yml 增 assistant agent preset 与 preset 作用域限制插件 assistant-guard；0.1.16 未改代码、仅发布链路试点；0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
 const CHANNEL = "/host-compat"; // §6
 const BANNER_KIND = "compat"; // §8（RD-7）
 const OWN_ID = "dsh-host-compat";
@@ -607,6 +607,8 @@ function buildStatus() {
 		dismiss: readDismiss(),
 		// ★`ENV §一.7④`"端点注册表必须可见可查"：把注册表**进面板数据**（原仅服务级可查 ⇒ 缺口）
 		endpoints: (() => { try { return listEndpoints(); } catch (e) { return null; } })(),
+		// ★0.1.25 additive：注册自愈读数（代数/收养端点/恢复路由；判据与排障用）
+		bus: (() => { try { return busStats(); } catch (e) { return null; } })(),
 		// ★自检异常（如实上屏，不静默）
 		issues: selfIssues.slice(),
 		capabilitySignature: capabilitySignature(plugins)
@@ -679,7 +681,35 @@ export function report(result) {
  *   · 保留名 `status` / `dismiss`（§6 内置端点）⇒ 注册被拒（`{ok:false, reason:"reserved"}`）。
  */
 const RESERVED_ENDPOINTS = Object.freeze(["status", "dismiss", "ui.get", "ui.set", "assistant.get", "assistant.set"]);
-const endpointRegistry = new Map();
+
+/* ★2026-12-07 注册自愈（遗留 196）：总线端点注册表必须**跨模块代际存活**。
+ *   背景（2026-12-06 15:23 事故）：host-compat 被原地替换后，模块级 `endpointRegistry` 随旧模块丢弃，
+ *   而消费方（notice-banner 6 个端点、bg-image 1 个）用动态 import 拿本包、不在静态依赖图上 ⇒
+ *   不被 HMR 连带重载 ⇒ 端点永远回不来（/api/host-compat/* 全 404，直到重启）。
+ *   做法：状态挂 globalThis Symbol 单例；新版 apply 时**收养**旧注册表并**补注册 Fetch 路由**，
+ *   于是「中间件热重载后消费方端点自动恢复」，无需重启、也无需消费方重注册。
+ *   边界：只共享 name→handler 函数引用（契约 §10.6：中间件不持业务数据）；不新增宿主能力 key。 */
+const BUS_STATE_KEY = Symbol.for("@ericality/dsh-host-compat/compat-bus/v1");
+function busStore() {
+	let store = globalThis[BUS_STATE_KEY];
+	if (store && typeof store === "object" && store.endpoints instanceof Map) return store;
+	store = {
+		generation: 0,
+		endpoints: new Map(),
+		ctx: null,
+		adoptedAtApply: 0,
+		restoredRoutes: 0,
+		lastApplyAt: null
+	};
+	try {
+		Object.defineProperty(globalThis, BUS_STATE_KEY, { value: store, configurable: true, enumerable: false, writable: false });
+	} catch { /* 极端沙箱定义失败 ⇒ 退回本代模块状态（功能降级，不抛） */ }
+	return store;
+}
+const busState = busStore();
+const endpointRegistry = busState.endpoints;
+/** 本代模块注册的 Fetch 路由集合（**每代重置**：代际切换后旧路由已随旧 fiber 回收）。 */
+let fetchRouteSet = new Set();
 
 /**
  * 注册一个总线端点（永不 throw）。
@@ -690,19 +720,30 @@ const endpointRegistry = new Map();
 /* ★`#A55` 步1：0.2.2 起 `connection.rpc.handle` 必失败（官方面 = `connection.fetch.register`）。
  *   每个端点额外（**幂等**）注册一条精确 Fetch 路由 `/api/host-compat/<name>`；
  *   旧宿主没有 `connection.fetch` ⇒ 返回 `{ok:false}`，只走既有 `rpcHandle` 回落，**不改变 0.1.2 行为**。 */
-const fetchRouteSet = new Set();
 let fetchRouteFailures = 0;
 let fetchRouteLastReason = "";
 
+/** 容错判定：路径已被本代/上一代注册过（换代收养时旧路由可能尚未随旧 fiber 回收）。 */
+function isAlreadyRegistered(reason) {
+	return /already registered/i.test(String(reason || ""));
+}
+
 function ensureFetchRoute(name, handler) {
 	try {
-		if (rootCtx === null) return { ok: false, reason: "no-ctx" };
+		// ★自愈：用**全局总线状态里的最新 ctx**（不是本代模块的 rootCtx）⇒ 旧代 bus 对象的迟到注册
+		//   也能落到活着的连接服务上（消费方可能在热重载后仍有重试定时器）。
+		const ctx = busState.ctx ?? rootCtx;
+		if (ctx === null || ctx === undefined) return { ok: false, reason: "no-ctx" };
 		const path = `/api/host-compat/${name}`;
 		if (fetchRouteSet.has(path)) return { ok: true, already: true };
-		const r = fetchRoute(rootCtx, path, name, handler);
+		const r = fetchRoute(ctx, path, name, handler);
 		if (r?.ok) {
 			fetchRouteSet.add(path);
 			return { ok: true, via: "fetch" };
+		}
+		if (isAlreadyRegistered(r?.reason)) {
+			fetchRouteSet.add(path);
+			return { ok: true, already: true };
 		}
 		fetchRouteFailures += 1;
 		fetchRouteLastReason = String(r?.reason ?? "unknown");
@@ -714,16 +755,49 @@ function ensureFetchRoute(name, handler) {
 	}
 }
 
-/** 把已注册端点全部补注册 Fetch 路由（apply 末尾/惰性重试时调用；幂等）。 */
+/** 把已注册端点全部补注册 Fetch 路由（apply 末尾/惰性重试时调用；幂等）。
+ *  ★自愈核心：**收养来的**旧代端点也走这里重新挂上新代 fiber 的 Fetch 路由 ⇒ 端点在热重载后自动恢复。 */
 function flushFetchRoutes() {
 	let ok = 0;
 	let failed = 0;
-	for (const [name, handler] of endpointRegistry) {
-		const r = ensureFetchRoute(name, handler);
+	for (const name of endpointRegistry.keys()) {
+		// ⚠️ 必须挂 `rpcHandler`（信封分发器），不是消费方裸 handler：
+		//    裸 handler 的签名是 `(payload)`，信封层给的是 `(endpoint, payload)` ⇒ 会把 endpoint 当 payload。
+		const r = ensureFetchRoute(name, rpcHandler);
 		if (r.ok) ok += 1;
 		else failed += 1;
 	}
 	return { ok, failed };
+}
+
+/** 注销一个总线端点（additive；消费方 dispose 时可调，避免换代后残留旧 handler）。永不 throw。 */
+function unregisterEndpoint(name) {
+	try {
+		if (typeof name !== "string" || !name.trim()) return { ok: false, reason: "bad-name" };
+		const existed = endpointRegistry.delete(name);
+		return existed ? { ok: true, removed: true } : { ok: true, removed: false };
+	} catch (err) {
+		return { ok: false, reason: `unregister-failed:${String(err?.message ?? err)}` };
+	}
+}
+
+/** 总线自愈读数（诊断/判据用）：代数、收养端点、恢复路由数、就绪订阅代数。永不 throw。 */
+function busStats() {
+	try {
+		return {
+			generation: busState.generation,
+			endpoints: listEndpoints(),
+			adoptedAtApply: busState.adoptedAtApply,
+			restoredRoutes: busState.restoredRoutes,
+			lastApplyAt: busState.lastApplyAt,
+			routesThisGeneration: fetchRouteSet.size,
+			routeFailures: fetchRouteFailures,
+			routeLastReason: fetchRouteLastReason,
+			ctxBound: busState.ctx !== null && busState.ctx !== undefined
+		};
+	} catch (err) {
+		return { generation: -1, error: String(err?.message ?? err) };
+	}
 }
 
 function registerEndpoint(name, handler) {
@@ -1421,17 +1495,33 @@ export async function apply(ctx) {
 
 		// ②b P1-1 additive：总线端点注册表（`ctx.provide` 写法照 dsh-notify 的 notifyHub）。
 		// 中间件**不持有业务数据**、不认识具体消费者；消费方（如 notice-banner）自行注册端点。
+		// ★0.1.25 注册自愈：本代 apply 先**收养**上代全局注册表并重绑活 ctx，再补挂 Fetch 路由。
+		try {
+			busState.ctx = ctx;
+			busState.generation += 1;
+			busState.adoptedAtApply = endpointRegistry.size;
+			busState.lastApplyAt = nowIso();
+			if (busState.adoptedAtApply > 0) {
+				logger?.info?.(`dsh-host-compat: 总线自愈收养 ${busState.adoptedAtApply} 个端点（第 ${busState.generation} 代）⇒ 将补挂 Fetch 路由`);
+			}
+		} catch (err) {
+			warn(`总线自愈初始化失败（本次按空注册表运行）: ${String(err?.message ?? err)}`);
+		}
 		try {
 			// ②b P1-1 additive ＋ **批 4 件②「丙」第 3 键 `onReady(cb)`**（`#A98` 补充约束①）：
 		//   `compatBus` 键集**可见可查**；旧版/桩 bus 只有两键 ⇒ 消费方须如实降级、**不得抛崩**。
 		ctx.provide?.("compatBus", {
 			registerEndpoint,
 			listEndpoints,
+			/** ★0.1.25 additive：注销端点（消费方 dispose 时调；旧版 bus 无此键 ⇒ 消费方须按缺能力降级）。永不 throw。 */
+			unregisterEndpoint,
 			/** 订阅「服务类能力首次就绪」（含 **catch-up**：订阅时已就绪 ⇒ 立即回调一次）。
 			 *  @returns `{ok:true, ready, unsubscribes}` | `{ok:false, reason}` —— **永不 throw**。 */
 			onReady: (cb) => onReadySubscribe(cb),
-			/** 就绪面只读读数（判据用）：`{fired, subs, lastRpcHandle}`。 */
-			readyStats: () => readyStats()
+			/** 就绪面只读读数（判据用）：`{fired, subs, lastRpcHandle, generation}`。 */
+			readyStats: () => readyStats(),
+			/** ★0.1.25 additive：总线自愈读数（代数/收养端点/恢复路由）。永不 throw。 */
+			busStats: () => busStats()
 		});
 		} catch (err) {
 			warn(`compatBus 服务注册失败 (${String(err?.message ?? err)}) → 端点注册面不可用（读通道随之降级）`);
@@ -1480,6 +1570,7 @@ export async function apply(ctx) {
 			warn(`自身端点 Fetch 路由注册异常: ${String(err?.message ?? err)}`);
 		}
 		const flushed = flushFetchRoutes();
+		busState.restoredRoutes = flushed.ok;
 		const viaFetch = fetchRouteSet.size > 0;
 		setRpcRegistration({
 			via: rpc.ok ? "rpc" : (viaFetch ? "fetch" : "none"),
@@ -1489,6 +1580,9 @@ export async function apply(ctx) {
 			failed: flushed.failed
 		});
 		if (!rpc.ok) warn(`旧通道 rpc.handle 不可用（${rpc.reason}）⇒ 已改用 /api Fetch 路由 ${fetchRouteSet.size} 条${flushed.failed ? `（另有 ${flushed.failed} 条失败：${fetchRouteLastReason}）` : ""}`);
+		if (busState.adoptedAtApply > 0) {
+			logger?.info?.(`dsh-host-compat: 注册自愈完成 ⇒ 收养端点 ${busState.adoptedAtApply} 个、路由恢复 ${busState.restoredRoutes} 条（失败 ${flushed.failed}）`);
+		}
 
 		// ③b ★「丙」（批 4 件②）：**必须覆盖 host-compat 自身**（`#A96` 裁定③）——它既播报也需自订阅
 		try {
@@ -1525,7 +1619,7 @@ export async function apply(ctx) {
 			version: VERSION,
 			// ★`#A60` 步2：note 与 `state/missing` **同源**（此前 note 用过滤前 `own.missing`，会出现
 			//   `state=OK` 却写"缺失 rpcHandle"的自相矛盾）
-			note: `${ownState === "OK" ? "适配层自身能力齐备" : `适配层自身能力缺失: ${[...ownMissing, ...ownBlocked].join(", ") || "(未列明)"}`}｜ ${channelNote}｜ 会话喂入注入点(apply 时快照): ${observeSessionState}｜ 就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}`
+			note: `${ownState === "OK" ? "适配层自身能力齐备" : `适配层自身能力缺失: ${[...ownMissing, ...ownBlocked].join(", ") || "(未列明)"}`}｜ ${channelNote}｜ 会话喂入注入点(apply 时快照): ${observeSessionState}｜ 就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}｜ 注册自愈: 第${busState.generation}代${busState.adoptedAtApply > 0 ? `, 收养端点${busState.adoptedAtApply}个/恢复路由${busState.restoredRoutes}条(失败${flushed.failed})` : ""}`
 		});
 
 		// ⑤b 0.1.13：静态资源路由（旧内核弹层修复脚本）＋ 团队默认开启钩子

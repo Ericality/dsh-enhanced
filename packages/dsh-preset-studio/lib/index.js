@@ -16,6 +16,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, dirname, join } from "node:path";
+import { homedir } from "node:os";
 import z from "@deepseek-ai/schemastery";
 import {
 	legacyRulesFile,
@@ -34,14 +35,23 @@ import {
 	SEED_PRESETS,
 	SEED_VERSION
 } from "./seed.js";
-import { BUDGET_PLUGIN, RULES_PLUGIN, buildDefinition, normalizeBudget, stripManagedRows } from "./definition.js";
+import { BUDGET_PLUGIN, RULES_PLUGIN, TOOL_GUARD_PLUGIN, buildDefinition, normalizeBudget, stripManagedRows } from "./definition.js";
 import { buildRulesPrompt } from "./rules-core.js";
+import {
+	PLUGIN_TOOL_TAGS,
+	buildTagCatalog,
+	isOfficialTool,
+	migrateLegacyAssistantPolicy,
+	normalizeToolPolicy,
+	tagOfTool,
+	validateToolPolicy
+} from "./tool-tags.js";
 
 export const name = "dsh-preset-studio";
 export const inject = ["agentPresets", "connection"];
 
 const CHANNEL = "/preset-studio";
-const ENDPOINTS = ["state", "save", "create", "delete", "reset", "ui.get", "ui.set", "file.import"];
+const ENDPOINTS = ["state", "save", "create", "delete", "reset", "ui.get", "ui.set", "file.import", "tools.get"];
 
 const UI_DEFAULTS = Object.freeze({ sidebarEntry: true, pendingApply: null });
 
@@ -158,14 +168,84 @@ function managedIds() {
 
 
 
-/** v1 数据迁移：rules.md → rules.json；补齐 schema 2 与 budget；剔除动态生成行。 */
+/* ---------------- 工具策略（2026-12-07 从宿主适配层迁入） ---------------- */
+
+/** 宿主适配层（host-compat）的历史配置：只读，仅用于一次性迁移 assistant 的工具开关。 */
+function hostCompatUiFile() {
+	const dir = process.env.DSH_COMPAT_DIR
+		|| join(process.env.DSH_HOME || join(homedir(), ".dsh"), "plugin-data", "host-compat");
+	return join(dir, "ui.json");
+}
+
+function readLegacyAssistantConfig() {
+	try {
+		const raw = readJson(hostCompatUiFile());
+		const assistant = raw?.assistant;
+		if (assistant === null || typeof assistant !== "object") return null;
+		return {
+			enabled: assistant.enabled !== false,
+			allowed: Array.isArray(assistant.allowed) ? assistant.allowed.filter((v) => typeof v === "string") : [],
+			source: hostCompatUiFile()
+		};
+	} catch {
+		return null;
+	}
+}
+
+/** 工具策略守卫的诊断文件（tool-guard.js 写；读不到返回 null，面板显示"尚未生效"）。 */
+function guardStateFile(id) {
+	return join(studioRoot(), "tool-guard", `${String(id)}.json`);
+}
+
+function readGuardState(id) {
+	try {
+		return readJson(guardStateFile(id));
+	} catch {
+		return null;
+	}
+}
+
+/** 宿主全局层全部工具名（供工具目录/策略计算；任何异常回落空数组，绝不阻断状态接口）。 */
+function globalToolNames(ctx) {
+	try {
+		// 本插件 inject 不含 tools ⇒ 用 ctx.get 宽松取（不新增 inject，避免装配顺序耦合）；
+		// 宿主以属性直出时也兼容。
+		let toolsSvc = null;
+		try { toolsSvc = ctx?.tools ?? null; } catch { toolsSvc = null; }
+		if (!toolsSvc) { try { toolsSvc = ctx?.get?.("tools") ?? null; } catch { toolsSvc = null; } }
+		const defs = toolsSvc && typeof toolsSvc.definitions === "function" ? toolsSvc.definitions() : [];
+		const names = [];
+		for (const def of defs || []) if (def && typeof def.name === "string" && def.name) names.push(def.name);
+		return [...new Set(names)].sort();
+	} catch (err) {
+		warn(ctx, `工具目录读取失败: ${String(err?.message ?? err)}`);
+		return [];
+	}
+}
+
+/** 预设工具策略的缺省/迁移：seed 默认 → 旧宿主配置一次性合并（仅 assistant）。 */
+function initialToolPolicy(id, preset) {
+	const seedTools = SEED_PRESETS[id]?.tools;
+	if (preset?.tools !== undefined && preset?.tools !== null) return normalizeToolPolicy(preset.tools, id);
+	if (seedTools !== undefined) {
+		const base = normalizeToolPolicy(seedTools, id);
+		if (id !== "assistant") return base;
+		const legacy = readLegacyAssistantConfig();
+		return legacy === null ? base : migrateLegacyAssistantPolicy(legacy, [], id, base);
+	}
+	return normalizeToolPolicy(undefined, id);
+}
+
+/** v1 数据迁移：rules.md → rules.json；补齐 schema 2 与 budget/tools；剔除动态生成行。 */
 function migratePreset(id, raw) {
 	const preset = raw && typeof raw === "object" ? raw : {};
+	const hadTools = preset.tools !== undefined && preset.tools !== null && typeof preset.tools === "object";
 	const next = {
 		...preset,
 		schema: 2,
 		id,
 		budget: normalizeBudget(preset.budget),
+		tools: initialToolPolicy(id, preset),
 		plugins: stripManagedRows(preset.plugins)
 	};
 	if (!existsSync(rulesJsonFile(id))) {
@@ -182,7 +262,10 @@ function migratePreset(id, raw) {
 			writeJsonAtomic(rulesJsonFile(id), JSON.parse(JSON.stringify(DEFAULT_RULES)));
 		}
 	}
-	if (preset.schema !== 2) writeJsonAtomic(presetFile(id), next);
+	if (preset.schema !== 2 || !hadTools) {
+		try { writeJsonAtomic(presetFile(id), next); }
+		catch (err) { warn(null, `预设 ${id} 工具策略迁移写盘失败: ${String(err?.message ?? err)}`); }
+	}
 	return next;
 }
 
@@ -347,6 +430,8 @@ function snapshot(ctx) {
 			description: preset?.description ?? "",
 			order: preset?.order ?? 100,
 			budget: normalizeBudget(preset?.budget),
+			tools: preset?.tools ?? normalizeToolPolicy(undefined, id),
+			toolsGuard: readGuardState(id),
 			plugins: Array.isArray(preset?.plugins) ? preset.plugins.length : 0,
 			prompt: registered.get(id)?.prompt,
 			guardBudget: normalizeBudget(preset?.budget),
@@ -399,13 +484,58 @@ async function handle(ctx, endpoint, payload) {
 	switch (endpoint) {
 	case "state":
 		return { ok: true, value: await attachBroken(ctx, snapshot(ctx)) };
+	case "tools.get": {
+		// 工具目录（按 tag 分组）+ 各预设策略 + 守卫生效读数；客户端「工具」页一次拉齐。
+		const known = globalToolNames(ctx);
+		const { tags, totalTools } = buildTagCatalog(known);
+		const catalogTools = known.map((name) => {
+			let plugin = null;
+			for (const [pkg, tools] of Object.entries(PLUGIN_TOOL_TAGS)) {
+				if (tools.includes(name)) { plugin = pkg; break; }
+			}
+			return { name, tag: tagOfTool(name), official: isOfficialTool(name), plugin };
+		});
+		const presetsOut = [];
+		for (const pid of managedIds()) {
+			let preset;
+			try { preset = readPreset(pid); } catch { continue; }
+			const guard = readGuardState(pid);
+			presetsOut.push({
+				id: pid,
+				name: preset.name,
+				tools: preset.tools,
+				guard: guard === null ? null : {
+					at: guard.at,
+					mode: guard.mode,
+					enabled: guard.enabled,
+					appliedCount: guard.appliedCount ?? 0,
+					visibleCount: guard.visibleCount ?? null,
+					knownCount: guard.knownCount ?? null,
+					errors: guard.errors ?? 0,
+					lastError: guard.lastError ?? null
+				}
+			});
+		}
+		const legacy = readLegacyAssistantConfig();
+		return {
+			ok: true,
+			value: {
+				schema: 1,
+				catalog: { tools: catalogTools, tags, totalTools },
+				presets: presetsOut,
+				legacy: legacy === null ? null : { source: legacy.source, enabled: legacy.enabled, allowed: legacy.allowed }
+			}
+		};
+	}
 	case "save": {
 		if (!managedIds().includes(id)) throw new Error(`预设不存在: ${id}`);
 		const meta = validateMeta(body);
 		const budget = validateBudget(body.budget);
 		const rules = validateRules(body.rules);
 		const preset = readPreset(id);
-		writeJsonAtomic(presetFile(id), { ...preset, schema: 2, name: meta.name, description: meta.description, order: meta.order, budget });
+		// 工具策略（可选；旧客户端不传 ⇒ 保留现值）
+		const tools = body.tools === undefined ? preset.tools : validateToolPolicy(body.tools, id);
+		writeJsonAtomic(presetFile(id), { ...preset, schema: 2, name: meta.name, description: meta.description, order: meta.order, budget, tools });
 		writeJsonAtomic(rulesJsonFile(id), rules);
 		await reRegister(ctx, id);
 		markPendingApply(ctx, id, "save");
@@ -427,6 +557,7 @@ async function handle(ctx, endpoint, payload) {
 			description: String(body.description ?? "").trim() || `由 ${from} 复制`,
 			order,
 			budget: source?.budget ?? { ...DEFAULT_BUDGET },
+			tools: normalizeToolPolicy(source?.tools ?? undefined, newId),
 			plugins: JSON.parse(JSON.stringify(source?.plugins ?? []))
 		});
 		let sourceRules;
@@ -569,3 +700,15 @@ export async function apply(ctx, config) {
 		}
 	});
 }
+
+/** 离线自测钩子（仅供 evidence 探针使用；生产无消费者）。 */
+export const __test = {
+	migratePreset,
+	initialToolPolicy,
+	globalToolNames,
+	readLegacyAssistantConfig,
+	readGuardState,
+	guardStateFile,
+	hostCompatUiFile,
+	handle
+};

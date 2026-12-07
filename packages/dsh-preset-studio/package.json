@@ -1,7 +1,7 @@
 {
   "name": "@ericality/dsh-preset-studio",
-  "version": "0.1.2",
-  "description": "预设工作室：可视化查看/编辑 DSH agent preset 的名称、描述、排序与规则文本；规则以内置注入行进入该预设的系统提示词。",
+  "version": "0.1.3",
+  "description": "预设工作室：可视化查看/编辑 DSH agent preset 的名称、描述、排序、规则文本与工具策略（按标签批量开关）；规则以内置注入行进入该预设的系统提示词。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -13,7 +13,9 @@
     },
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./locale/*.json": "./locale/*.json"
+    "./locale/*.json": "./locale/*.json",
+    "./tool-guard": "./lib/tool-guard.js",
+    "./tool-tags": "./lib/tool-tags.js"
   },
   "dsh": {
     "manifestVersion": 1,
@@ -76,6 +78,6 @@
       "channelFace"
     ],
     "blocked": [],
-    "note": "仅经 seams.channelFace 注册自有 RPC 通道（§3 服务键为空集）"
+    "note": "主入口仅经 seams.channelFace 注册自有 RPC 通道（§3 服务键为空集）；预设行 tool-guard 在预设 scope 内 inject tools、调 ctx.tools.restrict({deny}) 实现工具策略（预设作用域内生效，不改宿主全局注册）。"
   }
 }

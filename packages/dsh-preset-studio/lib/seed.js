@@ -3,9 +3,9 @@
  *
  * 问答助手的工具行 = @ericality/dsh-host-compat 0.1.23 中 preset-assistant 的原清单：
  *   persona 行替换为 preset-rules 行；tool-web / tool-ask-user / tool-fs / tool-fs-search /
- *   tool-bash / tool-present / assistant-session-rename / compaction 组 / assistant-guard 全部原样保留。
- * 预算强制模式下由工作室在注册时追加 budget-guard 行（不写进 preset.json 的固定插件行）。
- * 宿主适配层 0.1.24 起删除该 preset 声明，避免同 id 重复注册。
+ *   tool-bash / tool-present / assistant-session-rename / compaction 组原样保留。
+ * 工具策略守卫行（tool-guard）与预算守卫行（budget-guard）由工作室在注册时追加，不写进 preset.json。
+ * 宿主适配层 0.1.24 起删除该 preset 声明，避免同 id 重复注册；0.1.25 起工具禁用迁到本工作室。
  */
 
 export const SEED_VERSION = 2;
@@ -108,8 +108,28 @@ const ASSISTANT_BASE_PLUGINS = Object.freeze([
 			{ id: "compaction-basic", name: "@deepseek-ai/dsh-compaction-basic" },
 			{ id: "command-compact", name: "@deepseek-ai/dsh-command-compact" }
 		]
-	},
-	{ id: "assistant-guard", name: "@ericality/dsh-host-compat/assistant-guard" }
+	}
+]);
+
+/**
+ * 问答助手迁移前的宿主全局工具白名单（= host-compat 0.1.24 HOST_ALLOW_TOOLS 原清单）。
+ * 迁到「预设级工具策略」后作为 assistant 的出厂 allowTools：行为与旧版一致，
+ * 用户在工作室里可按 tag 批量开/关。preset 行自带的工具会遮蔽同名全局工具，此表只为不改旧语义。
+ */
+const ASSISTANT_LEGACY_ALLOW_TOOLS = Object.freeze([
+	"ask_user_question",
+	"apply_patch",
+	"bash",
+	"edit",
+	"glob",
+	"grep",
+	"present",
+	"read",
+	"read_image",
+	"session_rename",
+	"web_fetch",
+	"web_search",
+	"write"
 ]);
 
 /** 预设定义（运行态由 host 插件注册进 agentPresets）。 */
@@ -121,6 +141,15 @@ export const SEED_PRESETS = Object.freeze({
 		description: "问答型助手：结论先行、按预算取证、默认不改环境；规则与预算可在「预设工作室」里编辑。",
 		order: 5,
 		budget: { ...DEFAULT_BUDGET },
+		tools: {
+			schema: 1,
+			enabled: true,
+			mode: "allow",
+			allowTags: [],
+			allowTools: [...ASSISTANT_LEGACY_ALLOW_TOOLS],
+			denyTags: [],
+			denyTools: []
+		},
 		plugins: JSON.parse(JSON.stringify(ASSISTANT_BASE_PLUGINS))
 	}
 });
