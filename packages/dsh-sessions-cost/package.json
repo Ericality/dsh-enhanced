@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-sessions-cost",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "description": "按时间窗口统计各会话费用，按高峰与低谷分别计价，结果以可折叠横幅展示。",
   "type": "module",
   "main": "lib/index.js",

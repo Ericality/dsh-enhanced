@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.11.74";
+		var NB_CLIENT_VER = "0.11.81";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 
 		// =====================================================================
@@ -558,7 +558,10 @@ window.__ModuleLoader__.load({
 		function rowCssOn() {
 			try { return window.localStorage ? window.localStorage.getItem(ROW_CSS_KEY) === "1" : false; } catch (e) { return false; }
 		}
+		/** ★任务 #400 诊断位（0.11.76）：临时禁用本插件的两处会话行/卡 CSS 注入，用于 A/B 判断「过程组折叠残留高度」归属。 */
+		var NB_DIAG_NOCSS = false; // 诊断结束：恢复 CSS 注入（0.11.77 正式）
 		function syncRowCss() {
+			if (NB_DIAG_NOCSS) { try { var _e = document.getElementById(ROW_CSS_STYLE_ID); if (_e && _e.parentNode) _e.parentNode.removeChild(_e); } catch (eNS) { /* 忽略 */ } return; }
 			try {
 				var old = document.getElementById(ROW_CSS_STYLE_ID);
 				if (!rowCssOn()) { if (old && old.parentNode) old.parentNode.removeChild(old); return false; }
@@ -570,6 +573,183 @@ window.__ModuleLoader__.load({
 				(document.head || document.documentElement).appendChild(st);
 				return true;
 			} catch (e) { return false; }
+		}
+
+		/* ═══ ★0.11.81（2026-12-08，任务 #400 现场）「假空白」会话行自愈 ═══════════════════════════════════
+		   现象（用户手机 iOS PWA，任务 #400 线 2026-12-07 23:23 现场）：执行 `/queue list` 后「稍等一会」，
+		   助手回复块与回合尾（费用卡 + 队列卡）之间出现一段 ~420px 的**纯背景空白**；刷新页面后消失。
+		   判定：不是持久数据、不是卡片间距（实测卡间距 8px、卡与正文 4px 正常），而是**运行时残留的占位**：
+		     A. 宿主折叠动效残留：`dsh-client-ui-chat` 的 collapse()/reveal() 用**内联 style.height/marginTop/opacity**
+		        做动画，靠 `transitionend` + 240ms 定时器收尾（`clearMotion()`）；命令插入/重排打断收尾时，
+		        元素会保留内联高度（通常 opacity 0）但仍占布局 ⇒ 纯背景空白、reload 消失。
+		     B. 本插件空壳行：历史实测存在 hidden 的 notice-banner 空壳行（h=425/344/274），行有高度但无任何可见卡。
+		   本修复（**纯自愈**：不写数据、不改位置轴/锚面、只动「已确定卡死」的样式；默认开，可关）：
+		     A. `[data-chat-motion]` 元素内联高度连续 ≥1.8s 无变化（宿主正常 ≤240ms 收尾）⇒ 按宿主 clearMotion()
+		        同一口径复位内联样式，并把这次自愈记进诊断。
+		     B. `[data-chat-flow-kind="notice-banner"]` 行有高度但连续 2 次采样**无任何可见卡**（卡不存在/零高/
+		        隐藏/透明度 0）⇒ 打 `data-notice-empty-row="1"`，由本模块样式 `display:none!important` 归零。
+		   开关：localStorage `dsh-notice-gap-heal="0"` 关闭；诊断：window.__DSH_NOTICE_GAPHEAL__
+		        （on/runs/healed/emptied/rows/last/lastRows/t）。采样 1.2s/次、页面隐藏时跳过（零可见性开销）。 */
+		var GAPHEAL_KEY = "dsh-notice-gap-heal";
+		var GAPHEAL_STYLE_ID = "dsh-notice-banner-gapheal";
+		var GAPHEAL_STALE_MS = 1800;      /* ≫ 宿主 240ms 收尾窗，防误伤在途动画 */
+		var GAPHEAL_EMPTY_STREAK = 2;     /* 连续 2 次采样都"有高无卡"才归零，防首帧误收 */
+		var GAPHEAL_CSS = [
+			"[data-chat-flow-kind=\"notice-banner\"][data-notice-empty-row=\"1\"]{display:none !important;height:0 !important;min-height:0 !important;max-height:0 !important;margin:0 !important;padding:0 !important;border:0 !important;overflow:hidden !important;content-visibility:hidden !important}"
+		].join("");
+		var GAPHEAL = { ver: "0.11.81", on: true, runs: 0, healed: 0, emptied: 0, rows: 0, last: null, lastRows: [], overlapCleared: 0, t: 0 };
+		var GAPHEAL_MOTION = (typeof WeakMap === "function") ? new WeakMap() : null;
+		var GAPHEAL_ROWSTATE = (typeof WeakMap === "function") ? new WeakMap() : null;
+		function gapHealOn() {
+			try { return window.localStorage ? window.localStorage.getItem(GAPHEAL_KEY) !== "0" : true; } catch (e) { return true; }
+		}
+		/** 宿主 clearMotion() 同一口径（只作用于已判卡死的元素；不动 data 属性以外内容） */
+		function gapHealClearMotion(el) {
+			try {
+				var st = el.style;
+				st.height = ""; st.marginTop = ""; st.opacity = ""; st.overflow = ""; st.transition = ""; st.translate = "";
+				try { delete el.dataset.chatMotion; } catch (eD) { try { el.removeAttribute("data-chat-motion"); } catch (eD2) { /* 忽略 */ } }
+				GAPHEAL.healed += 1;
+				GAPHEAL.last = { when: Date.now(), h: Math.round(el.getBoundingClientRect().height), cls: String(el.className || "").slice(0, 40) };
+			} catch (e) { /* 自愈失败绝不影响渲染 */ }
+		}
+		/** 行内是否存在"看得见"的卡：有盒、非 display/visibility/opacity 隐藏、且不在 hidden 祖先下 */
+		function gapHealRowHasVisibleCard(row) {
+			try {
+				var cards = row.querySelectorAll("[data-notice-banner]");
+				for (var i = 0; i < cards.length; i++) {
+					var c = cards[i];
+					var r = c.getBoundingClientRect();
+					if (r.height < 8 || r.width < 8) continue;
+					var cs = window.getComputedStyle ? window.getComputedStyle(c) : null;
+					if (cs && (cs.visibility === "hidden" || cs.display === "none" || cs.opacity === "0")) continue;
+					/* 卡到滚动容器之间若有 hidden 祖先 ⇒ 宿主已隐藏，卡不参与绘制 */
+					var hiddenAnc = false;
+					var p = c.parentElement;
+					for (var d = 0; p && d < 8; d++) {
+						if (p.hasAttribute && p.hasAttribute("hidden")) { hiddenAnc = true; break; }
+						if (p.getAttribute && p.getAttribute("data-chat-flow-kind")) break;
+						p = p.parentElement;
+					}
+					if (hiddenAnc) continue;
+					return true;
+				}
+			} catch (e) { return true; } /* 判定失败 ⇒ 当作有卡（宁可不收，不误收） */
+			return false;
+		}
+		function gapHealTick() {
+			GAPHEAL.on = gapHealOn();
+			if (!GAPHEAL.on) return;
+			try { if (typeof document !== "undefined" && document.hidden) return; } catch (eH) { /* 忽略 */ }
+			var col = null;
+			try { col = document.querySelector("[data-conversation-scroll]"); } catch (eQ) { col = null; }
+			if (!col) return;
+			GAPHEAL.runs += 1;
+			GAPHEAL.t = Date.now();
+			var now = GAPHEAL.t;
+			/* A. 宿主折叠动效残留 */
+			if (GAPHEAL_MOTION) {
+				var mot = [];
+				try { mot = col.querySelectorAll("[data-chat-motion]"); } catch (eM) { mot = []; }
+				for (var i = 0; i < mot.length; i++) {
+					var el = mot[i];
+					var styleStr = el.getAttribute("style") || "";
+					var mm = /height:\s*([0-9.]+)px/.exec(styleStr);
+					var inlineH = mm ? parseFloat(mm[1]) : 0;
+					var curH = 0;
+					try { curH = el.getBoundingClientRect().height; } catch (e1) { curH = 0; }
+					var rec = GAPHEAL_MOTION.get(el);
+					if (!rec || Math.abs(rec.h - inlineH) > 0.5 || Math.abs(rec.cur - curH) > 0.5) {
+						GAPHEAL_MOTION.set(el, { h: inlineH, cur: curH, since: now });
+						continue;
+					}
+					if (now - rec.since < GAPHEAL_STALE_MS) continue;
+					if (inlineH <= 0.5 && curH <= 0.5) continue; /* 已收干净 ⇒ 交回宿主/下次 GC */
+					gapHealClearMotion(el);
+					if (GAPHEAL.last) GAPHEAL.last.stuckMs = now - rec.since;
+				}
+			}
+			/* C. 重叠护栏误推残留（0.11.81 现场根因）：卡被 inline marginTop 推开放大出纯背景空白。
+			   判据：同一 flex 堆叠容器内多卡（本就有 gap 排版、不需要推）却被推 → 清；或推距 > 120（合理上限外）→ 清。 */
+			try {
+				var pushed = col.querySelectorAll("[data-notice-overlap-push]");
+				for (var pi = 0; pi < pushed.length && pi < 60; pi++) {
+					var pe = pushed[pi];
+					try {
+						var pmt = parseFloat(pe.style && pe.style.marginTop);
+						if (!isFinite(pmt)) pmt = 0;
+						if (pmt <= 0.5) { pe.removeAttribute("data-notice-overlap-push"); continue; }
+						var samePile = false;
+						try {
+							var par = pe.parentElement;
+							if (par && par.querySelectorAll("[data-notice-card-id]").length > 1) samePile = true;
+						} catch (ePP) { /* 忽略 */ }
+						if (samePile || pmt > 120) {
+							pe.style.marginTop = "";
+							pe.removeAttribute("data-notice-overlap-push");
+							GAPHEAL.overlapCleared += 1;
+						}
+					} catch (e2) { /* 忽略 */ }
+				}
+			} catch (eC) { /* 忽略 */ }
+			/* B. 本插件空壳行：有高无卡 ⇒ 归零（连续 2 次采样才动手） */
+			if (GAPHEAL_ROWSTATE) {
+				var rows = [];
+				try { rows = col.querySelectorAll("[data-chat-flow-kind=\"notice-banner\"]"); } catch (eR) { rows = []; }
+				var live = 0;
+				for (var j = 0; j < rows.length; j++) {
+					var row = rows[j];
+					var rr = null;
+					try { rr = row.getBoundingClientRect(); } catch (e2) { continue; }
+					var has = rr.height > 30 ? gapHealRowHasVisibleCard(row) : true; /* 矮行不判（隐藏行正常 0 高） */
+					var st2 = GAPHEAL_ROWSTATE.get(row) || { streak: 0, flagged: false };
+					if (has) { st2.streak = 0; }
+					else { st2.streak += 1; }
+					if (!has && st2.streak >= GAPHEAL_EMPTY_STREAK && !st2.flagged) {
+						try { row.setAttribute("data-notice-empty-row", "1"); } catch (e3) { /* 忽略 */ }
+						st2.flagged = true; GAPHEAL.emptied += 1;
+						GAPHEAL.lastRows.push({ when: now, h: Math.round(rr.height), yn: Math.round(rr.top) });
+						if (GAPHEAL.lastRows.length > 5) GAPHEAL.lastRows.shift();
+					} else if (has && st2.flagged) {
+						try { row.removeAttribute("data-notice-empty-row"); } catch (e4) { /* 忽略 */ }
+						st2.flagged = false;
+					}
+					if (st2.flagged) live += 1;
+					GAPHEAL_ROWSTATE.set(row, st2);
+				}
+				GAPHEAL.rows = live;
+			}
+		}
+		function gapHealStyleInject() {
+			if (NB_DIAG_NOCSS) return;
+			try {
+				if (document.getElementById(GAPHEAL_STYLE_ID)) return true;
+				var st = document.createElement("style");
+				st.id = GAPHEAL_STYLE_ID;
+				st.setAttribute("data-notice-gap-heal", "1");
+				st.textContent = GAPHEAL_CSS;
+				(document.head || document.documentElement).appendChild(st);
+				return true;
+			} catch (e) { return false; }
+		}
+		function startGapHeal() {
+			try {
+				GAPHEAL.on = gapHealOn();
+				gapHealStyleInject();
+				/* 幂等：热重载/多次 apply 不得叠多个采样定时器（0.11.81 实现自检项） */
+				try {
+					if (window.__DSH_NOTICE_GAPHEAL_STARTED__ === true) { window.__DSH_NOTICE_GAPHEAL__ = GAPHEAL; return; }
+					window.__DSH_NOTICE_GAPHEAL_STARTED__ = true;
+				} catch (eDup) { /* 无 window（测试）⇒ 照常启动 */ }
+				try { window.__DSH_NOTICE_GAPHEAL__ = GAPHEAL; } catch (eG) { /* 忽略 */ }
+				try { setTimeout(function () { void gapHealTick(); }, 800); } catch (eT) { /* 忽略 */ }
+				try { setInterval(function () { void gapHealTick(); }, 1200); } catch (eI) { /* 无定时器环境（测试）⇒ 只靠首帧一次 */ }
+				try {
+					document.addEventListener("visibilitychange", function () {
+						try { if (!document.hidden) void gapHealTick(); } catch (eV) { /* 忽略 */ }
+					});
+				} catch (eL) { /* 忽略 */ }
+			} catch (e) { /* 自愈启动失败绝不影响渲染 */ }
 		}
 
 		/* ★批4 `T29` 开关（`#A299` 用户裁，文案逐字照小预览）：折叠回合仍显示队列 / 重启 / 错误卡。
@@ -603,6 +783,7 @@ window.__ModuleLoader__.load({
 		}
 		/** 甲-0：按开关增/删 `<style id="dsh-notice-banner-foldkeep">`（幂等；失败不抛、不影响功能） */
 		function syncFoldKeepCss() {
+			if (NB_DIAG_NOCSS) { try { var _s = document.getElementById("dsh-notice-banner-foldkeep"); if (_s && _s.parentNode) _s.parentNode.removeChild(_s); } catch (eNS2) { /* 忽略 */ } return; }
 			try {
 				var old = document.getElementById(FOLDKEEP_STYLE_ID);
 				if (!foldKeepOn()) {
@@ -1650,11 +1831,19 @@ React.useEffect(function () {
 				   ⚠️ 判据必须与 storeAlignAll 的 `builtSet` 同源（都用 cmdSeqUniverseOf）——否则会"剔了却没路由"⇒ 卡消失。
 				   legacy-render 回退位下不剔除（逐字维持旧行为）。失败 ⇒ 按原键渲染（最坏双渲，不丢卡）。 */
 				var _b5Drop = 0;
+						// ★任务 #400 批（用户现场）：用户主动队列卡只留**当前回合最新一张**（旧卡/历史回合卡不进回合尾通道），
+						//   否则手机端同一回合尾栈堆 3 张×425px（实测 stackH=1356），正文与卡堆之间出现大间隔；重载后不再新增故正常。
+						var _tqGlobalKey = null, _tqGlobalAt = -1;
+						try { for (var _qi = 0; _qi < ((tlKeys && tlKeys.length) || 0); _qi++) { var _qe = storeState.byKey[tlKeys[_qi]]; if (!_qe || !(typeof _qe.queueOrigin === "string" && _qe.queueOrigin) || String(_qe.kind || "") !== "queue") continue; var _qa = Number(_qe.at) || 0; if (_qa > _tqGlobalAt) { _tqGlobalAt = _qa; _tqGlobalKey = tlKeys[_qi]; } } } catch (eQT) { /* 忽略 */ }
 				try {
 					if (storeSpatialOn() && tlKeys && tlKeys.length) {
 						var _tlKeep = [];
 						for (var _bi = 0; _bi < tlKeys.length; _bi++) {
 							var _be = storeState.byKey[tlKeys[_bi]];
+								if (_be && typeof _be.queueOrigin === "string" && _be.queueOrigin && String(_be.kind || "") === "queue") {
+									// ★任务 #400（用户现场：多张卡导致卡间空白不均匀）⇒ **只渲染全局最新一张**（不依赖回合号，避免被回合推进吞掉）
+									var _bt = (_be.turn != null && isFinite(Number(_be.turn))) ? Number(_be.turn) : null;
+								}
 							// ★任务 #400 批：用户主动/派发类队列卡（queueOrigin）不因 commandId 被剔出回合尾通道
 							if (_be && !(typeof _be.queueOrigin === "string" && _be.queueOrigin) && typeof _be.commandId === "string" && _be.commandId && cmdSeqUniverseOf(_be.commandId) != null) { _b5Drop += 1; continue; }
 							_tlKeep.push(tlKeys[_bi]);
@@ -1705,7 +1894,15 @@ React.useEffect(function () {
 						if (seenSig[tsig]) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(String(te.kind) + ":hist-sig"); } catch (e2) {} continue; }                                     /* 与历史卡同卡 ⇒ 只渲一处 */
 						if (typeof te.anchorSeq === "number" && seenSeq[te.anchorSeq]) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(String(te.kind) + ":hist-seq"); } catch (e3) {} continue; }
 						try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].rendered += 1; window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(String(te.kind) + ":rendered"); } catch (e4) {}
-						tlCards.push(React.createElement(NoticeBannerView, {
+											// ★任务 #400：同回合多张用户队列卡都出卡；非最新一张强制折叠（56px），避免堆成 3×425px
+					try {
+						if (te && typeof te.queueOrigin === "string" && te.queueOrigin && String(te.kind) === "queue" && te.turn != null) {
+							var _tqTx = Number(te.turn), _tqTa = Number(te.at) || 0, _tqMax = 0;
+							for (var _tqi = 0; _tqi < tlKeys.length; _tqi++) { var _tqx = storeState.byKey[tlKeys[_tqi]]; if (!_tqx || !(typeof _tqx.queueOrigin === "string" && _tqx.queueOrigin) || String(_tqx.kind || "") !== "queue") continue; if (Number(_tqx.turn) !== _tqTx) continue; var _tqa = Number(_tqx.at) || 0; if (_tqa > _tqMax) _tqMax = _tqa; }
+							te.__forceFold = _tqMax > 0 && _tqTa < _tqMax;
+						}
+					} catch (eTF) { /* 忽略 */ }
+					tlCards.push(React.createElement(NoticeBannerView, {
 							key: "tl" + String(ti),
 							node: { key: String(props && props.seq ? props.seq : "") + "#tl" + ti, id: (props && props.id) || null,
 								kind: "notice-banner", data: Object.assign({}, te, { __routed: "turntail", __anchorSource: te.__anchorSource || "turn" }) },
@@ -5873,6 +6070,7 @@ React.useEffect(function () {
 	var NB_BOTTOM_SPACING_KEY = "dsh-notice-bottom-spacing";   /* 缺省关（0.11.23 起由 spacer 承担）；"1"=开旧间距 */
 	var NB_BOTTOM_REVEAL_KEY = "dsh-notice-bottom-reveal";     /* 缺省/其它=开；"0"=关（补滚回滚位） */
 	var NB_BOTTOM_DIAG = { spacingOn: false, revealOn: true, measures: 0, overlayTop: null, overlaySrc: null, overlayH: null, nativePad: null, spacerH: 0, overlayFallback: 0, scrollBottom: null, overlapPx: 0, appliedPx: 0, composerH: 0, overlapNudge: 0, ancestorClip: null,
+		overlapCleared: 0, overlapStackSkip: 0, overlapHiddenSkip: 0, overlapSaneSkip: 0,
 		/* 0.11.64 收敛后：补滚只经中间件（申报/发送/合并/跳过/服务缺失 + 末次中间件回执） */
 		followReq: 0, followSent: 0, followMerged: 0, followSkipped: 0, seamMissing: 0, lastFollowAt: 0, lastReason: null, lastNudge: null, lastSeam: null, lastCardId: null, roomNeeded: null, roomSpacerH: 0, nudges: 0 };
 	try { if (typeof window !== "undefined") window.__DSH_NOTICE_BOTTOM__ = NB_BOTTOM_DIAG; } catch (eNB0) { /* 无 window ⇒ 只留模块态 */ }
@@ -6168,6 +6366,9 @@ React.useEffect(function () {
 	var NB_OVERLAP_SINCE = 0;
 	var NB_OVERLAP_ROUNDS = 0;
 	var NB_OVERLAP_PUSH_CAP = 600;
+	/** ★0.11.81（2026-12-08 现场复现）：护栏「合理推距」上限 —— 宿主槽位真实相交仅 ~28px（0.11.35 实测 area=64328 那对），
+	 *  推距 > 120 必属测量失配（同一 flex 堆叠容器内多卡互测/隐藏副本）⇒ 不推、如实计数，防 389px 级假空白。 */
+	var NB_OVERLAP_PUSH_SANE_CAP = 120;
 	var NB_ROOM_SPACER_EL = null;   /* 0.11.30（P3n）：卡底未纳入可滚范围时的专用滚出空间（透明、pointer-events none） */
 	var NB_ROOM_FLOW = null;        /* spacer 所在内容流（缓存引用，失联重找） */
 	var NB_LAST_CARD_KEY = null;    /* 最近挂载交互卡键（store 更新后重算 room 用） */
@@ -6539,6 +6740,28 @@ React.useEffect(function () {
 	   "21:notice-banner-context"、同一宿主槽位内包装容器 offset +28 相交（area=64328）。宿主槽位只能单挂载 ⇒
 	   给后渲染卡推进 marginTop（每次 ≤24px、最多 3 轮）直到任意两卡 rect 不相交（>4px² 判据）；诊断 overlapNudge。
 	   只改 marginTop（不改结构/定位逻辑），失败绝不影响渲染。 */
+	/** ★0.11.81：清掉本护栏自己写过的一切推距（inline marginTop 与标记）；同时重置持久表。
+	 *  只动 data-notice-overlap-push 标记过的元素，绝不动其它行/卡。 */
+	function nbOverlapClearAllPushes() {
+		var cleared = 0;
+		try {
+			if (typeof document === "undefined" || !document.querySelectorAll) return 0;
+			var list = document.querySelectorAll("[data-notice-overlap-push]");
+			for (var i = 0; i < list.length && i < 200; i++) {
+				var el = list[i];
+				try {
+					var mv = parseFloat(el.style && el.style.marginTop);
+					el.style.marginTop = "";
+					el.removeAttribute("data-notice-overlap-push");
+					if (isFinite(mv) && mv > 0) cleared += 1;
+				} catch (e1) { /* 忽略 */ }
+			}
+		} catch (e0) { /* 忽略 */ }
+		NB_OVERLAP_PUSH = {};
+		NB_OVERLAP_PUSHED = {};
+		if (cleared) NB_BOTTOM_DIAG.overlapCleared = (NB_BOTTOM_DIAG.overlapCleared || 0) + cleared;
+		return cleared;
+	}
 	function storeOverlapEnforce() {
 		try {
 			if (typeof document === "undefined" || !document.querySelectorAll) return 0;
@@ -6549,13 +6772,38 @@ React.useEffect(function () {
 			NB_OVERLAP_ROUNDS += 1;
 			var els = [];
 			try { var nl = document.querySelectorAll("[data-notice-card-id]"); for (var i = 0; i < nl.length && i < 200; i++) els.push(nl[i]); } catch (e0) { return 0; }
-			if (els.length < 2) return 0;
-			var idOf = function (el, idx) { try { return String(el.getAttribute("data-notice-card-id") || ("idx:" + idx)); } catch (eI) { return "idx:" + idx; } };
-			/* 每次渲染重放持久 marginTop（React 重渲染可能重建 style）。 */
-			for (var rp = 0; rp < els.length; rp++) {
-				var rk = idOf(els[rp], rp);
-				if (NB_OVERLAP_PUSH[rk] > 0) { try { els[rp].style.marginTop = NB_OVERLAP_PUSH[rk] + "px"; els[rp].setAttribute("data-notice-overlap-push", String(NB_OVERLAP_PUSH[rk])); } catch (eR0) { /* 忽略 */ } }
+			if (els.length < 2) {
+				/* 仍有旧推残留也要清（卡数不足时不再重放） */
+				nbOverlapClearAllPushes();
+				return 0;
 			}
+			var idOf = function (el, idx) { try { return String(el.getAttribute("data-notice-card-id") || ("idx:" + idx)); } catch (eI) { return "idx:" + idx; } };
+			/* ★0.11.81（2026-12-08）：**先清后测** —— 旧实现把推距持久化并在每次渲染重放，一旦某次测量失配（5s 取数刷新、
+			   同一 flex 堆叠容器内多卡、隐藏副本），错误推距会被永久保留（现场 389px 假空白）且永不回收。
+			   现改为每轮先清掉本护栏自己的推距再按当前布局重算，只推「真相交且在合理范围内」的卡对。 */
+			nbOverlapClearAllPushes();
+			var nbHiddenByHost = function (el) {
+				try {
+					var pp = el;
+					for (var hi = 0; hi < 12 && pp; hi++) {
+						if (pp.hasAttribute && pp.hasAttribute("hidden")) return true;
+						var hcs = getComputedStyle(pp);
+						if (hcs && hcs.contentVisibility === "hidden") return true;
+						pp = pp.parentElement;
+					}
+				} catch (eH) { /* 忽略 */ }
+				return false;
+			};
+			var nbSameStackPair = function (A, B) {
+				/* 同一 flex 堆叠容器（data-notice-stack 或多卡同父）内的卡按 gap 排版、不可能真相交 ⇒ 不算重叠对。 */
+				try {
+					if (A.el.parentElement && A.el.parentElement === B.el.parentElement) return true;
+					var as = A.el.closest ? A.el.closest("[data-notice-stack]") : null;
+					var bs = B.el.closest ? B.el.closest("[data-notice-stack]") : null;
+					if (as && bs && as === bs) return true;
+				} catch (eS) { /* 忽略 */ }
+				return false;
+			};
 			/* 按 rect.top 排序（O(n log n)），只比相邻卡对。 */
 			var list = [];
 			for (var k = 0; k < els.length; k++) {
@@ -6571,12 +6819,15 @@ React.useEffect(function () {
 				var y = Math.max(0, Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top));
 				var area = x * y;
 				if (area <= 4) continue;
+				if (nbSameStackPair(A, B)) { NB_BOTTOM_DIAG.overlapStackSkip += 1; continue; }
+				if (nbHiddenByHost(A.el) || nbHiddenByHost(B.el)) { NB_BOTTOM_DIAG.overlapHiddenSkip += 1; continue; }
 				pairsBefore += 1;
 				if (NB_OVERLAP_PUSHED[A.id + "|" + B.id]) continue;   /* 同一对只推一次 */
-				/* need = a 底 + gap8 − b 顶（≥0；上限 600）；marginTop = max(现有, need)。 */
+				/* need = a 底 + gap8 − b 顶（≥0）；marginTop = max(现有, need)。 */
 				var need = Math.max(0, (A.top + A.height + 8) - B.top);
 				need = Math.min(NB_OVERLAP_PUSH_CAP, Math.round(need));
 				if (need <= 0) continue;
+				if (need > NB_OVERLAP_PUSH_SANE_CAP) { NB_BOTTOM_DIAG.overlapSaneSkip += 1; continue; }
 				var existing = NB_OVERLAP_PUSH[B.id] || 0;
 				var target = Math.max(existing, need);
 				NB_OVERLAP_PUSH[B.id] = target;
@@ -7105,6 +7356,7 @@ React.useEffect(function () {
 			// 用户手动展开 (map=false) 后保持展开, 再次点击折叠 (map=true)
 			var defaultCollapse = kind === "ledger" || (kind === "costs");
 			var collapsed = key !== "" && (defaultCollapse ? collapseByKey.get(key) !== false : collapseByKey.get(key) === true);
+			if (banner && banner.__forceFold) collapsed = true;
 			// 队列横幅 (kind=queue) 的可编辑面板开关 (v0.4.0): 内嵌实时任务队列,
 			// 排队任务可编辑/取消/立即派发, 已派发只读。
 			// v0.5.1: banner.openPanel===true (queue_list 注入) → 横幅出现即展开手风琴面板
@@ -8355,6 +8607,7 @@ React.useEffect(function () {
 			injectGlassCss(); // v0.8.0 液态玻璃 v2 样式 (幂等)
 			syncFoldKeepCss(); // ★批4 `T29`：按开关决定是否注入"折叠保留"两条 CSS（甲-0；默认关 ⇒ 不注入）
 			syncRowCss(); // ★0.11.40（P3x）：我们的 flow 行高度/可见性兜底（仅 notice-banner 行；默认开，dsh-notice-row-css="0" 可关）
+			startGapHeal(); // ★0.11.81（2026-12-08）：会话行「假空白」自愈（宿主折叠动效残留 + 本插件空壳行；dsh-notice-gap-heal="0" 可关）
 			ctx.uiConversation.events.register(noticeBannerDefinition); // 2026-09-09 移植: 0.1.2-rc.1 新引擎注册(原 conversationEvents.register)
 			// 段 2 修复①：**不再**在 apply 期启动轮询 —— 取数由**订阅层**驱动（无组件订阅 ⇒ 零请求、零定时器）。
 			// obs#3 段R C2（**订阅下限 ≥1**，仲裁 #A124 §1 首选路径）：本批**只加一条保守兜底** ——

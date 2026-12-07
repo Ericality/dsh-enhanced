@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-balance 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.2.11] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P1（docs/协作任务/插件样式统一/计划.md#e.）：页壳与设置卡改为共享内核标记段（page 28 条、settings 98 条），单一源 shared/ui/page.css 与 settings.css 由 scripts/sync-ui-kernel.mjs 同步、scripts/plugin-ui-kernel-gate.mjs 逐字门禁；布尔项改 role=switch 按钮，主按钮改强调色实底，补聚焦态；设置面半透明表面与全局透明度变量（--pp-surface-alpha）消费；功能、配置键与 RPC 端点不变。
+
 ## [0.2.10] - 2026-12-07
 
 ### 修复

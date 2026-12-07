@@ -2,6 +2,19 @@
 
 本文件记录 @ericality/dsh-notice-banner 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.81] - 2026-12-08
+
+### 修复
+
+- 手机端「执行 `/queue list` 后稍等一会，助手回复与回合尾卡片之间出现一段纯背景空白；刷新后消失」（任务 #400 用户现场；VM 场 A/B 复现并排除至根因）：
+  根因是 0.11.35 引入的**渲染后重叠护栏**（`storeOverlapEnforce`）误推 —— 它把 `[data-notice-card-id]` 卡两两测相交，对相交卡对给后排卡写 inline `marginTop` 推距并**持久化重放**；
+  当同一 flex 堆叠容器内的多张队列卡（本就 8px gap 排版、不可能真相交）在取数刷新（5s 缓存）瞬间被测到近似同位置时，会算出 389px 级推距并永久保留 ⇒ 卡与卡之间出现纯背景空白，reload 后 inline 样式丢失才恢复。
+  修法四项：① 每轮**先清后测**（清掉本护栏写过的 marginTop 与标记，再按当前布局重算），不再持久重放错误推距；
+  ② 同一 flex 堆叠容器/同 `data-notice-stack` 内的卡对、以及带 hidden 祖先或 `content-visibility:hidden` 的隐藏副本**不计重叠对**；
+  ③ 合理推距上限 120px（宿主槽位真实相交仅约 28px），超限不推并计数；④ 自愈层新增对历史误推的清理（同堆叠容器内被推 >0 或推距 >120 一律清掉）。
+  诊断：`window.__DSH_NOTICE_BOTTOM__` 新增 overlapCleared/overlapStackSkip/overlapHiddenSkip/overlapSaneSkip；`window.__DSH_NOTICE_GAPHEAL__` 新增 overlapCleared。
+  判据：生产 GUI 只读逻辑正负控 13/13（含同堆叠 389px 误推被清、单卡 24px 合理推距不误清）；VM .18 A/B：0.11.80 复现 maxPush 600px、卡间空带 608px；0.11.81 maxPush 0、空带 0、注入卡死 389px 误推被自动清理（内容总高收回 389px），pageerror 0。
+
 ## [0.11.74] - 2026-12-07
 
 ### 变更（诊断/止血，任务 #400 用户现场）
