@@ -9,7 +9,7 @@ Renders cost, queue, notification and ledger events as foldable banner cards ins
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.81
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.82
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。

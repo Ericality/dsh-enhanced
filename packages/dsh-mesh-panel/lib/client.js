@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
 		var h = React.createElement;
 
 		// 构建时写入的客户端版本（服务端版本在 view.version 里；两者一起显示，升级没落地时一眼可见）。
-		var CLIENT_VERSION = "0.6.2";
+		var CLIENT_VERSION = "0.6.3";
 		var PANEL_ID = "mesh-panel";
 		var EMPTY_FORM = { host: "", port: "", protocol: "auto", label: "", peerId: "", controlBase: "", viewUrl: "", advanced: false };
 		var ERR_TEXT = { "fingerprint-mismatch": "证书指纹不符，已拒绝连接（不降级明文）", "no-pin": "未钉住对端证书指纹，请先点“生成配对码”并核对指纹", "pin-corrupt": "本机保存的指纹与证书不一致，请重新配对", "insecure-transport": "对端已钉住 https 指纹，拒绝明文连接", "rate-limited": "配对尝试过于频繁，请 1 分钟后再试", "code-locked": "该配对码错误次数过多，已作废，请重新生成", "unknown-code": "配对码不存在", "code-used": "配对码已使用", "code-expired": "配对码已过期", "busy": "请求过多，请稍后再试", "token-rejected": "对端不认旧 token（401），已拒绝强制信任；请重新配对", "no-old-pin": "本机没有旧指纹，强制信任不适用；请重新配对", "not-https": "明文 http 节点没有证书可信任", "authorization-invalid": "授权无效（401），需重新配对", "address-unavailable": "对端地址不可用，请补地址" };
@@ -38,25 +38,55 @@ window.__ModuleLoader__.load({
 			en: { "page.title": "Mesh panel", "page.sub": "Pair devices into a read-only mesh panel", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section or this page. Hidden entries move into the sidebar More menu", "entry.menu": "Mesh panel" }
 		};
 		var PP_CSS = [
-			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary)}",
-			"[data-pp-page=\"@ericality/dsh-mesh-panel\"],[data-pp-entry=\"@ericality/dsh-mesh-panel\"]{--pp-accent:light-dark(#0a7d86,#0ca3af)}",
+			"/* @ui-kernel:page:begin */",
+			"body{--pp-text-primary:var(--dsw-alias-label-primary);--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 42%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 50%,var(--dsw-alias-label-primary))}",
+			"body{--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 25%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 25%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-label-primary))}",
+			"body{--pp-sf-page:65%;--pp-sf-field:52%;--pp-sf-panel:50%;--pp-sf-list:50%;--pp-sf-row:30%;--pp-sf-entry:48%;--pp-sf-solid:84%;--pp-sf-chip:45%}",
+			"body{--pp-blur-page:10px;--pp-sat-page:1.7;--pp-blur-panel:10px;--pp-sat-panel:1.3;--pp-blur-field:8px;--pp-sat-field:1.2;--pp-blur-solid:2px;--pp-sat-solid:1.02;--pp-blur-row:6px;--pp-sat-row:1.15}",
+			"body[data-ds-dark-theme]{--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 68%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 70%,var(--dsw-alias-label-primary));--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme]{--pp-sf-page:72%;--pp-sf-field:55%;--pp-sf-panel:52%;--pp-sf-list:52%;--pp-sf-row:28%;--pp-sf-entry:50%;--pp-sf-solid:86%;--pp-sf-chip:48%}",
+			"body[data-ds-dark-theme]{--pp-sat-page:1.6;--pp-sat-panel:1.35;--pp-sat-field:1.25;--pp-sat-solid:1.02;--pp-sat-row:1.15}",
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}",
+			".dsh-pp-page,.cfg-card{--pp-line-accent:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 60%,var(--dsw-alias-label-primary));--pp-line-accent-soft:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 18%,transparent);--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme] .dsh-pp-page,body[data-ds-dark-theme] .cfg-card{--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 10%,var(--dsw-alias-label-primary))}",
 			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
 			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
-			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}",
 			".dsh-pp-headtext{min-width:0}",
 			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
-			".dsh-pp-sub{color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-sub{color:var(--pp-text-secondary,var(--dsw-alias-label-secondary));font-size:12.5px;line-height:18px;margin-top:2px}",
 			".dsh-pp-body{margin-top:16px;min-width:0}",
-			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;margin:0 0 14px}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1.5px solid var(--pp-line-accent);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-entry,48%),transparent);padding:12px 14px;margin:0 0 14px;backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
 			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
 			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
-			".dsh-pp-entry-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}",
-			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.16));background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#81858c) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
-			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary,#61666b);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".dsh-pp-entry-desc{color:var(--pp-text-tertiary,var(--dsw-alias-label-tertiary));font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,light-dark(#0000001f,#ffffff29));background:color-mix(in srgb,var(--dsw-alias-label-tertiary,light-dark(#81858c,#adb2b8)) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary,light-dark(#61666b,#cfd3d6));box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
 			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff)));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff))) 68%,transparent)}",
-			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px;background:light-dark(#fff,#151517)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px;background:var(--dsw-alias-label-primary-foreground)}",
+			".dsh-pp-sw:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
 			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
-			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}"
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}",
+			"/* @ui-kernel:page:end */",
+			"[data-pp-page=\"@ericality/dsh-mesh-panel\"],[data-pp-entry=\"@ericality/dsh-mesh-panel\"],.cfg-card[data-mesh-root]{--pp-accent:light-dark(#0a7d86,#0ca3af)}",
+			"/* ── owner 差异（P4 路线 B）：二维码 / 状态点 / 只读对端日志行 / 内嵌框 / 工具栏与长输入宽度；全部带包根前缀，不进内核标记段 ── */",
+			".cfg-card[data-mesh-root] .mesh-qr{display:flex;flex:none;width:170px;min-height:170px;align-items:flex-start;justify-content:center}",
+			".cfg-card[data-mesh-root] .mesh-qr svg{display:block;width:170px;height:170px;border-radius:6px}",
+			".cfg-card[data-mesh-root] .mesh-dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--pp-text-tertiary)}",
+			".cfg-card[data-mesh-root] .mesh-dot[data-tone=ok]{background:var(--pp-state-ok)}",
+			".cfg-card[data-mesh-root] .mesh-dot[data-tone=warn]{background:var(--pp-state-warn)}",
+			".cfg-card[data-mesh-root] .mesh-dot[data-tone=error]{background:var(--pp-state-error)}",
+			".cfg-card[data-mesh-root] .mesh-dot[data-tone=muted]{background:var(--pp-text-tertiary)}",
+			".cfg-card[data-mesh-root] .mesh-log-body{max-height:200px;overflow:auto}",
+			".cfg-card[data-mesh-root] .mesh-log-body .cfg-row{padding:4px 10px}",
+			".cfg-card[data-mesh-root] .mesh-log-line{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;line-height:16px;word-break:break-all}",
+			".cfg-card[data-mesh-root] .mesh-embed-frame{display:block;width:100%;height:72vh;border:0;border-radius:8px;background:var(--dsw-alias-bg-layer-3)}",
+			".cfg-card[data-mesh-root] .mesh-wide{width:100%}",
+			".cfg-card[data-mesh-root] .mesh-search{width:180px}",
+			".cfg-card[data-mesh-root] .mesh-select{width:auto;min-width:120px}",
+			".cfg-card[data-mesh-root] .mesh-code{font-size:15px;letter-spacing:1px}",
+			".cfg-card[data-mesh-root] .mesh-toolbar .cfg-head{width:100%}",
+			"@media (max-width:480px){.cfg-card[data-mesh-root] .mesh-qr,.cfg-card[data-mesh-root] .mesh-qr svg{width:150px;min-height:150px}.cfg-card[data-mesh-root] .mesh-search{width:100%}.cfg-card[data-mesh-root] .mesh-embed-frame{height:56vh}}"
 		].join("");
 		function injectPageCss() {
 			try {
@@ -69,6 +99,124 @@ window.__ModuleLoader__.load({
 			} catch (e) { /* 样式注入失败不影响功能 */ }
 		}
 
+		// ═══════════════════════════════════════════════════════════════════
+		//  设置面统一内核（P4 路线 B；单一源 shared/ui/settings.css）
+		//  · 静态 98 条内核单独注入（独立 style id dsh-mesh-kernel-css，幂等），与 page 内核分离；
+		//  · 标记段内文本由 scripts/sync-ui-kernel.mjs 写入，禁手改；本包不登记 migrated.settings（P3c freeze 期预备段）；
+		//  · owner 差异（二维码/状态点/只读日志行/内嵌框等）在 PP_CSS 标记段之外，每条带 .cfg-card[data-mesh-root] 前缀。
+		// ═══════════════════════════════════════════════════════════════════
+		var SETTINGS_KERNEL_CSS = [
+			"/* @ui-kernel:settings:begin */",
+			"body{--pp-text-primary:var(--dsw-alias-label-primary);--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 42%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 50%,var(--dsw-alias-label-primary))}",
+			"body{--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 25%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 25%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-label-primary))}",
+			"body{--pp-sf-page:65%;--pp-sf-field:52%;--pp-sf-panel:50%;--pp-sf-list:50%;--pp-sf-row:30%;--pp-sf-entry:48%;--pp-sf-solid:84%;--pp-sf-chip:45%}",
+			"body{--pp-blur-page:10px;--pp-sat-page:1.7;--pp-blur-panel:10px;--pp-sat-panel:1.3;--pp-blur-field:8px;--pp-sat-field:1.2;--pp-blur-solid:2px;--pp-sat-solid:1.02;--pp-blur-row:6px;--pp-sat-row:1.15}",
+			"body[data-ds-dark-theme]{--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 68%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 70%,var(--dsw-alias-label-primary));--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme]{--pp-sf-page:72%;--pp-sf-field:55%;--pp-sf-panel:52%;--pp-sf-list:52%;--pp-sf-row:28%;--pp-sf-entry:50%;--pp-sf-solid:86%;--pp-sf-chip:48%}",
+			"body[data-ds-dark-theme]{--pp-sat-page:1.6;--pp-sat-panel:1.35;--pp-sat-field:1.25;--pp-sat-solid:1.02;--pp-sat-row:1.15}",
+			".dsh-pp-page,.cfg-card{--pp-line-accent:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 60%,var(--dsw-alias-label-primary));--pp-line-accent-soft:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 18%,transparent);--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme] .dsh-pp-page,body[data-ds-dark-theme] .cfg-card{--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 10%,var(--dsw-alias-label-primary))}",
+			".cfg-card{display:flex;flex-direction:column;gap:16px;color:var(--dsw-alias-label-primary)}",
+			".cfg-intro{color:var(--pp-text-secondary);margin:0;font-size:13px;line-height:20px}",
+			".cfg-section{display:flex;flex-direction:column;gap:12px}",
+			".cfg-section-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}",
+			".cfg-section-t{font-size:13px;font-weight:600;line-height:20px}",
+			".cfg-section-meta{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary);margin-left:auto}",
+			".cfg-fields{display:flex;flex-direction:column;gap:14px}",
+			".cfg-field{border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:6px;padding:12px 14px;backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));-webkit-backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}",
+			".cfg-label{color:var(--dsw-alias-label-primary);flex:1;min-width:0;font-size:13px;font-weight:500;line-height:20px}",
+			".cfg-hint{color:var(--pp-text-tertiary);margin:0;font-size:12px;line-height:18px}",
+			".cfg-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}",
+			".cfg-switch-line{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-switch{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".cfg-switch:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".cfg-switch[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 68%,transparent)}",
+			".cfg-switch[aria-checked=\"true\"]:after{left:19px;background:var(--dsw-alias-label-primary-foreground)}",
+			".cfg-switch:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
+			".cfg-switch:disabled{opacity:.55;cursor:default}",
+			".cfg-check{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary);cursor:pointer}",
+			".cfg-check input{width:16px;height:16px;margin:0;accent-color:var(--pp-accent,var(--dsw-alias-state-business-primary));cursor:pointer}",
+			".cfg-input,.cfg-select,.cfg-textarea{box-sizing:border-box;border:1px solid var(--pp-line-accent-soft);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;height:32px;backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02));-webkit-backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02))}",
+			".cfg-input{padding:0 10px;width:120px}",
+			".cfg-input:focus,.cfg-select:focus,.cfg-textarea:focus{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 15%,transparent)}",
+			".cfg-input:disabled,.cfg-select:disabled,.cfg-textarea:disabled{opacity:.55;cursor:default}",
+			".cfg-select{padding:0 8px;width:100%}",
+			".cfg-textarea{height:auto;min-height:72px;line-height:20px;padding:8px 10px;width:100%;resize:vertical}",
+			".cfg-plain{font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+			".cfg-status{flex:1;min-width:0;font-size:12.5px;line-height:18px}",
+			".cfg-status[data-tone=ok]{color:var(--pp-state-ok)}",
+			".cfg-status[data-tone=warn]{color:var(--pp-state-warn)}",
+			".cfg-status[data-tone=error]{color:var(--pp-state-error)}",
+			".cfg-status[data-tone=muted]{color:var(--pp-text-tertiary)}",
+			".cfg-btn{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;padding:0 16px}",
+			".cfg-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+			".cfg-btn:disabled{opacity:.55;cursor:default}",
+			".cfg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
+			".cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:transparent;color:var(--dsw-alias-label-primary-foreground)}",
+			".cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,var(--dsw-alias-label-primary-foreground))}",
+			".cfg-btn-danger{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+			".cfg-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--pp-state-error) 10%,transparent)}",
+			".cfg-btn-ghost{border-color:transparent;background:transparent;color:var(--pp-text-secondary)}",
+			".cfg-btn-sm{box-sizing:border-box;height:26px;padding:0 12px;border-radius:999px;font-size:12px}",
+			".cfg-btn-icon{box-sizing:border-box;width:26px;height:26px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}",
+			".cfg-btn-icon[data-tone=error]{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+			".cfg-note{border:1px solid var(--pp-line-accent);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);padding:8px 10px;font-size:12px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,transparent);color:var(--pp-state-warn)}",
+			".cfg-empty{padding:24px 12px;text-align:center;font-size:12.5px;line-height:18px;color:var(--pp-text-tertiary)}",
+			".cfg-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:0 5px;word-break:break-all}",
+			".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--pp-text-tertiary);padding:1px 0;margin:0 0 6px}",
+			".cfg-dep-ico{flex:none;width:13px;height:13px;border-radius:50%;border:1.3px solid var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary);font-size:9.5px;line-height:10px;font-weight:700;text-align:center;box-sizing:border-box;align-self:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
+			".cfg-dep-line{min-width:0}",
+			".cfg-dep-title{color:var(--pp-state-warn);font-weight:650}",
+			".cfg-dep-text{color:var(--pp-text-tertiary)}",
+			".cfg-dep-more{flex:none}",
+			".cfg-dep-summary{list-style:none;cursor:pointer;color:var(--pp-text-secondary);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;white-space:nowrap}",
+			".cfg-dep-summary::-webkit-details-marker{display:none}",
+			".cfg-dep-more[open]{flex-basis:100%;margin:2px 0 0 20px}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 6px;word-break:break-all}",
+			".cfg-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2);margin:0 0 12px;min-width:0;overflow-x:auto}",
+			".cfg-tab{box-sizing:border-box;font:inherit;font-size:12.5px;font-weight:600;line-height:18px;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--pp-text-secondary);cursor:pointer;flex:none}",
+			".cfg-tab:hover{color:var(--dsw-alias-label-primary)}",
+			".cfg-tab[aria-selected=\"true\"]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--pp-accent,var(--dsw-alias-state-business-primary))}",
+			".cfg-tab:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px;border-radius:4px}",
+			".cfg-seg{display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);border:1px solid var(--pp-line-accent-soft)}",
+			".cfg-seg-btn{box-sizing:border-box;height:26px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--pp-text-secondary);font:inherit;font-size:12px;cursor:pointer}",
+			".cfg-seg-btn[aria-pressed=\"true\"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);color:var(--dsw-alias-label-primary);box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-options{display:flex;gap:10px;flex-wrap:wrap;min-width:0}",
+			".cfg-option{box-sizing:border-box;min-width:0;flex:1 1 180px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:4px;text-align:left;font:inherit;padding:10px 12px;color:var(--dsw-alias-label-primary);cursor:pointer}",
+			".cfg-option[aria-pressed=\"true\"]{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));border-width:1.5px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 8%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent))}",
+			".cfg-badge{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;border:1px solid transparent;font-size:11px;line-height:16px;font-weight:600;flex:none}",
+			".cfg-badge[data-tone=neutral]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);color:var(--pp-text-secondary);border-color:var(--dsw-alias-border-l2)}",
+			".cfg-badge[data-tone=accent]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 16%,transparent);color:var(--pp-accent-text);border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 42%,transparent)}",
+			".cfg-badge[data-tone=ok]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--pp-state-ok);border-color:color-mix(in srgb,var(--pp-state-ok) 40%,transparent)}",
+			".cfg-badge[data-tone=warn]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--pp-state-warn);border-color:color-mix(in srgb,var(--pp-state-warn) 40%,transparent)}",
+			".cfg-badge[data-tone=error]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 38%,transparent)}",
+			".cfg-list{display:flex;flex-direction:column;border:1px solid var(--pp-line-accent);border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-list,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+			".cfg-row{display:flex;align-items:center;gap:8px;padding:8px 10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-row,30%),transparent);min-width:0}",
+			".cfg-row+.cfg-row{border-top:1px solid var(--dsw-alias-border-l2)}",
+			".cfg-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".cfg-row-t{font-size:12.5px;line-height:18px;font-weight:500}",
+			".cfg-row-d{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary)}",
+			".cfg-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent)}",
+			".cfg-table{border-collapse:collapse;width:100%;font-size:12px;min-width:560px}",
+			".cfg-table th,.cfg-table td{border-bottom:1px solid var(--dsw-alias-border-l2);padding:6px 9px;text-align:left;white-space:nowrap}",
+			".cfg-table th{color:var(--pp-text-tertiary);font-weight:600}",
+			".cfg-table tr:last-child td{border-bottom:0}",
+			"@media (max-width:480px){.cfg-grid-2{grid-template-columns:1fr}}",
+			"/* @ui-kernel:settings:end */"
+		].join("");
+		function injectSettingsKernelCss() {
+			try {
+				if (!document.getElementById("dsh-mesh-kernel-css")) {
+					var st = document.createElement("style");
+					st.id = "dsh-mesh-kernel-css";
+					st.textContent = SETTINGS_KERNEL_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式注入失败不影响功能 */ }
+		}
 		/** 入口状态 runtime：只走本插件自有 channel 的 ui.get/ui.set（不耦合各包 store）。 */
 		function createEntryRuntime(ctx, tPage) {
 			var state = { ui: { sidebarEntry: true } };
@@ -347,14 +495,8 @@ window.__ModuleLoader__.load({
 					}, 55000);
 					return function () { clearInterval(timer); };
 				}, [Boolean(view && view.lan && view.lan.enabled)]);
-				ppr.useEffect(function () {
-					var id = "mesh-panel-responsive";
-					if (document.getElementById(id)) return;
-					var tag = document.createElement("style");
-					tag.id = id;
-					tag.textContent = "@media (max-width:480px){[data-mesh-panel]{padding:10px 12px!important}[data-mesh-node]{min-width:0!important;flex:1 1 100%!important}[data-mesh-card-grid]{display:block!important}[data-mesh-toolbar] input,[data-mesh-toolbar] select{flex:1 1 100%!important;min-width:0!important;width:100%!important;box-sizing:border-box}[data-mesh-toolbar] button{flex:1 1 auto}[data-mesh-settings] input,[data-mesh-settings] select{width:100%!important;box-sizing:border-box}[data-mesh-node] input,[data-mesh-node] button{max-width:100%}}";
-					try { document.head.appendChild(tag); } catch (e) {}
-				}, []);
+				// P4 路线 B：旧自绘响应式覆盖（mesh-panel-responsive 动态 style 标签）已删除，
+				// 移动端由 page 内核 media 与 owner 前缀规则承接。
 
 				var nodes = (view && view.nodes) || [];
 				var pending = (view && view.pending) || [];
@@ -411,11 +553,10 @@ window.__ModuleLoader__.load({
 					if (busy) return;
 					if (!derived()) { setErr("请填写主机"); return; }
 					var payload = { host: form.host, port: String(form.port || "").trim(), protocol: form.protocol, label: form.label };
-					if (form.advanced) {
-						if (String(form.peerId || "").trim()) payload.peerId = form.peerId;
-						if (String(form.controlBase || "").trim()) payload.controlBase = form.controlBase;
-						if (String(form.viewUrl || "").trim()) payload.viewUrl = form.viewUrl;
-					}
+					// 路线 B：高级选项常驻可见（取消折叠），仍只在非空时提交；载荷键与 RPC 端点不变。
+					if (String(form.peerId || "").trim()) payload.peerId = form.peerId;
+					if (String(form.controlBase || "").trim()) payload.controlBase = form.controlBase;
+					if (String(form.viewUrl || "").trim()) payload.viewUrl = form.viewUrl;
 					setBusy(true); setErr(""); setMsg("");
 					call("add", payload).then(function (res) {
 						setBusy(false);
@@ -677,62 +818,6 @@ window.__ModuleLoader__.load({
 						else setErr(errText(res));
 					});
 				}
-				function lanPanel() {
-					if (!view || !view.lan) return null;
-					var L = view.lan;
-					var sessions = L.sessions || [];
-					var qr = lanQr;
-					var box = { border: "1px solid var(--dsw-alias-border-l2, #ddd)", borderRadius: 10, padding: "10px 12px", marginBottom: 12, background: "var(--dsw-alias-bg-layer-1)" };
-					var addr = L.base && L.base.url ? L.base.url + "（" + (L.base.source === "override" ? "手填" : "自动探测") + "）" : "未探测到局域网地址，请在高级设置填写对外地址";
-					return h("div", { "data-mesh-lan": "1", "data-mesh-lan-enabled": L.enabled ? "1" : "0", style: box }, [
-						h("div", { key: "h", style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 6 } }, [
-							h("div", { key: "t", style: { fontSize: 13, fontWeight: 600 } }, "手机局域网访问"),
-							h("label", { key: "sw", style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, fontSize: 12 } }, [
-								h("input", { key: "c", type: "checkbox", "data-mesh-lan-set": "enabled", checked: Boolean(lanCfg.enabled), disabled: lanBusy, onChange: function () { onToggleLan(); } }),
-								h("span", { key: "s" }, lanCfg.enabled ? "已开启" : "未开启"),
-							]),
-						]),
-						h("div", { key: "d", style: { fontSize: 11.5, opacity: 0.7, marginBottom: 6 } }, "同一局域网内扫码打开本机完整界面；二维码一次性且每分钟刷新，换到 cookie 后免扫，来源 IP 变化会失效。"),
-						(L.warnings || []).map(function (w, i) { return h("div", { key: "w" + i, "data-mesh-lan-warn": "1", style: { fontSize: 11.5, color: "#8a6d1f", background: "#fff8e1", border: "1px solid #f0e0a8", borderRadius: 8, padding: "5px 8px", marginBottom: 6 } }, String(w)); }),
-						h("div", { key: "addr", style: { fontSize: 12, marginBottom: 8, wordBreak: "break-all" } }, "访问地址：" + addr),
-						L.enabled ? h("div", { key: "qrzone", style: { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" } }, [
-							qr && qr.svg
-								? h("div", { key: "qr", "data-mesh-lan-qr": "1", style: { flex: "none", width: 170, height: 170, background: "#fff", padding: 8, borderRadius: 10, boxSizing: "border-box" }, dangerouslySetInnerHTML: { __html: qr.svg } })
-								: h("div", { key: "noqr", style: { flex: "none", width: 170, height: 170, border: "1px dashed var(--dsw-alias-border-l2, #ccc)", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, opacity: 0.6, textAlign: "center", padding: 10, boxSizing: "border-box" } }, "点右侧按钮生成二维码"),
-							h("div", { key: "side", style: { flex: "1 1 220px", display: "flex", flexDirection: "column", gap: 8 } }, [
-								h("div", { key: "u", "data-mesh-lan-url": qr ? qr.url : "", style: { fontSize: 11, wordBreak: "break-all", opacity: 0.75 } }, qr ? qr.url : "二维码每 60 秒自动刷新，旧码立即作废"),
-								h("div", { key: "act", style: { display: "flex", gap: 8, flexWrap: "wrap" } }, [
-									h("button", { key: "g", type: "button", "data-mesh-lan-act": "qr", disabled: lanBusy, onClick: onLanQr }, qr ? "刷新二维码" : "生成二维码"),
-									h("button", { key: "r", type: "button", "data-mesh-lan-act": "revoke-all", disabled: lanBusy || !sessions.length, onClick: function () { onLanRevoke("all"); } }, "撤销全部手机"),
-								]),
-								h("div", { key: "n", style: { fontSize: 11, opacity: 0.6 } }, "手机拿到的是完整 owner 权限；仅限可信局域网，换网络或 IP 后需重新扫码。"),
-							]),
-						]) : null,
-						sessions.length ? h("div", { key: "sess", style: { marginTop: 10, borderTop: "1px solid var(--dsw-alias-border-l2, #eee)", paddingTop: 8 } }, [
-							h("div", { key: "t", style: { fontSize: 12, fontWeight: 600, marginBottom: 6 } }, "已授权手机（" + sessions.length + "）"),
-							sessions.map(function (s) {
-								return h("div", { key: "s" + s.id, "data-mesh-lan-session": s.id, style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 11, opacity: 0.85, marginBottom: 4 } }, [
-									h("span", { key: "a", style: { fontWeight: 600 } }, "手机 " + String(s.id)),
-									h("span", { key: "b" }, "IP " + String(s.ip)),
-									h("span", { key: "c" }, "有效期至 " + (s.expiresAt ? new Date(s.expiresAt).toLocaleString() : "永久")),
-									h("button", { key: "d", type: "button", "data-mesh-lan-act": "revoke", disabled: lanBusy, onClick: function () { onLanRevoke(s.fullId); }, style: { marginLeft: "auto" } }, "撤销"),
-								]);
-							}),
-						]) : null,
-						h("details", { key: "adv", style: { marginTop: 10, fontSize: 11.5 } }, [
-							h("summary", { key: "s", style: { cursor: "pointer" } }, "高级设置"),
-							h("div", { key: "g", style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8 } }, [
-								h("label", { key: "h", style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 } }, "对外地址", h("input", { key: "i", "data-mesh-lan-set": "hostOverride", value: lanCfg.hostOverride, placeholder: "https://mesh.example.com:8470", onChange: function (e) { onLanPatch("hostOverride", e.target.value); }, style: { width: 220, padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } })),
-								h("label", { key: "q", style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 } }, "二维码刷新", h("select", { key: "i", "data-mesh-lan-set": "qrTtlSec", value: lanCfg.qrTtlSec, onChange: function (e) { onLanPatch("qrTtlSec", e.target.value); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "30" }, "30 秒"), h("option", { value: "60" }, "60 秒（推荐）"), h("option", { value: "120" }, "2 分钟"))),
-								h("label", { key: "t", style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 } }, "会话有效期", h("select", { key: "i", "data-mesh-lan-set": "sessionTtlSec", value: lanCfg.sessionTtlSec, onChange: function (e) { onLanPatch("sessionTtlSec", e.target.value); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "3600" }, "1 小时"), h("option", { value: "28800" }, "8 小时（推荐）"), h("option", { value: "86400" }, "24 小时"), h("option", { value: "604800" }, "7 天"))),
-								h("label", { key: "m", style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 } }, "最大授权数", h("input", { key: "i", "data-mesh-lan-set": "maxSessions", value: lanCfg.maxSessions, inputMode: "numeric", onChange: function (e) { onLanPatch("maxSessions", e.target.value); }, style: { width: 64, padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } })),
-								h("label", { key: "n", style: { display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 } }, h("input", { key: "i", type: "checkbox", "data-mesh-lan-set": "neverExpire", checked: Boolean(lanCfg.neverExpire), onChange: function (e) { onLanPatch("neverExpire", e.target.checked); } }), "永不过期"),
-								h("button", { key: "b", type: "button", "data-mesh-lan-act": "save", disabled: lanBusy, onClick: onSaveLan }, "保存高级设置"),
-							]),
-						]),
-						lanMsg ? h("div", { key: "msg", "data-mesh-lan-msg": "1", style: { marginTop: 8, fontSize: 12, color: "#2e7d32" } }, lanMsg) : null,
-					]);
-				}
 				function onProbe(id) {
 					setBusy(true); setErr(""); setMsg("");
 					call("probe", { nodeId: id }).then(function (res) {
@@ -843,174 +928,6 @@ window.__ModuleLoader__.load({
 						else setErr("拉取对端日志失败（" + errText(res) + "）");
 					});
 				}
-				function statusOf(node) {
-					var st = node.revoked ? "revoked" : node.status || "unpaired";
-					if (st === "online") return { text: "在线", color: "var(--dsw-alias-state-success-primary, #2e7d32)" };
-					if (st === "invalid") return { text: "授权无效", color: "var(--dsw-alias-state-error-primary, #b3261e)" };
-					if (st === "pending") return { text: "未配对", color: "var(--dsw-alias-state-warn-primary, #8a6d1f)" };
-					if (st === "unreachable") return { text: "不可达", color: "var(--dsw-alias-state-error-primary, #b3261e)" };
-					if (st === "address-unavailable") return { text: "地址不可用", color: "var(--dsw-alias-state-error-primary, #b3261e)" };
-					if (st === "revoked") return { text: "已删除", color: "var(--dsw-alias-state-error-primary, #b3261e)" };
-					if (st === "unpaired") return { text: "未配对", color: "var(--dsw-alias-state-warn-primary, #8a6d1f)" };
-					if (st === "needs-pin") return { text: "待钉住指纹", color: "var(--dsw-alias-state-warn-primary, #8a6d1f)" };
-					if (st === "fingerprint-mismatch") return { text: "指纹不符", color: "var(--dsw-alias-state-error-primary, #b3261e)" };
-					if (st === "insecure") return { text: "被拒（明文）", color: "var(--dsw-alias-state-error-primary, #b3261e)" };
-					return { text: "离线", color: "var(--dsw-alias-label-tertiary, #8a8a8a)" };
-				}
-				function field(labelText, key, placeholder, extra) {
-					return h("label", { style: { display: "flex", flexDirection: "column", gap: 4, minWidth: 150, flex: "1 1 150px" } },
-						h("span", { style: { fontSize: 12, opacity: 0.7 } }, labelText),
-						h("input", Object.assign({ "data-mesh-field": key, value: form[key], placeholder: placeholder, onChange: function (e) { onForm(key, e.target.value); }, style: { padding: "6px 8px", border: "1px solid #ccc", borderRadius: 6, fontSize: 13 } }, extra || {})),
-					);
-				}
-				function addForm() {
-					var d = derived();
-					var ro = { padding: "6px 8px", border: "1px solid var(--dsw-alias-border-l2, #e2e2e2)", borderRadius: 6, fontSize: 12, background: "var(--dsw-alias-bg-layer-2, #f6f6f6)", color: "var(--dsw-alias-label-secondary, #555)", wordBreak: "break-all" };
-					return h("form", { "data-mesh-form": "add", onSubmit: function (e) { e.preventDefault(); onAdd(); }, style: { border: "1px solid var(--dsw-alias-border-l2, #ddd)", borderRadius: 10, padding: "14px 16px", marginTop: 14, background: "var(--dsw-alias-bg-layer-1)" } },
-						h("div", { style: { fontWeight: 600, marginBottom: 10 } }, "添加对端节点"),
-						h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap" } },
-							field("主机", "host", "如 peer.example.com 或对端 IP", { "data-mesh-required": "1" }),
-							field("端口", "port", DEFAULT_PORT, { inputMode: "numeric" }),
-							h("label", { style: { display: "flex", flexDirection: "column", gap: 4, minWidth: 110 } },
-								h("span", { style: { fontSize: 12, opacity: 0.7 } }, "协议"),
-								h("select", { "data-mesh-field": "protocol", value: form.protocol, onChange: function (e) { onForm("protocol", e.target.value); }, style: { padding: "6px 8px", border: "1px solid #ccc", borderRadius: 6, fontSize: 13 } },
-									h("option", { value: "auto" }, "自动（先 https 后 http）"),
-									h("option", { value: "https" }, "https"),
-									h("option", { value: "http" }, "http（明文）"),
-								),
-							),
-							field("名称", "label", "留空自动"),
-						),
-						/^(127\.|localhost$|\[::1\])/i.test(String(form.host || "").trim())
-							? h("div", { "data-mesh-loopback-hint": "1", style: { marginTop: 8, fontSize: 12, color: "var(--dsw-alias-state-warn-primary, #8a6d1f)" } }, "仅本机有效：回环地址只在本机可达，其他浏览器打不开；对端请填对方主机名或 IP。")
-							: null,
-						h("div", { style: { display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 10px", marginTop: 10, alignItems: "center" } },
-							h("span", { style: { fontSize: 12, opacity: 0.7 } }, "控制地址"),
-							h("div", { "data-mesh-derived": "controlBase", style: ro }, d ? d.controlBase : "填写主机后自动生成"),
-							h("span", { style: { fontSize: 12, opacity: 0.7 } }, "界面地址"),
-							h("div", { "data-mesh-derived": "viewUrl", style: ro }, d ? d.viewUrl : "填写主机后自动生成"),
-						),
-						h("button", { type: "button", "data-mesh-act": "toggle-advanced", onClick: function () { onForm("advanced", !form.advanced); }, style: { marginTop: 10, fontSize: 12 } }, form.advanced ? "收起高级" : "高级选项"),
-						form.advanced
-							? h("div", { "data-mesh-advanced": "1", style: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8 } },
-								field("对端标识", "peerId", "留空自动生成"),
-								field("自定义控制地址", "controlBase", "留空用推导值"),
-								field("自定义界面地址", "viewUrl", "留空用推导值"),
-							)
-							: null,
-						h("div", { style: { display: "flex", gap: 8, marginTop: 12 } },
-							h("button", { type: "submit", "data-mesh-act": "add-submit", disabled: busy }, busy ? "提交中…" : "添加"),
-							h("button", { type: "button", "data-mesh-act": "add-cancel", onClick: function () { setShowAdd(false); setErr(""); } }, "取消"),
-						),
-					);
-				}
-				function card(node) {
-					var id = node.id;
-					var status = statusOf(node);
-					var codeInfo = codes[id];
-					var invalid = node.status === "invalid";
-					return h("div", { "data-mesh-node": id, style: { border: "1px solid var(--dsw-alias-border-l2, #ddd)", borderRadius: 10, padding: "12px 14px", minWidth: 320, flex: "1 1 320px", background: "var(--dsw-alias-bg-layer-1)" } },
-						h("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-							h("input", { type: "checkbox", "data-mesh-select": id, checked: Boolean(sel[id]), onChange: function (e) { var n = copyObject(sel); n[id] = e.target.checked; setSel(n); } }),
-							h("span", { style: { width: 9, height: 9, borderRadius: "50%", background: status.color, display: "inline-block" } }),
-							renameId === id
-								? h("input", { "data-mesh-rename-input": id, value: renameDraft, onChange: function (e) { setRenameDraft(e.target.value); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6, fontSize: 13, width: 130 } })
-								: h("b", null, node.label),
-							renameId === id
-								? h("button", { type: "button", "data-mesh-act": "rename-save:" + id, disabled: busy || !renameDraft.trim(), onClick: function () { onRename(id, renameDraft); } }, "保存")
-								: h("button", { type: "button", "data-mesh-act": "rename:" + id, disabled: busy, onClick: function () { setRenameId(id); setRenameDraft(node.label); } }, "改名"),
-							h("span", { "data-mesh-status": id, style: { marginLeft: "auto", fontSize: 12, color: status.color } }, status.text),
-						),
-						h("div", { style: { fontSize: 12, opacity: 0.65, marginTop: 6, wordBreak: "break-all" } }, node.viewUrl || ("地址不可用" + (node.reportedAddress ? "（对端自报 " + node.reportedAddress + "，仅供参考）" : "")),
-							node.privateAddress ? h("span", { "data-mesh-private": "1", style: { marginLeft: 8, fontSize: 11, color: "var(--dsw-alias-state-warn-primary, #8a6d1f)" } }, "仅内网可达") : null,
-						),
-						h("div", { style: { fontSize: 11, opacity: 0.45, marginTop: 2, wordBreak: "break-all" } }, "控制 " + node.controlBase + " · 标识 " + node.peerId),
-						invalid ? h("div", { "data-mesh-invalid": "1", style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-state-error-primary, #b3261e)" } }, "授权无效，需重新配对") : null,
-						h("div", { "data-mesh-hint": id, style: { marginTop: 6, fontSize: 11, opacity: 0.7 } }, hintOf(node)),
-						node.lastProbe
-							? h("div", { "data-mesh-probe": id, "data-mesh-probe-state": node.lastProbe.reachable ? String(node.lastProbe.authorized || "unpaired") : "unreachable", style: { marginTop: 6, fontSize: 11, color: node.lastProbe.reachable && node.lastProbe.authorized === "authorized" ? "#2e7d32" : "#8a6d1f" } }, "最近测试：" + (node.lastProbe.reachable ? (node.lastProbe.authorized === "authorized" ? "已连接 · 授权有效" : node.lastProbe.authorized === "unauthorized" ? "已连接 · 未授权" : "可达 · 未配对") + " · " + String(node.lastProbe.latencyMs || 0) + "ms" : "不可达 · " + String(node.lastProbe.error || "")) + " · " + String(node.lastProbe.at || "").slice(11, 19) + "Z")
-							: null,
-						node.certFingerprint
-							? h("div", { "data-mesh-pin": id, "data-mesh-pin-state": node.pinned ? "pinned" : "unpinned", style: { marginTop: 6, fontSize: 11, opacity: 0.7, wordBreak: "break-all" } }, "证书指纹 " + String(node.certFingerprintPrefix || "") + " …" + (node.pinned ? "（已钉住）" : "（未钉住，请重新生成配对码）"))
-							: h("div", { "data-mesh-pin": id, "data-mesh-pin-state": "none", style: { marginTop: 6, fontSize: 11, opacity: 0.55 } }, String(node.protocol) === "https" ? "未记录证书指纹：点“生成配对码”时记录并与对端核对" : "明文 http：建议改用 https"),
-						h("div", { "data-mesh-address-source": node.addressSource || "legacy", style: { marginTop: 6, fontSize: 11, opacity: 0.72, wordBreak: "break-all" } },
-							(node.addressSource === "manual" ? "地址来源：手动（自动更新不会覆盖）" : node.addressSource === "observed" ? "地址来源：自动（对端 /health + 连接来源；旧 token 有效才写回）" : "地址来源：旧记录（按手动对待）")
-								+ (node.addressUpdatedAt ? " · 更新于 " + String(node.addressUpdatedAt).slice(0, 19).replace("T", " ") : "")
-								+ (node.lastAddressSync && (node.lastAddressSync.skipped || node.lastAddressSync.result) ? " · 最近同步：" + syncText(node.lastAddressSync) : ""),
-						),
-						addrEdit.id === id
-							? h("div", { "data-mesh-addr-edit": id, style: { marginTop: 8, border: "1px dashed var(--dsw-alias-border-l2, #ccc)", borderRadius: 8, padding: "8px 10px", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" } },
-								h("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11 } }, "主机", h("input", { "data-mesh-addr-field": "host", value: addrEdit.host, onChange: function (e) { var n = copyObject(addrEdit); n.host = e.target.value; setAddrEdit(n); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6, width: 150 } })),
-								h("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11 } }, "端口", h("input", { "data-mesh-addr-field": "port", value: addrEdit.port, inputMode: "numeric", onChange: function (e) { var n = copyObject(addrEdit); n.port = e.target.value; setAddrEdit(n); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6, width: 80 } })),
-								h("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11 } }, "协议", h("select", { "data-mesh-addr-field": "protocol", value: addrEdit.protocol, onChange: function (e) { var n = copyObject(addrEdit); n.protocol = e.target.value; setAddrEdit(n); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "https" }, "https"), h("option", { value: "http" }, "http（明文）"))),
-								h("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 11 } }, "来源", h("select", { "data-mesh-addr-field": "source", value: addrEdit.source, onChange: function (e) { var n = copyObject(addrEdit); n.source = e.target.value; setAddrEdit(n); }, style: { padding: "4px 6px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "manual" }, "手动（不被覆盖）"), h("option", { value: "observed" }, "自动（可被更新）"))),
-								h("button", { type: "button", "data-mesh-act": "addr-save:" + id, disabled: busy, onClick: function () { onAddrSave(id); } }, "保存地址"),
-								h("button", { type: "button", "data-mesh-act": "addr-cancel:" + id, onClick: function () { setAddrEdit({ id: "", host: "", port: "", protocol: "https", source: "manual" }); } }, "取消"),
-							)
-							: null,
-						trust[id] && (trust[id].changed || node.status === "fingerprint-mismatch")
-							? h("div", { "data-mesh-trust": id, "data-mesh-trust-state": trust[id].changed ? (trust[id].tokenAccepted ? "can-trust" : "token-rejected") : "unchanged", "data-mesh-trust-old": String(trust[id].oldPrefix || ""), "data-mesh-trust-new": String(trust[id].newPrefix || ""), style: { marginTop: 8, border: "1px solid var(--dsw-alias-state-warn-primary, #f0e0a8)", background: "var(--dsw-alias-bg-layer-2, #fff8e1)", borderRadius: 8, padding: "8px 10px", fontSize: 11 } },
-								h("div", { style: { fontWeight: 600 } }, trust[id].changed ? "对端证书已变化（旧 → 新）" : "证书未变化"),
-								h("div", { "data-mesh-trust-fp": "1", style: { marginTop: 3, wordBreak: "break-all", fontFamily: "monospace" } }, "旧 " + String(trust[id].oldPrefix || "-") + "…　新 " + String(trust[id].newPrefix || "-") + "…"),
-								h("div", { style: { marginTop: 3, opacity: 0.8 } }, trust[id].changed
-									? (trust[id].tokenAccepted ? "旧 token 仍被对端接受（200）：可显式信任新证书。" : "对端不认旧 token（" + String(trust[id].check || "401") + "）：强制信任被禁止，必须重新配对。")
-									: ""),
-								h("div", { style: { display: "flex", gap: 8, marginTop: 6 } },
-									h("button", { type: "button", "data-mesh-act": "trust-check:" + id, disabled: busy, onClick: function () { onTrustCheck(id); } }, "重新检查"),
-									h("button", { type: "button", "data-mesh-act": "trust-cert:" + id, disabled: busy || !(trust[id].changed && trust[id].tokenAccepted), onClick: function () { onTrustCert(id); } }, "信任新证书并连接"),
-								),
-							)
-							: null,
-						logs[id]
-							? h("div", { "data-mesh-logs": id, "data-mesh-logs-path": logs[id].path || "", "data-mesh-logs-size": String(logs[id].sizeBytes || 0), style: { marginTop: 8, border: "1px solid var(--dsw-alias-border-l2, #ddd)", borderRadius: 8, padding: "8px 10px", background: "var(--dsw-alias-bg-layer-2, #f6f6f6)", fontSize: 11 } },
-								h("div", { style: { opacity: 0.78, wordBreak: "break-all" } }, "对端日志 " + String(logs[id].path || "?") + " · " + fmtBytes(logs[id].sizeBytes) + " · 返回 " + String(logs[id].returned || 0) + " 行 · 只读 / 已脱敏 / 无命令面"),
-								h("div", { "data-mesh-logs-body": "1", style: { marginTop: 4, maxHeight: 200, overflow: "auto" } },
-									(logs[id].lines || []).slice(-60).map(function (l, i) { return h("div", { key: String(l.at || "") + i, style: { fontFamily: "monospace", fontSize: 10, lineHeight: 1.5, wordBreak: "break-all" } }, String(l.at || "").slice(11, 19) + " " + String(l.level || "") + " " + String(l.message || "")); }),
-									(logs[id].lines || []).length ? null : h("div", { style: { opacity: 0.6 } }, "（对端日志为空）"),
-								),
-								h("div", { style: { display: "flex", gap: 8, marginTop: 6 } },
-									h("button", { type: "button", "data-mesh-act": "logs-refresh:" + id, disabled: busy || logsBusy[id], onClick: function () { onLogs(id, logs[id].nextSince || ""); } }, "只拉新行"),
-									h("button", { type: "button", "data-mesh-act": "logs-close:" + id, onClick: function () { var n = copyObject(logs); delete n[id]; setLogs(n); } }, "关闭"),
-								),
-							)
-							: null,
-						h("div", { style: { display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" } },
-							h("button", { type: "button", "data-mesh-act": "open:" + id, disabled: busy, onClick: function () { onOpen(id); } }, "打开"),
-							h("button", { type: "button", "data-mesh-act": "probe:" + id, disabled: busy, onClick: function () { onProbe(id); } }, "测试连通"),
-							h("button", { type: "button", "data-mesh-act": "addr:" + id, disabled: busy, onClick: function () { startAddrEdit(node); } }, "改地址"),
-							node.addressSource === "manual" && node.peerId
-								? h("button", { type: "button", "data-mesh-act": "auto-addr:" + id, disabled: busy, onClick: function () { onAutoAddress(id); } }, "交给自动")
-								: null,
-							h("button", { type: "button", "data-mesh-act": "logs:" + id, disabled: busy || logsBusy[id], onClick: function () { onLogs(id, ""); } }, logsBusy[id] ? "拉取中…" : "对端日志"),
-							h("button", { type: "button", "data-mesh-act": "code:" + id, disabled: busy, onClick: function () { onCode(id); } }, "生成配对码"),
-							h("button", { type: "button", "data-mesh-act": "request:" + id, disabled: busy, onClick: function () { onRequest(id); } }, "请求对方确认"),
-							h("button", { type: "button", "data-mesh-act": "reconnect:" + id, disabled: busy, onClick: function () { onReconnect(id); } }, "重连"),
-							h("button", { type: "button", "data-mesh-act": "delete:" + id, disabled: busy, style: { marginLeft: "auto", color: "var(--dsw-alias-state-error-primary, #b3261e)" }, onClick: function () { onDelete(id); } }, "删除"),
-						),
-						codeInfo ? h("div", { "data-mesh-code-box": id, style: { marginTop: 8, fontSize: 13 } },
-							"配对码 ", h("code", { "data-mesh-code": id, style: { fontSize: 15, letterSpacing: 1 } }, codeInfo.code),
-							h("span", { style: { marginLeft: 8, fontSize: 11, opacity: 0.6 } }, String(codeInfo.displayAddress || ((codeInfo.host || "?") + ":" + (codeInfo.port || "?"))) + " · " + String(codeInfo.protocol || "")),
-							h("div", { "data-mesh-code-fp": id, style: { marginTop: 4, fontSize: 11, opacity: 0.75, wordBreak: "break-all" } }, "对端证书指纹 " + String(codeInfo.certFingerprintPrefix || "（无）") + " …（与对端“本机证书”前缀核对一致再提交）"),
-						) : null,
-						h("div", { style: { display: "flex", gap: 8, marginTop: 10 } },
-							h("input", { "data-mesh-input": id, value: inputs[id] || "", placeholder: "输入配对码", onChange: function (e) { var next = copyObject(inputs); next[id] = e.target.value; setInputs(next); }, style: { padding: "6px 8px", border: "1px solid #ccc", borderRadius: 6, width: 160 } }),
-							h("button", { type: "button", "data-mesh-act": "pair:" + id, disabled: busy || !String(inputs[id] || "").trim(), onClick: function () { onPair(id); } }, "提交配对"),
-						),
-					);
-				}
-				function pendingCard(p) {
-					return h("div", { "data-mesh-pending": p.id, style: { border: "1px solid var(--dsw-alias-state-warn-primary, #f0e0a8)", background: "var(--dsw-alias-bg-layer-2, #fff8e1)", borderRadius: 10, padding: "10px 14px", marginBottom: 8 } },
-						h("div", { style: { fontWeight: 600 } }, "配对请求（等待你确认）：" + String(p.label || "?")),
-						h("div", { style: { fontSize: 11, opacity: 0.7, marginTop: 4, wordBreak: "break-all" } }, "证书指纹 " + String(p.certFingerprintPrefix || "（未提供）") + " …"),
-						h("div", { style: { fontSize: 11, opacity: 0.6, marginTop: 2, wordBreak: "break-all" } }, "地址 " + (p.addressUnreliable ? "不可用（对端自报 " + String(p.reportedAddress || "-") + "，仅供参考）" : String(p.address || "-")) + " · 实例 " + String(p.fingerprint || "-")),
-						h("div", { style: { fontSize: 11, opacity: 0.6, marginTop: 4 } }, "确认前双方都显示未配对；拒绝则不会建立。同意前请核对上面的证书指纹前缀与对方本机证书一致。"),
-						h("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
-							h("button", { type: "button", "data-mesh-act": "approve:" + p.id, disabled: busy, onClick: function () { onApprove(p.id); } }, "同意并建立"),
-							h("button", { type: "button", "data-mesh-act": "reject:" + p.id, disabled: busy, onClick: function () { onReject(p.id); } }, "拒绝"),
-						),
-					);
-				}
-
 				var q = String(search || "").trim().toLowerCase();
 				var visible = nodes.filter(function (n) {
 					if (!q) return true;
@@ -1026,130 +943,632 @@ window.__ModuleLoader__.load({
 				var selCount = Object.keys(sel).filter(function (k) { return sel[k]; }).length;
 				var settings = view && view.settings;
 				var empty = view !== null && nodes.length === 0;
-				return h("div", { "data-mesh-panel": "1", style: { padding: "18px 22px", height: "100%", overflow: "auto", boxSizing: "border-box", background: "transparent" } },
-					h("div", { style: { display: "flex", alignItems: "baseline", gap: 12 } },
-						h("div", { style: { fontSize: 20, fontWeight: 600 } }, "多端互联"),
-						h("button", { type: "button", "data-mesh-act": "add", disabled: busy, onClick: function () { setShowAdd(!showAdd); setErr(""); }, style: { marginLeft: "auto" } }, showAdd ? "收起" : "添加节点"),
-					),
-					h("div", { style: { fontSize: 12, opacity: 0.65, margin: "4px 0 10px" } }, "双向配对 · 双方各显对方 · 打开为新标签页" + (selfInfo ? " · 本机 " + String(selfInfo.label || "") + "（" + String(selfInfo.instanceId || "") + "）" : "")),
-					listener
-						? h("div", { "data-mesh-listener": listener.ok ? "ok" : "error", "data-mesh-listener-code": listener.errorCode || "", style: { fontSize: 12, marginBottom: 6, color: listener.ok ? "#2e7d32" : "#b3261e" } },
-							listener.ok
-								? "本机监听 " + String(listener.protocol || "") + "://" + String(listener.bind) + ":" + String(listener.port) + " · 就绪" + (listener.certFingerprintPrefix ? " · 本机证书 " + String(listener.certFingerprintPrefix) + " …" : "") + (listener.hasLaunchToken ? "" : "（无 launch token，使用 .credentials.yaml 签名 cookie 反代）")
-								: h("span", null,
-									"本机监听 " + String(listener.protocol || "") + "://" + String(listener.bind) + ":" + String(listener.port) + " 失败：" + String(listener.error || "未知错误"),
-									h("button", { type: "button", "data-mesh-act": "retry-listen", disabled: busy, onClick: onRetryListen, style: { marginLeft: 8 } }, "重试监听"),
-								))
-						: null,
-					listener && listener.certFingerprint && String(listener.protocol) === "https"
-						? h("div", { "data-mesh-cert": listener.certFingerprintPrefix, style: { fontSize: 11, opacity: 0.6, marginBottom: 8, wordBreak: "break-all" } }, "本机证书指纹 " + String(listener.certFingerprintPrefix) + " …（自签，对端配对时按此钉住）"
-							+ (listener.certNotAfter ? " · 有效期至 " + String(listener.certNotAfter) : ""))
-						: null,
-					listener && String(listener.bind) === "0.0.0.0"
-						? h("div", { "data-mesh-risk": "1", style: { fontSize: 12, color: "#8a6d1f", background: "#fff8e1", border: "1px solid #f0e0a8", borderRadius: 8, padding: "6px 10px", marginBottom: 8 } }, "风险提示：监听 0.0.0.0 表示对局域网/所有网卡开放；请确认防火墙边界，并用 https + 指纹钉住，不要改回明文。")
-						: null,
-					listener && String(listener.protocol) === "http"
-						? h("div", { "data-mesh-insecure": "1", style: { fontSize: 12, color: "#b3261e", background: "#fdecea", border: "1px solid #f3c2bd", borderRadius: 8, padding: "6px 10px", marginBottom: 8 } }, "明文 http 已显式开启：配对码与 token 会以明文过网；默认应为 https（自签 + 指纹钉住）。")
-						: null,
-					view && view.limits
-						? h("div", { "data-mesh-limits": "1", style: { fontSize: 11, opacity: 0.65, marginBottom: 10 } }, "配对限流：同 IP 每分钟最多 " + String(view.limits.ipLimit) + " 次 · 同一配对码错 " + String(view.limits.codeMaxFails) + " 次作废 · 本分钟最高 " + String((view.limits.ipAttempts && view.limits.ipAttempts[0] && view.limits.ipAttempts[0].attempts) || 0) + " 次 · 已作废码 " + String(view.limits.lockedCodes) + " 个")
-						: null,
-					pending.length ? h("div", { "data-mesh-pending-list": "1", style: { marginBottom: 12 } }, pending.map(pendingCard)) : null,
-					h("div", { "data-mesh-settings": "1", style: { border: "1px solid var(--dsw-alias-border-l2, #ddd)", borderRadius: 10, padding: "10px 12px", marginBottom: 12, background: "var(--dsw-alias-bg-layer-1)" } },
-						h("div", { style: { fontSize: 13, fontWeight: 600, marginBottom: 8 } }, "本机设置", settings && settings.pending ? h("span", { "data-mesh-settings-pending": "1", style: { marginLeft: 8, fontSize: 11, color: "var(--dsw-alias-state-warn-primary, #8a6d1f)" } }, "未生效（当前 " + String(settings.active.protocol) + "://" + String(settings.active.bind) + ":" + String(settings.active.port) + "，见下方状态文件）") : null),
+
+				// ── 路线 B 基元助手：纵向表单卡唯一布局（cfg-section / cfg-fields / cfg-field / cfg-row）──
+				// 布尔一律 role=switch 的 cfg-switch（38x21，内核），不再用原生 checkbox；状态用 cfg-badge/cfg-status。
+				function cfgSection(key, attrs, children) {
+					return h("div", Object.assign({ className: "cfg-section", key: key }, attrs || {}), children);
+				}
+				function cfgField(key, attrs, children) {
+					return h("div", Object.assign({ className: "cfg-field", key: key }, attrs || {}), children);
+				}
+				function cfgHead(key, label, right) {
+					return h("div", { className: "cfg-head", key: key }, [
+						h("span", { className: "cfg-label", key: "l" }, label),
+						right || null
+					]);
+				}
+				function cfgSwitch(key, checked, onToggle, label, attrs) {
+					return h("button", Object.assign({
+						key: key, type: "button", role: "switch",
+						"aria-checked": checked ? "true" : "false",
+						"aria-label": label, className: "cfg-switch",
+						onClick: onToggle
+					}, attrs || {}));
+				}
+				function cfgBtn(key, act, text, opts) {
+					var o = opts || {};
+					var cls = "cfg-btn cfg-btn-sm" + (o.variant ? " " + o.variant : "");
+					return h("button", Object.assign({
+						key: key, type: "button", "data-mesh-act": act, className: cls,
+						disabled: o.disabled !== undefined ? o.disabled : busy,
+						onClick: o.onClick
+					}, o.attrs || {}), text);
+				}
+				function statusOf(node) {
+					var st = node.revoked ? "revoked" : node.status || "unpaired";
+					if (st === "online") return { text: "在线", tone: "ok" };
+					if (st === "invalid") return { text: "授权无效", tone: "error" };
+					if (st === "pending") return { text: "未配对", tone: "warn" };
+					if (st === "unreachable") return { text: "不可达", tone: "error" };
+					if (st === "address-unavailable") return { text: "地址不可用", tone: "error" };
+					if (st === "revoked") return { text: "已删除", tone: "error" };
+					if (st === "unpaired") return { text: "未配对", tone: "warn" };
+					if (st === "needs-pin") return { text: "待钉住指纹", tone: "warn" };
+					if (st === "fingerprint-mismatch") return { text: "指纹不符", tone: "error" };
+					if (st === "insecure") return { text: "被拒（明文）", tone: "error" };
+					return { text: "离线", tone: "muted" };
+				}
+
+				/** 本机监听：状态行 cfg-row（状态点 + 监听地址 + 证书/失败原因），异常时行内重试。 */
+				function listenerSection() {
+					if (!listener) return null;
+					var okL = Boolean(listener.ok);
+					var certLine = listener.certFingerprint && String(listener.protocol) === "https"
+						? h("div", { className: "cfg-row-d", key: "cert", "data-mesh-cert": listener.certFingerprintPrefix }, "本机证书指纹 " + String(listener.certFingerprintPrefix) + " …（自签，对端配对时按此钉住）" + (listener.certNotAfter ? " · 有效期至 " + String(listener.certNotAfter) : ""))
+						: null;
+					return cfgSection("listener", null, [
+						h("div", { className: "cfg-section-head", key: "head" }, [
+							h("span", { className: "cfg-section-t", key: "t" }, "本机监听"),
+							h("span", {
+								className: "cfg-badge", key: "b",
+								"data-tone": okL ? "ok" : "error",
+								"data-mesh-listener": okL ? "ok" : "error",
+								"data-mesh-listener-code": listener.errorCode || ""
+							}, okL ? "就绪" : "异常")
+						]),
+						h("div", { className: "cfg-row", key: "row" }, [
+							h("span", { className: "mesh-dot", key: "dot", "data-tone": okL ? "ok" : "error", "aria-hidden": "true" }),
+							h("div", { className: "cfg-row-main", key: "main" }, [
+								h("div", { className: "cfg-row-t", key: "t" }, okL
+									? "本机监听 " + String(listener.protocol || "") + "://" + String(listener.bind) + ":" + String(listener.port) + " · 就绪" + (listener.hasLaunchToken ? "" : "（无 launch token，使用 .credentials.yaml 签名 cookie 反代）")
+									: "本机监听 " + String(listener.protocol || "") + "://" + String(listener.bind) + ":" + String(listener.port) + " 失败：" + String(listener.error || "未知错误")),
+								certLine
+							]),
+							okL ? null : h("button", { key: "retry", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "retry-listen", disabled: busy, onClick: onRetryListen }, "重试监听")
+						]),
+						listener && String(listener.bind) === "0.0.0.0"
+							? h("div", { className: "cfg-note", "data-tone": "warn", key: "risk", "data-mesh-risk": "1" }, "风险提示：监听 0.0.0.0 表示对局域网/所有网卡开放；请确认防火墙边界，并用 https + 指纹钉住，不要改回明文。")
+							: null,
+						listener && String(listener.protocol) === "http"
+							? h("div", { className: "cfg-note", "data-tone": "warn", key: "insecure", "data-mesh-insecure": "1" }, "明文 http 已显式开启：配对码与 token 会以明文过网；默认应为 https（自签 + 指纹钉住）。")
+							: null,
+						view && view.limits
+							? h("p", { className: "cfg-hint", key: "limits", "data-mesh-limits": "1" }, "配对限流：同 IP 每分钟最多 " + String(view.limits.ipLimit) + " 次 · 同一配对码错 " + String(view.limits.codeMaxFails) + " 次作废 · 本分钟最高 " + String((view.limits.ipAttempts && view.limits.ipAttempts[0] && view.limits.ipAttempts[0].attempts) || 0) + " 次 · 已作废码 " + String(view.limits.lockedCodes) + " 个")
+							: null
+					]);
+				}
+
+				/** 配对请求：纵向常驻（路线 B 不折叠），每条 = cfg-field + 同意/拒绝按钮。 */
+				function pendingCard(p) {
+					return cfgField("p" + p.id, { "data-mesh-pending": p.id }, [
+						h("div", { className: "cfg-head", key: "h" }, [
+							h("span", { className: "cfg-label", key: "l" }, "配对请求（等待你确认）：" + String(p.label || "?")),
+							h("span", { className: "cfg-badge", "data-tone": "warn", key: "b" }, "待确认")
+						]),
+						h("p", { className: "cfg-hint", key: "fp" }, "证书指纹 " + String(p.certFingerprintPrefix || "（未提供）") + " …"),
+						h("p", { className: "cfg-hint", key: "addr" }, "地址 " + (p.addressUnreliable ? "不可用（对端自报 " + String(p.reportedAddress || "-") + "，仅供参考）" : String(p.address || "-")) + " · 实例 " + String(p.fingerprint || "-")),
+						h("p", { className: "cfg-hint", key: "note" }, "确认前双方都显示未配对；拒绝则不会建立。同意前请核对上面的证书指纹前缀与对方本机证书一致。"),
+						h("div", { className: "cfg-head", key: "act" }, [
+							h("button", { key: "a", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "approve:" + p.id, disabled: busy, onClick: function () { onApprove(p.id); } }, "同意并建立"),
+							h("button", { key: "r", type: "button", className: "cfg-btn cfg-btn-danger", "data-mesh-act": "reject:" + p.id, disabled: busy, onClick: function () { onReject(p.id); } }, "拒绝")
+						])
+					]);
+				}
+
+				function pendingSection() {
+					if (!pending.length) return null;
+					return cfgSection("pending", { "data-mesh-pending-list": "1" }, [
+						h("div", { className: "cfg-section-head", key: "head" }, [
+							h("span", { className: "cfg-section-t", key: "t" }, "配对请求"),
+							h("span", { className: "cfg-section-meta", key: "m" }, "等待你确认 " + String(pending.length) + " 条")
+						]),
+						h("div", { className: "cfg-fields", key: "f" }, pending.map(pendingCard))
+					]);
+				}
+
+				/** 本机设置：监听端口/bind/协议/并发/GUI 端口/对外地址 + 配对确认（cfg-switch），底部动作条保存。 */
+				function settingsSection() {
+					var stPending = settings && settings.pending;
+					return cfgSection("settings", { "data-mesh-settings": "1" }, [
+						h("div", { className: "cfg-section-head", key: "head" }, [
+							h("span", { className: "cfg-section-t", key: "t" }, "本机设置"),
+							stPending
+								? h("span", { className: "cfg-section-meta", key: "meta", "data-mesh-settings-pending": "1" }, "未生效（当前 " + String(settings.active.protocol) + "://" + String(settings.active.bind) + ":" + String(settings.active.port) + "，见下方状态文件）")
+								: null
+						]),
 						view && view.listener && !view.listener.canProxyGui
-							? h("div", { "data-mesh-token-missing": "1", style: { fontSize: 11, color: "#8a6d1f", marginBottom: 8, wordBreak: "break-all" } }, "既无 launch token 也无 browser-session 密钥：打开对端将直连（中继不可用）。已查 token 路径：" + ((view.listener.launchTokenSearched || []).join("；") || "无候选路径"))
+							? h("p", { className: "cfg-hint", key: "tok0", "data-mesh-token-missing": "1" }, "既无 launch token 也无 browser-session 密钥：打开对端将直连（中继不可用）。已查 token 路径：" + ((view.listener.launchTokenSearched || []).join("；") || "无候选路径"))
 							: view && view.listener && !view.listener.hasLaunchToken
-								? h("div", { "data-mesh-token-missing": "0", style: { fontSize: 11, opacity: 0.6, marginBottom: 8 } }, "无 launch token：反代使用 .credentials.yaml 的签名 cookie（自动，不落盘、不入日志）")
+								? h("p", { className: "cfg-hint", key: "tok1", "data-mesh-token-missing": "0" }, "无 launch token：反代使用 .credentials.yaml 的签名 cookie（自动，不落盘、不入日志）")
 								: null,
 						view && view.state
-							? h("div", { "data-mesh-state-file": view.state.file || "", "data-mesh-state-writable": view.state.writable ? "1" : "0", style: { fontSize: 11, opacity: 0.7, marginBottom: 8, wordBreak: "break-all", color: view.state.writable ? "inherit" : "var(--dsw-alias-state-error-primary, #b3261e)" } },
-								"状态文件 " + String(view.state.file || "（无路径）") + " · " + (view.state.writable ? "可写" : "不可写：" + String(view.state.writeError || "未知")) + (view.state.homeSource === "homedir-fallback" ? "（未设 DSH_HOME，已用家目录兜底）" : "") + (view.state.lastSaveError ? " · 上次保存失败：" + String(view.state.lastSaveError) : ""))
+							? h("p", {
+								className: "cfg-hint", key: "state",
+								"data-mesh-state-file": view.state.file || "",
+								"data-mesh-state-writable": view.state.writable ? "1" : "0",
+								"data-tone": view.state.writable ? "muted" : "error"
+							}, "状态文件 " + String(view.state.file || "（无路径）") + " · " + (view.state.writable ? "可写" : "不可写：" + String(view.state.writeError || "未知")) + (view.state.homeSource === "homedir-fallback" ? "（未设 DSH_HOME，已用家目录兜底）" : "") + (view.state.lastSaveError ? " · 上次保存失败：" + String(view.state.lastSaveError) : ""))
 							: null,
-						h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" } },
-							h("label", { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12 } }, "监听端口", h("input", { "data-mesh-set": "port", value: cfg.port, inputMode: "numeric", onChange: function (e) { var n = copyObject(cfg); n.port = e.target.value; dirtyRef.current = true; setCfg(n); }, style: { width: 90, padding: "5px 6px", border: "1px solid #ccc", borderRadius: 6 } })),
-							h("label", { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12 } }, "bind", h("select", { "data-mesh-set": "bind", value: cfg.bind, onChange: function (e) { var n = copyObject(cfg); n.bind = e.target.value; dirtyRef.current = true; setCfg(n); }, style: { padding: "5px 6px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "0.0.0.0" }, "0.0.0.0（对外）"), h("option", { value: "127.0.0.1" }, "127.0.0.1（仅本机）"))),
-							h("label", { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12 } }, "默认协议", h("select", { "data-mesh-set": "protocol", value: cfg.protocol, onChange: function (e) { var n = copyObject(cfg); n.protocol = e.target.value; dirtyRef.current = true; setCfg(n); }, style: { padding: "5px 6px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "https" }, "https（自签，推荐）"), h("option", { value: "http" }, "http（明文，不推荐）"))),
-							h("label", { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12 } }, "并发上限", h("input", { "data-mesh-set": "maxConcurrency", value: cfg.maxConcurrency, inputMode: "numeric", onChange: function (e) { var n = copyObject(cfg); n.maxConcurrency = e.target.value; dirtyRef.current = true; setCfg(n); }, style: { width: 80, padding: "5px 6px", border: "1px solid #ccc", borderRadius: 6 } })),
-							h("label", { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12 } }, "GUI 端口（反代）", h("input", { "data-mesh-set": "guiPort", value: cfg.guiPort, inputMode: "numeric", placeholder: "0=自动", onChange: function (e) { var n = copyObject(cfg); n.guiPort = e.target.value; dirtyRef.current = true; setCfg(n); }, style: { width: 80, padding: "5px 6px", border: "1px solid #ccc", borderRadius: 6 } })),
-							h("label", { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, flex: "1 1 220px" } }, "本机对外地址（publicBase）", h("input", { "data-mesh-set": "publicBase", value: cfg.publicBase || "", placeholder: "https://mesh.example.com（留空=不配置）", onChange: function (e) { var n = copyObject(cfg); n.publicBase = e.target.value; dirtyRef.current = true; setCfg(n); }, style: { padding: "5px 6px", border: "1px solid #ccc", borderRadius: 6 } })),
-							h("label", { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, flex: "1 1 100%" } },
-								h("span", null, "配对确认"),
-								h("label", { style: { display: "flex", alignItems: "center", gap: 6, fontWeight: 400 } },
-									h("input", { type: "checkbox", "data-mesh-set": "autoApprove", checked: Boolean(cfg.autoApprove), onChange: function (e) { var n = copyObject(cfg); n.autoApprove = e.target.checked; dirtyRef.current = true; setCfg(n); } }),
-									"配对码直接通过（跳过对方确认，默认关）",
-								),
-							),
-							h("button", { type: "button", "data-mesh-act": "save-settings", disabled: busy, onClick: onSaveSettings }, "保存设置"),
-						),
-						String(cfg.bind) === "0.0.0.0"
-							? h("div", { "data-mesh-bind-warn": "1", style: { marginTop: 8, fontSize: 12, color: "#8a6d1f" } }, "将监听所有网卡：确认只在可信网络暴露，并保持 https。")
+						h("div", { className: "cfg-fields", key: "fields" }, [
+							cfgField("port", null, [
+								cfgHead("h", "监听端口", h("input", {
+									key: "i", className: "cfg-input", "data-mesh-set": "port", value: cfg.port, inputMode: "numeric",
+									onChange: function (e) { var n = copyObject(cfg); n.port = e.target.value; dirtyRef.current = true; setCfg(n); }
+								}))
+							]),
+							cfgField("bind", null, [
+								cfgHead("h", "bind", h("select", {
+									key: "i", className: "cfg-select mesh-select", "data-mesh-set": "bind", value: cfg.bind,
+									onChange: function (e) { var n = copyObject(cfg); n.bind = e.target.value; dirtyRef.current = true; setCfg(n); }
+								}, [h("option", { key: "a", value: "0.0.0.0" }, "0.0.0.0（对外）"), h("option", { key: "b", value: "127.0.0.1" }, "127.0.0.1（仅本机）")]))
+							]),
+							cfgField("protocol", null, [
+								cfgHead("h", "默认协议", h("select", {
+									key: "i", className: "cfg-select mesh-select", "data-mesh-set": "protocol", value: cfg.protocol,
+									onChange: function (e) { var n = copyObject(cfg); n.protocol = e.target.value; dirtyRef.current = true; setCfg(n); }
+								}, [h("option", { key: "a", value: "https" }, "https（自签，推荐）"), h("option", { key: "b", value: "http" }, "http（明文，不推荐）")]))
+							]),
+							cfgField("maxConcurrency", null, [
+								cfgHead("h", "并发上限", h("input", {
+									key: "i", className: "cfg-input", "data-mesh-set": "maxConcurrency", value: cfg.maxConcurrency, inputMode: "numeric",
+									onChange: function (e) { var n = copyObject(cfg); n.maxConcurrency = e.target.value; dirtyRef.current = true; setCfg(n); }
+								}))
+							]),
+							cfgField("guiPort", null, [
+								cfgHead("h", "GUI 端口（反代）", h("input", {
+									key: "i", className: "cfg-input", "data-mesh-set": "guiPort", value: cfg.guiPort, inputMode: "numeric", placeholder: "0=自动",
+									onChange: function (e) { var n = copyObject(cfg); n.guiPort = e.target.value; dirtyRef.current = true; setCfg(n); }
+								}))
+							]),
+							cfgField("publicBase", null, [
+								cfgHead("h", "本机对外地址（publicBase）", h("input", {
+									key: "i", className: "cfg-input mesh-wide", "data-mesh-set": "publicBase", value: cfg.publicBase || "", placeholder: "https://mesh.example.com（留空=不配置）",
+									onChange: function (e) { var n = copyObject(cfg); n.publicBase = e.target.value; dirtyRef.current = true; setCfg(n); }
+								}))
+							]),
+							cfgField("autoApprove", null, [
+								h("div", { className: "cfg-head", key: "h" }, [
+									h("span", { className: "cfg-label", key: "l" }, "配对确认"),
+									h("span", { className: "cfg-switch-line", key: "s" }, [
+										cfgSwitch("sw", Boolean(cfg.autoApprove), function () { var n = copyObject(cfg); n.autoApprove = !cfg.autoApprove; dirtyRef.current = true; setCfg(n); }, "配对码直接通过（跳过对方确认，默认关）", { "data-mesh-set": "autoApprove" }),
+										h("span", { key: "x" }, cfg.autoApprove ? "开" : "关")
+									])
+								]),
+								h("p", { className: "cfg-hint", key: "d" }, "配对码直接通过（跳过对方确认，默认关）")
+							])
+						]),
+						h("div", { className: "cfg-actions", key: "actions" }, [
+							cfg.bind === "0.0.0.0"
+								? h("span", { className: "cfg-status", "data-tone": "warn", "data-mesh-bind-warn": "1", key: "bw" }, "将监听所有网卡：确认只在可信网络暴露，并保持 https。")
+								: null,
+							cfg.protocol === "http"
+								? h("span", { className: "cfg-status", "data-tone": "error", "data-mesh-proto-warn": "1", key: "pw" }, "将关闭 TLS：配对码与 token 明文传输，仅用于排障并尽快改回 https。")
+								: null,
+							h("button", { key: "save", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "save-settings", disabled: busy, onClick: onSaveSettings }, "保存设置")
+						])
+					]);
+				}
+
+				/** 手机局域网访问：开关（cfg-switch）、地址、二维码（.mesh-qr 保留既有自绘 SVG）、只读手机会话列表（cfg-list/cfg-row）、高级设置常驻。 */
+				function lanSection() {
+					if (!view || !view.lan) return null;
+					var L = view.lan;
+					var sessions = L.sessions || [];
+					var qr = lanQr;
+					var addr = L.base && L.base.url ? L.base.url + "（" + (L.base.source === "override" ? "手填" : "自动探测") + "）" : "未探测到局域网地址，请在高级设置填写对外地址";
+					return cfgSection("lan", { "data-mesh-lan": "1", "data-mesh-lan-enabled": L.enabled ? "1" : "0" }, [
+						h("div", { className: "cfg-section-head", key: "head" }, [
+							h("span", { className: "cfg-section-t", key: "t" }, "手机局域网访问"),
+							h("span", { className: "cfg-switch-line", key: "sw" }, [
+								cfgSwitch("sw", Boolean(lanCfg.enabled), onToggleLan, "手机局域网访问", { "data-mesh-lan-set": "enabled", disabled: lanBusy }),
+								h("span", { key: "x" }, lanCfg.enabled ? "已开启" : "未开启")
+							])
+						]),
+						h("p", { className: "cfg-hint", key: "desc" }, "同一局域网内扫码打开本机完整界面；二维码一次性且每分钟刷新，换到 cookie 后免扫，来源 IP 变化会失效。"),
+						(L.warnings || []).map(function (w, i) {
+							return h("div", { key: "w" + i, className: "cfg-note", "data-tone": "warn", "data-mesh-lan-warn": "1" }, String(w));
+						}),
+						h("p", { className: "cfg-plain", key: "addr" }, "访问地址：" + addr),
+						L.enabled
+							? h("div", { className: "cfg-head", key: "qrzone" }, [
+								// 二维码：保留既有自绘 SVG（服务端 qrcode-generator 生成后整段注入，本包不引第三方 QR 库）。
+								// 具名类 .mesh-qr 供 owner 规则（尺寸 170x170 / 去白底容器）使用；二维码样式不进内核标记段。
+								qr && qr.svg
+									? h("div", { className: "mesh-qr", key: "qr", "data-mesh-lan-qr": "1", dangerouslySetInnerHTML: { __html: qr.svg } })
+									: h("div", { className: "mesh-qr cfg-empty", key: "noqr", "aria-hidden": "true" }, "点右侧按钮生成二维码"),
+								h("div", { className: "cfg-row-main", key: "side" }, [
+									h("p", { className: "cfg-hint", key: "u", "data-mesh-lan-url": qr ? qr.url : "" }, qr ? qr.url : "二维码每 60 秒自动刷新，旧码立即作废"),
+									h("div", { className: "cfg-head", key: "act" }, [
+										h("button", { key: "g", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-lan-act": "qr", disabled: lanBusy, onClick: onLanQr }, qr ? "刷新二维码" : "生成二维码"),
+										h("button", { key: "r", type: "button", className: "cfg-btn", "data-mesh-lan-act": "revoke-all", disabled: lanBusy || !sessions.length, onClick: function () { onLanRevoke("all"); } }, "撤销全部手机")
+									]),
+									h("p", { className: "cfg-hint", key: "n" }, "手机拿到的是完整 owner 权限；仅限可信局域网，换网络或 IP 后需重新扫码。")
+								])
+							])
 							: null,
-						String(cfg.protocol) === "http"
-							? h("div", { "data-mesh-proto-warn": "1", style: { marginTop: 6, fontSize: 12, color: "#b3261e" } }, "将关闭 TLS：配对码与 token 明文传输，仅用于排障并尽快改回 https。")
+						sessions.length
+							? cfgField("sessions", null, [
+								h("span", { className: "cfg-label", key: "l" }, "已授权手机（" + sessions.length + "）"),
+								h("div", { className: "cfg-list", key: "list" }, sessions.map(function (s) {
+									return h("div", { key: "s" + s.id, className: "cfg-row", "data-mesh-lan-session": s.id }, [
+										h("div", { className: "cfg-row-main", key: "m" }, [
+											h("div", { className: "cfg-row-t", key: "a" }, "手机 " + String(s.id) + " · IP " + String(s.ip)),
+											h("div", { className: "cfg-row-d", key: "b" }, "有效期至 " + (s.expiresAt ? new Date(s.expiresAt).toLocaleString() : "永久"))
+										]),
+										h("button", { key: "d", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-lan-act": "revoke", disabled: lanBusy, onClick: function () { onLanRevoke(s.fullId); } }, "撤销")
+									]);
+								}))
+							])
 							: null,
-					),
-					lanPanel(),
-					h("div", { "data-mesh-toolbar": "1", style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 } },
-						h("input", { "data-mesh-search": "1", value: search, placeholder: "搜索名称或地址", onChange: function (e) { setSearch(e.target.value); }, style: { padding: "6px 8px", border: "1px solid #ccc", borderRadius: 6, width: 180 } }),
-						h("select", { "data-mesh-sort": "1", value: sort, onChange: function (e) { setSort(e.target.value); }, style: { padding: "6px 8px", border: "1px solid #ccc", borderRadius: 6 } }, h("option", { value: "name" }, "按名称"), h("option", { value: "status" }, "按状态")),
-						h("button", { type: "button", "data-mesh-act": "refresh", disabled: busy, onClick: function () { refresh(); } }, "刷新"),
-						selCount ? h("button", { type: "button", "data-mesh-act": "delete-selected", disabled: busy, style: { color: "var(--dsw-alias-state-error-primary, #b3261e)" }, onClick: onBatchDelete }, "删除所选（" + selCount + "）") : null,
-					),
-					err ? h("div", { "data-mesh-error": "1", style: { background: "var(--dsw-alias-bg-layer-2, #fdecea)", color: "var(--dsw-alias-state-error-primary, #b3261e)", border: "1px solid var(--dsw-alias-state-error-primary, #f3c2bd)", borderRadius: 8, padding: "8px 10px", marginBottom: 12, fontSize: 13 } }, err) : null,
-					msg ? h("div", { "data-mesh-msg": "1", "data-mesh-open-state": openState || "", style: { background: "var(--dsw-alias-bg-layer-2, #e8f5e9)", color: "var(--dsw-alias-state-success-primary, #2e7d32)", border: "1px solid var(--dsw-alias-state-success-primary, #c8e6c9)", borderRadius: 8, padding: "8px 10px", marginBottom: 12, fontSize: 13 } }, msg) : null,
+						h("div", { className: "cfg-fields", key: "adv" }, [
+							h("div", { className: "cfg-section-head", key: "ah" }, [
+								h("span", { className: "cfg-section-t", key: "t" }, "高级设置"),
+								h("span", { className: "cfg-section-meta", key: "m" }, "保存后即时生效")
+							]),
+							cfgField("hostOverride", null, [
+								cfgHead("h", "对外地址", h("input", {
+									key: "i", className: "cfg-input mesh-wide", "data-mesh-lan-set": "hostOverride", value: lanCfg.hostOverride, placeholder: "https://mesh.example.com:8470",
+									onChange: function (e) { onLanPatch("hostOverride", e.target.value); }
+								}))
+							]),
+							cfgField("qrTtlSec", null, [
+								cfgHead("h", "二维码刷新", h("select", {
+									key: "i", className: "cfg-select mesh-select", "data-mesh-lan-set": "qrTtlSec", value: lanCfg.qrTtlSec,
+									onChange: function (e) { onLanPatch("qrTtlSec", e.target.value); }
+								}, [h("option", { key: "a", value: "30" }, "30 秒"), h("option", { key: "b", value: "60" }, "60 秒（推荐）"), h("option", { key: "c", value: "120" }, "2 分钟")]))
+							]),
+							cfgField("sessionTtlSec", null, [
+								cfgHead("h", "会话有效期", h("select", {
+									key: "i", className: "cfg-select mesh-select", "data-mesh-lan-set": "sessionTtlSec", value: lanCfg.sessionTtlSec,
+									onChange: function (e) { onLanPatch("sessionTtlSec", e.target.value); }
+								}, [h("option", { key: "a", value: "3600" }, "1 小时"), h("option", { key: "b", value: "28800" }, "8 小时（推荐）"), h("option", { key: "c", value: "86400" }, "24 小时"), h("option", { key: "d", value: "604800" }, "7 天")]))
+							]),
+							cfgField("maxSessions", null, [
+								cfgHead("h", "最大授权数", h("input", {
+									key: "i", className: "cfg-input", "data-mesh-lan-set": "maxSessions", value: lanCfg.maxSessions, inputMode: "numeric",
+									onChange: function (e) { onLanPatch("maxSessions", e.target.value); }
+								}))
+							]),
+							cfgField("neverExpire", null, [
+								h("div", { className: "cfg-head", key: "h" }, [
+									h("span", { className: "cfg-label", key: "l" }, "永不过期"),
+									h("span", { className: "cfg-switch-line", key: "s" }, [
+										cfgSwitch("sw", Boolean(lanCfg.neverExpire), function () { onLanPatch("neverExpire", !lanCfg.neverExpire); }, "永不过期", { "data-mesh-lan-set": "neverExpire", disabled: lanBusy }),
+										h("span", { key: "x" }, lanCfg.neverExpire ? "开" : "关")
+									])
+								])
+							]),
+							h("div", { className: "cfg-actions", key: "save" }, [
+								lanMsg ? h("span", { className: "cfg-status", "data-tone": "ok", "data-mesh-lan-msg": "1", key: "msg" }, lanMsg) : null,
+								h("button", { key: "b", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-lan-act": "save", disabled: lanBusy, onClick: onSaveLan }, "保存高级设置")
+							])
+						])
+					]);
+				}
+
+				/** 添加对端节点：纵向 cfg-fields（高级选项常驻可见，取消原折叠）。 */
+				function addForm() {
+					var d = derived();
+					return h("form", {
+						key: "add", className: "cfg-section", "data-mesh-form": "add",
+						onSubmit: function (e) { e.preventDefault(); onAdd(); }
+					}, [
+						h("div", { className: "cfg-section-head", key: "head" }, [
+							h("span", { className: "cfg-section-t", key: "t" }, "添加对端节点")
+						]),
+						h("div", { className: "cfg-fields", key: "fields" }, [
+							cfgField("host", null, [
+								cfgHead("h", "主机", h("input", {
+									key: "i", className: "cfg-input mesh-wide", "data-mesh-field": "host", "data-mesh-required": "1", value: form.host, placeholder: "如 peer.example.com 或对端 IP",
+									onChange: function (e) { onForm("host", e.target.value); }
+								}))
+							]),
+							cfgField("port", null, [
+								cfgHead("h", "端口", h("input", {
+									key: "i", className: "cfg-input", "data-mesh-field": "port", value: form.port, placeholder: DEFAULT_PORT, inputMode: "numeric",
+									onChange: function (e) { onForm("port", e.target.value); }
+								}))
+							]),
+							cfgField("protocol", null, [
+								cfgHead("h", "协议", h("select", {
+									key: "i", className: "cfg-select mesh-select", "data-mesh-field": "protocol", value: form.protocol,
+									onChange: function (e) { onForm("protocol", e.target.value); }
+								}, [h("option", { key: "a", value: "auto" }, "自动（先 https 后 http）"), h("option", { key: "b", value: "https" }, "https"), h("option", { key: "c", value: "http" }, "http（明文）")]))
+							]),
+							cfgField("label", null, [
+								cfgHead("h", "名称", h("input", {
+									key: "i", className: "cfg-input mesh-wide", "data-mesh-field": "label", value: form.label, placeholder: "留空自动",
+									onChange: function (e) { onForm("label", e.target.value); }
+								}))
+							]),
+							/^(127\.|localhost$|\[::1\])/i.test(String(form.host || "").trim())
+								? h("div", { className: "cfg-note", "data-tone": "warn", key: "loop", "data-mesh-loopback-hint": "1" }, "仅本机有效：回环地址只在本机可达，其他浏览器打不开；对端请填对方主机名或 IP。")
+								: null,
+							cfgField("derived", null, [
+								h("div", { className: "cfg-head", key: "ctrl" }, [
+									h("span", { className: "cfg-label", key: "l" }, "控制地址"),
+									h("span", { className: "cfg-plain", "data-mesh-derived": "controlBase", key: "v" }, d ? d.controlBase : "填写主机后自动生成")
+								]),
+								h("div", { className: "cfg-head", key: "view" }, [
+									h("span", { className: "cfg-label", key: "l" }, "界面地址"),
+									h("span", { className: "cfg-plain", "data-mesh-derived": "viewUrl", key: "v" }, d ? d.viewUrl : "填写主机后自动生成")
+								])
+							]),
+							// 高级选项：路线 B 取消折叠，常驻可见；载荷键仅在填写时提交（语义不变）。
+							cfgField("advanced", { "data-mesh-advanced": "1" }, [
+								h("span", { className: "cfg-label", key: "l" }, "高级选项"),
+								h("div", { className: "cfg-head", key: "peer" }, [
+									h("span", { className: "cfg-label", key: "l" }, "对端标识"),
+									h("input", { key: "i", className: "cfg-input mesh-wide", "data-mesh-field": "peerId", value: form.peerId, placeholder: "留空自动生成", onChange: function (e) { onForm("peerId", e.target.value); } })
+								]),
+								h("div", { className: "cfg-head", key: "cb" }, [
+									h("span", { className: "cfg-label", key: "l" }, "自定义控制地址"),
+									h("input", { key: "i", className: "cfg-input mesh-wide", "data-mesh-field": "controlBase", value: form.controlBase, placeholder: "留空用推导值", onChange: function (e) { onForm("controlBase", e.target.value); } })
+								]),
+								h("div", { className: "cfg-head", key: "vu" }, [
+									h("span", { className: "cfg-label", key: "l" }, "自定义界面地址"),
+									h("input", { key: "i", className: "cfg-input mesh-wide", "data-mesh-field": "viewUrl", value: form.viewUrl, placeholder: "留空用推导值", onChange: function (e) { onForm("viewUrl", e.target.value); } })
+								])
+							])
+						]),
+						h("div", { className: "cfg-actions", key: "acts" }, [
+							h("button", { key: "s", type: "submit", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "add-submit", disabled: busy }, busy ? "提交中…" : "添加"),
+							h("button", { key: "c", type: "button", className: "cfg-btn", "data-mesh-act": "add-cancel", onClick: function () { setShowAdd(false); setErr(""); } }, "取消")
+						])
+					]);
+				}
+
+				/** 单台对端 = 纵向配对卡：状态行 cfg-row（状态点/设备名/连接态/最近心跳）+ 字段卡 + 配对码输入 + 动作条。 */
+				function card(node) {
+					var id = node.id;
+					var status = statusOf(node);
+					var codeInfo = codes[id];
+					var invalid = node.status === "invalid";
+					var probe = node.lastProbe;
+					var lastBeat = probe && probe.at ? String(probe.at).slice(11, 19) + "Z" : "";
+					var trustInfo = trust[id];
+					return h("div", { className: "cfg-section", key: "node-" + id, "data-mesh-node": id }, [
+						// 状态行：状态点 + 设备名 + 连接态（cfg-badge）+ 最近心跳
+						h("div", { className: "cfg-row", key: "status" }, [
+							h("span", { className: "mesh-dot", key: "dot", "data-tone": status.tone, "aria-hidden": "true" }),
+							h("div", { className: "cfg-row-main", key: "main" }, [
+								renameId === id
+									? h("input", { key: "rn", className: "cfg-input", "data-mesh-rename-input": id, value: renameDraft, "aria-label": "节点名称", onChange: function (e) { setRenameDraft(e.target.value); } })
+									: h("div", { className: "cfg-row-t", key: "t" }, node.label),
+								h("div", { className: "cfg-row-d", key: "d" }, [
+									h("span", { className: "cfg-badge", key: "b", "data-tone": status.tone, "data-mesh-status": id }, status.text),
+									h("span", { key: "hb" }, " · 最近心跳 " + (lastBeat || "—") + " · 控制 " + String(node.controlBase) + " · 标识 " + String(node.peerId))
+								])
+							]),
+							renameId === id
+								? h("button", { key: "rs", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "rename-save:" + id, disabled: busy || !renameDraft.trim(), onClick: function () { onRename(id, renameDraft); } }, "保存")
+								: h("button", { key: "r", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "rename:" + id, disabled: busy, onClick: function () { setRenameId(id); setRenameDraft(node.label); } }, "改名"),
+							h("span", { className: "cfg-switch-line", key: "sel" }, [
+								cfgSwitch("s", Boolean(sel[id]), function () { var n = copyObject(sel); n[id] = !sel[id]; setSel(n); }, "选择此节点", { "data-mesh-select": id }),
+								h("span", { key: "x" }, "选择")
+							])
+						]),
+						h("div", { className: "cfg-fields", key: "fields" }, [
+							cfgField("url", null, [
+								h("div", { className: "cfg-head", key: "h" }, [
+									h("span", { className: "cfg-label", key: "l" }, "界面地址"),
+									node.privateAddress ? h("span", { className: "cfg-badge", "data-tone": "warn", key: "p", "data-mesh-private": "1" }, "仅内网可达") : null
+								]),
+								h("div", { className: "cfg-plain", key: "v" }, (node.viewUrl || ("地址不可用" + (node.reportedAddress ? "（对端自报 " + node.reportedAddress + "，仅供参考）" : ""))))
+							]),
+							cfgField("hint", null, [
+								h("p", { className: "cfg-hint", "data-mesh-hint": id }, hintOf(node))
+							]),
+							invalid ? h("div", { className: "cfg-note", "data-tone": "warn", key: "inv", "data-mesh-invalid": "1" }, "授权无效，需重新配对") : null,
+							probe
+								? cfgField("probe", { "data-mesh-probe": id, "data-mesh-probe-state": probe.reachable ? String(probe.authorized || "unpaired") : "unreachable" }, [
+									h("div", { className: "cfg-head", key: "h" }, [
+										h("span", { className: "cfg-label", key: "l" }, "最近测试"),
+										h("span", { className: "cfg-badge", key: "b", "data-tone": probe.reachable && probe.authorized === "authorized" ? "ok" : "warn" }, probe.reachable ? (probe.authorized === "authorized" ? "已连接 · 授权有效" : probe.authorized === "unauthorized" ? "已连接 · 未授权" : "可达 · 未配对") : "不可达")
+									]),
+									h("p", { className: "cfg-hint", key: "d" }, (probe.reachable ? "" : "错误 " + String(probe.error || "") + " · ") + "延迟 " + String(probe.latencyMs || 0) + "ms · " + String(probe.at || "").slice(11, 19) + "Z")
+								])
+								: null,
+							node.certFingerprint
+								? cfgField("pin", { "data-mesh-pin": id, "data-mesh-pin-state": node.pinned ? "pinned" : "unpinned" }, [
+									h("div", { className: "cfg-head", key: "h" }, [
+										h("span", { className: "cfg-label", key: "l" }, "证书指纹"),
+										h("span", { className: "cfg-badge", key: "b", "data-tone": node.pinned ? "ok" : "warn" }, node.pinned ? "已钉住" : "未钉住")
+									]),
+									h("span", { className: "cfg-code", key: "fp" }, String(node.certFingerprintPrefix || "") + " …"),
+									h("p", { className: "cfg-hint", key: "d" }, node.pinned ? "已钉住对端证书指纹；指纹变化需重新确认。" : "未钉住，请重新生成配对码并与对端核对指纹。")
+								])
+								: cfgField("pin", { "data-mesh-pin": id, "data-mesh-pin-state": "none" }, [
+									h("p", { className: "cfg-hint" }, String(node.protocol) === "https" ? "未记录证书指纹：点“生成配对码”时记录并与对端核对" : "明文 http：建议改用 https")
+								]),
+							cfgField("src", null, [
+								h("p", { className: "cfg-hint", "data-mesh-address-source": node.addressSource || "legacy" },
+									(node.addressSource === "manual" ? "地址来源：手动（自动更新不会覆盖）" : node.addressSource === "observed" ? "地址来源：自动（对端 /health + 连接来源；旧 token 有效才写回）" : "地址来源：旧记录（按手动对待）")
+										+ (node.addressUpdatedAt ? " · 更新于 " + String(node.addressUpdatedAt).slice(0, 19).replace("T", " ") : "")
+										+ (node.lastAddressSync && (node.lastAddressSync.skipped || node.lastAddressSync.result) ? " · 最近同步：" + syncText(node.lastAddressSync) : ""))
+							]),
+							addrEdit.id === id
+								? cfgField("addr", { "data-mesh-addr-edit": id }, [
+									h("span", { className: "cfg-label", key: "l" }, "改地址"),
+									cfgHead("host", "主机", h("input", { key: "i", className: "cfg-input mesh-wide", "data-mesh-addr-field": "host", value: addrEdit.host, onChange: function (e) { var n = copyObject(addrEdit); n.host = e.target.value; setAddrEdit(n); } })),
+									cfgHead("port", "端口", h("input", { key: "i", className: "cfg-input", "data-mesh-addr-field": "port", value: addrEdit.port, inputMode: "numeric", onChange: function (e) { var n = copyObject(addrEdit); n.port = e.target.value; setAddrEdit(n); } })),
+									cfgHead("protocol", "协议", h("select", { key: "i", className: "cfg-select mesh-select", "data-mesh-addr-field": "protocol", value: addrEdit.protocol, onChange: function (e) { var n = copyObject(addrEdit); n.protocol = e.target.value; setAddrEdit(n); } }, [h("option", { key: "a", value: "https" }, "https"), h("option", { key: "b", value: "http" }, "http（明文）")])),
+									cfgHead("source", "来源", h("select", { key: "i", className: "cfg-select mesh-select", "data-mesh-addr-field": "source", value: addrEdit.source, onChange: function (e) { var n = copyObject(addrEdit); n.source = e.target.value; setAddrEdit(n); } }, [h("option", { key: "a", value: "manual" }, "手动（不被覆盖）"), h("option", { key: "b", value: "observed" }, "自动（可被更新）")])),
+									h("div", { className: "cfg-head", key: "act" }, [
+										h("button", { key: "s", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "addr-save:" + id, disabled: busy, onClick: function () { onAddrSave(id); } }, "保存地址"),
+										h("button", { key: "c", type: "button", className: "cfg-btn", "data-mesh-act": "addr-cancel:" + id, onClick: function () { setAddrEdit({ id: "", host: "", port: "", protocol: "https", source: "manual" }); } }, "取消")
+									])
+								])
+								: null,
+							trustInfo && (trustInfo.changed || node.status === "fingerprint-mismatch")
+								? h("div", {
+									className: "cfg-note", "data-tone": "warn", key: "trust",
+									"data-mesh-trust": id,
+									"data-mesh-trust-state": trustInfo.changed ? (trustInfo.tokenAccepted ? "can-trust" : "token-rejected") : "unchanged",
+									"data-mesh-trust-old": String(trustInfo.oldPrefix || ""),
+									"data-mesh-trust-new": String(trustInfo.newPrefix || "")
+								}, [
+									h("div", { key: "t" }, trustInfo.changed ? "对端证书已变化（旧 → 新）" : "证书未变化"),
+									h("div", { className: "cfg-code", key: "fp", "data-mesh-trust-fp": "1" }, "旧 " + String(trustInfo.oldPrefix || "-") + "…　新 " + String(trustInfo.newPrefix || "-") + "…"),
+									h("div", { key: "d" }, trustInfo.changed
+										? (trustInfo.tokenAccepted ? "旧 token 仍被对端接受（200）：可显式信任新证书。" : "对端不认旧 token（" + String(trustInfo.check || "401") + "）：强制信任被禁止，必须重新配对。")
+										: ""),
+									h("div", { className: "cfg-head", key: "act" }, [
+										h("button", { key: "c", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "trust-check:" + id, disabled: busy, onClick: function () { onTrustCheck(id); } }, "重新检查"),
+										h("button", { key: "s", type: "button", className: "cfg-btn cfg-btn-sm cfg-btn-primary", "data-mesh-act": "trust-cert:" + id, disabled: busy || !(trustInfo.changed && trustInfo.tokenAccepted), onClick: function () { onTrustCert(id); } }, "信任新证书并连接")
+									])
+								])
+								: null,
+							logs[id]
+								? cfgField("logs", { "data-mesh-logs": id, "data-mesh-logs-path": logs[id].path || "", "data-mesh-logs-size": String(logs[id].sizeBytes || 0) }, [
+									h("div", { className: "cfg-head", key: "h" }, [
+										h("span", { className: "cfg-label", key: "l" }, "对端日志"),
+										h("span", { className: "cfg-badge", "data-tone": "neutral", key: "b" }, "只读 · 已脱敏")
+									]),
+									h("p", { className: "cfg-hint", key: "p" }, "对端日志 " + String(logs[id].path || "?") + " · " + fmtBytes(logs[id].sizeBytes) + " · 返回 " + String(logs[id].returned || 0) + " 行 · 只读 / 已脱敏 / 无命令面"),
+									// 只读对端日志列表：cfg-list/cfg-row（保留只读语义与 data-mesh-logs-body 锚点，行内不加交互）
+									h("div", { className: "cfg-list mesh-log-body", key: "list", "data-mesh-logs-body": "1" },
+										(logs[id].lines || []).slice(-60).map(function (l, i) {
+											return h("div", { key: String(l.at || "") + i, className: "cfg-row" },
+												h("div", { className: "cfg-row-main mesh-log-line" }, String(l.at || "").slice(11, 19) + " " + String(l.level || "") + " " + String(l.message || "")));
+										}).concat((logs[id].lines || []).length ? [] : [h("div", { key: "empty", className: "cfg-row" }, h("div", { className: "cfg-row-main cfg-row-d" }, "（对端日志为空）"))])
+									),
+									h("div", { className: "cfg-head", key: "act" }, [
+										h("button", { key: "r", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "logs-refresh:" + id, disabled: busy || logsBusy[id], onClick: function () { onLogs(id, logs[id].nextSince || ""); } }, "只拉新行"),
+										h("button", { key: "c", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "logs-close:" + id, onClick: function () { var n = copyObject(logs); delete n[id]; setLogs(n); } }, "关闭")
+									])
+								])
+								: null
+						]),
+						// 配对卡：配对码展示 + 配对码输入（cfg-input）+ 提交配对（主操作）
+						h("div", { className: "cfg-fields", key: "pair" }, [
+							cfgField("pairbox", null, [
+								h("div", { className: "cfg-head", key: "h" }, [
+									h("span", { className: "cfg-label", key: "l" }, "配对码"),
+									h("span", { className: "cfg-badge", "data-tone": "accent", key: "b" }, "双向配对")
+								]),
+								codeInfo
+									? h("div", { key: "code", "data-mesh-code-box": id }, [
+										h("div", { className: "cfg-head", key: "c" }, [
+											h("span", { className: "cfg-label", key: "l" }, "本端配对码"),
+											h("code", { key: "v", className: "cfg-code mesh-code", "data-mesh-code": id }, codeInfo.code)
+										]),
+										h("p", { className: "cfg-plain", key: "a" }, String(codeInfo.displayAddress || ((codeInfo.host || "?") + ":" + (codeInfo.port || "?"))) + " · " + String(codeInfo.protocol || "")),
+										h("p", { className: "cfg-hint", key: "fp", "data-mesh-code-fp": id }, "对端证书指纹 " + String(codeInfo.certFingerprintPrefix || "（无）") + " …（与对端“本机证书”前缀核对一致再提交）")
+									])
+									: h("p", { className: "cfg-hint", key: "nocode" }, "尚未生成配对码；点下方“生成配对码”，与对端核对证书指纹后再输入对方配对码提交。"),
+								h("div", { className: "cfg-head", key: "input" }, [
+									h("input", {
+										key: "i", className: "cfg-input", "data-mesh-input": id, value: inputs[id] || "", placeholder: "输入配对码",
+										onChange: function (e) { var next = copyObject(inputs); next[id] = e.target.value; setInputs(next); }
+									}),
+									h("button", { key: "p", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "pair:" + id, disabled: busy || !String(inputs[id] || "").trim(), onClick: function () { onPair(id); } }, "提交配对")
+								])
+							])
+						]),
+						// 动作条：打开/测试连通/改地址/对端日志/生成配对码/请求确认/重连 + 删除（危险）
+						h("div", { className: "cfg-actions", key: "acts" }, [
+							cfgBtn("open", "open:" + id, "打开", { onClick: function () { onOpen(id); } }),
+							cfgBtn("probe", "probe:" + id, "测试连通", { onClick: function () { onProbe(id); } }),
+							cfgBtn("addr", "addr:" + id, "改地址", { onClick: function () { startAddrEdit(node); } }),
+							node.addressSource === "manual" && node.peerId
+								? cfgBtn("auto", "auto-addr:" + id, "交给自动", { onClick: function () { onAutoAddress(id); } })
+								: null,
+							cfgBtn("logs", "logs:" + id, logsBusy[id] ? "拉取中…" : "对端日志", { onClick: function () { onLogs(id, ""); }, disabled: busy || logsBusy[id] }),
+							cfgBtn("code", "code:" + id, "生成配对码", { onClick: function () { onCode(id); } }),
+							cfgBtn("request", "request:" + id, "请求对方确认", { onClick: function () { onRequest(id); } }),
+							cfgBtn("reconnect", "reconnect:" + id, "重连", { onClick: function () { onReconnect(id); } }),
+							cfgBtn("delete", "delete:" + id, "删除", { variant: "cfg-btn-danger", onClick: function () { onDelete(id); } })
+						])
+					]);
+				}
+
+				return h("div", {
+					className: "cfg-card", key: "card",
+					"data-mesh-panel": "1", "data-mesh-root": "1", "data-cfg-root": "@ericality/dsh-mesh-panel"
+				}, [
+					h("p", { className: "cfg-intro", key: "intro" }, "双向配对 · 双方各显对方 · 打开为新标签页" + (selfInfo ? " · 本机 " + String(selfInfo.label || "") + "（" + String(selfInfo.instanceId || "") + "）" : "")),
+					err ? h("p", { className: "cfg-status", "data-tone": "error", key: "err", "data-mesh-error": "1" }, err) : null,
+					msg ? h("p", { className: "cfg-status", "data-tone": "ok", key: "msg", "data-mesh-msg": "1", "data-mesh-open-state": openState || "" }, msg) : null,
 					fallbackState
-						? h("div", { "data-mesh-fallback": "1", "data-mesh-fallback-url": fallbackState.url || "", "data-mesh-fallback-reason": fallbackState.reason || "", style: { background: "var(--dsw-alias-bg-layer-2, #fff8e1)", border: "1px solid var(--dsw-alias-state-warn-primary, #f0e0a8)", borderRadius: 8, padding: "8px 10px", marginBottom: 12, fontSize: 12 } },
-							h("div", { style: { fontWeight: 600 } }, "目标地址"),
-							h("div", { "data-mesh-fallback-link": "1", style: { marginTop: 3, wordBreak: "break-all", fontFamily: "monospace", fontSize: 11 } }, fallbackState.url || "（无可用地址）"),
-							h("div", { style: { marginTop: 3, opacity: 0.8 } }, fallbackState.reason || ""),
-							h("div", { style: { display: "flex", gap: 8, marginTop: 6 } },
-								h("button", { type: "button", "data-mesh-act": "copy-url", disabled: !fallbackState.url, onClick: onCopyUrl }, "复制链接"),
-								h("button", { type: "button", "data-mesh-act": "open-here", disabled: !fallbackState.url, onClick: onOpenHere }, "在当前页打开"),
-								h("button", { type: "button", "data-mesh-act": "open-embed", disabled: !fallbackState.url, onClick: onOpenEmbed }, "在本页内嵌打开"),
-							),
-						)
+						? h("div", { className: "cfg-note", "data-tone": "warn", key: "fallback", "data-mesh-fallback": "1", "data-mesh-fallback-url": fallbackState.url || "", "data-mesh-fallback-reason": fallbackState.reason || "" }, [
+							h("div", { key: "t" }, "目标地址"),
+							h("div", { className: "cfg-code", key: "link", "data-mesh-fallback-link": "1" }, fallbackState.url || "（无可用地址）"),
+							h("div", { key: "r" }, fallbackState.reason || ""),
+							h("div", { className: "cfg-head", key: "act" }, [
+								h("button", { key: "c", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "copy-url", disabled: !fallbackState.url, onClick: onCopyUrl }, "复制链接"),
+								h("button", { key: "o", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "open-here", disabled: !fallbackState.url, onClick: onOpenHere }, "在当前页打开"),
+								h("button", { key: "e", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "open-embed", disabled: !fallbackState.url, onClick: onOpenEmbed }, "在本页内嵌打开")
+							])
+						])
 						: null,
-					view === null
-						? h("div", { style: { opacity: 0.6, fontSize: 13 } }, "加载中…")
-						: empty
-							? h("div", { "data-mesh-empty": "1", style: { display: "flex", alignItems: "center", gap: 12, border: "1px dashed var(--dsw-alias-border-l2, #ccc)", borderRadius: 10, padding: "18px 20px", background: "var(--dsw-alias-bg-layer-1)" } },
-								h("div", { style: { fontSize: 13, opacity: 0.8 } }, "尚未添加对端节点。"),
-								h("button", { type: "button", "data-mesh-act": "add-empty", onClick: function () { setShowAdd(true); setErr(""); } }, "添加节点"),
-							)
-							: h("div", { "data-mesh-card-grid": "1", style: { display: "flex", gap: 12, flexWrap: "wrap" } }, visible.length ? visible.map(card) : h("div", { "data-mesh-nomatch": "1", style: { fontSize: 13, opacity: 0.7 } }, "没有匹配的节点")),
+					listenerSection(),
+					pendingSection(),
+					settingsSection(),
+					lanSection(),
+					cfgSection("nodes", null, [
+						h("div", { className: "cfg-section-head", key: "head" }, [
+							h("span", { className: "cfg-section-t", key: "t" }, "对端节点"),
+							h("span", { className: "cfg-section-meta", key: "m" }, view === null ? "读取中…" : "共 " + nodes.length + " 台" + (selCount ? " · 已选 " + selCount : "")),
+							h("button", { key: "add", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "add", disabled: busy, onClick: function () { setShowAdd(!showAdd); setErr(""); } }, showAdd ? "收起" : "添加节点")
+						]),
+						h("div", { className: "cfg-field mesh-toolbar", key: "tb", "data-mesh-toolbar": "1" }, [
+							h("div", { className: "cfg-head", key: "row" }, [
+								h("input", { key: "s", className: "cfg-input mesh-search", "data-mesh-search": "1", value: search, placeholder: "搜索名称或地址", onChange: function (e) { setSearch(e.target.value); } }),
+								h("select", { key: "o", className: "cfg-select mesh-select", "data-mesh-sort": "1", value: sort, onChange: function (e) { setSort(e.target.value); } }, [h("option", { key: "a", value: "name" }, "按名称"), h("option", { key: "b", value: "status" }, "按状态")]),
+								h("button", { key: "r", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "refresh", disabled: busy, onClick: function () { refresh(); } }, "刷新"),
+								selCount ? h("button", { key: "d", type: "button", className: "cfg-btn cfg-btn-sm cfg-btn-danger", "data-mesh-act": "delete-selected", disabled: busy, onClick: onBatchDelete }, "删除所选（" + selCount + "）") : null
+							])
+						]),
+						view === null
+							? h("p", { className: "cfg-empty", key: "load" }, "加载中…")
+							: empty
+								? h("div", { className: "cfg-empty", key: "empty", "data-mesh-empty": "1" }, [
+									h("span", { key: "t" }, "尚未添加对端节点。"),
+									h("button", { key: "a", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "add-empty", onClick: function () { setShowAdd(true); setErr(""); } }, "添加节点")
+								])
+								: null
+					]),
+					!empty && view !== null
+						? h("div", { className: "cfg-fields", key: "grid", "data-mesh-card-grid": "1" },
+							visible.length
+								? visible.map(card)
+								: [h("p", { key: "nomatch", className: "cfg-empty", "data-mesh-nomatch": "1" }, "没有匹配的节点")])
+						: null,
 					showAdd ? addForm() : null,
 					embedState
-						? h("div", { "data-mesh-embed": "1", "data-mesh-embed-url": embedState.url || "", style: { marginTop: 12, border: "1px solid var(--dsw-alias-border-l2, #ddd)", borderRadius: 10, padding: 10, background: "var(--dsw-alias-bg-layer-1)" } },
-							h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 8, fontSize: 12 } },
-								h("span", null, "内嵌打开（外部窗口不可用）：" + String(embedState.url || "")),
-								h("button", { type: "button", "data-mesh-act": "embed-close", onClick: function () { setEmbedState(null); }, style: { marginLeft: "auto" } }, "关闭内嵌"),
-							),
-							h("iframe", { "data-mesh-embed-frame": "1", src: embedState.url || "about:blank", title: "mesh-embed", style: { width: "100%", height: "72vh", border: "0", borderRadius: 8, background: "#fff" } }),
-						)
+						? cfgSection("embed", { "data-mesh-embed": "1", "data-mesh-embed-url": embedState.url || "" }, [
+							h("div", { className: "cfg-section-head", key: "h" }, [
+								h("span", { className: "cfg-section-t", key: "t" }, "内嵌打开"),
+								h("button", { key: "c", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-act": "embed-close", onClick: function () { setEmbedState(null); } }, "关闭内嵌")
+							]),
+							h("p", { className: "cfg-hint", key: "u" }, "外部窗口不可用，已在面板内嵌打开：" + String(embedState.url || "")),
+							h("iframe", { key: "f", className: "mesh-embed-frame", "data-mesh-embed-frame": "1", src: embedState.url || "about:blank", title: "mesh-embed" })
+						])
 						: null,
-					h("details", { "data-mesh-diag": "1", style: { marginTop: 10, fontSize: 11, opacity: 0.8 } },
-						h("summary", { style: { cursor: "pointer" } }, "诊断（中继/凭据）"),
-						h("div", { style: { marginTop: 6, wordBreak: "break-all", fontFamily: "monospace", fontSize: 10, lineHeight: 1.5 } },
-							"client=" + CLIENT_VERSION + " guiPort=" + String(listener && listener.guiPort || "?") + " canProxy=" + String(listener && listener.canProxyGui) + " hasToken=" + String(listener && listener.hasLaunchToken) + " hasSecret=" + String(listener && listener.hasBrowserSecret) + " relay=" + String(view && view.relay && view.relay.ok) + "/" + String(view && view.relay && view.relay.localPort ? ("local:" + view.relay.localPort) : (view && view.relay && view.relay.reason || "-")) + (view && view.relay && view.relay.stale ? "（旧实例路由，需停用/启用或重启）" : ""),
-							h("div", { "data-mesh-diag-log": "1", style: { maxHeight: 160, overflowY: "auto", marginTop: 4, paddingRight: 4 } },
-								(view && view.relay && view.relay.log ? view.relay.log.slice(-20).map(function (l) { return h("div", { key: l.at + l.message }, String(l.at).slice(11, 19) + " " + String(l.level) + " " + String(l.message)); }) : h("div", null, "（暂无中继日志）")),
-							),
-						),
-					),
-					h("div", { "data-mesh-version": "1", "data-mesh-server-version": String((view && view.version) || ""), "data-mesh-client-version": CLIENT_VERSION, style: { marginTop: 14, fontSize: 11, opacity: 0.55 } }, "服务端 v" + String((view && view.version) || "?") + " / 客户端 v" + CLIENT_VERSION + " · compat=" + String((compat && compat.state) || "-")),
-				);
+					cfgSection("diag", { "data-mesh-diag": "1" }, [
+						h("div", { className: "cfg-section-head", key: "h" }, [
+							h("span", { className: "cfg-section-t", key: "t" }, "诊断（中继/凭据）")
+						]),
+						h("p", { className: "cfg-code", key: "line" },
+							"client=" + CLIENT_VERSION + " guiPort=" + String((listener && listener.guiPort) || "?") + " canProxy=" + String(listener && listener.canProxyGui) + " hasToken=" + String(listener && listener.hasLaunchToken) + " hasSecret=" + String(listener && listener.hasBrowserSecret) + " relay=" + String(view && view.relay && view.relay.ok) + "/" + String(view && view.relay && view.relay.localPort ? ("local:" + view.relay.localPort) : ((view && view.relay && view.relay.reason) || "-")) + (view && view.relay && view.relay.stale ? "（旧实例路由，需停用/启用或重启）" : "")),
+						h("div", { className: "cfg-list mesh-log-body", key: "log", "data-mesh-diag-log": "1" },
+							view && view.relay && view.relay.log
+								? view.relay.log.slice(-20).map(function (l) { return h("div", { key: l.at + l.message, className: "cfg-row" }, h("div", { className: "cfg-row-main mesh-log-line" }, String(l.at).slice(11, 19) + " " + String(l.level) + " " + String(l.message))); })
+								: h("div", { className: "cfg-row" }, h("div", { className: "cfg-row-main cfg-row-d" }, "（暂无中继日志）")))
+					]),
+					h("p", {
+						className: "cfg-hint", key: "ver",
+						"data-mesh-version": "1",
+						"data-mesh-server-version": String((view && view.version) || ""),
+						"data-mesh-client-version": CLIENT_VERSION
+					}, "服务端 v" + String((view && view.version) || "?") + " / 客户端 v" + CLIENT_VERSION + " · compat=" + String((compat && compat.state) || "-"))
+				]);
 			}
 
 			injectPageCss();
+			injectSettingsKernelCss();
 			// mesh 的 inject 面不含 locale ⇒ 字典注册与文案绑定都做存在性守卫，缺基本面用内置中文兜底
 			var MESH_PANEL_TEXT = { "page.title": "多端互联", "page.sub": "多台设备配对成只读互联面板", "entry.label": "在左侧栏显示入口", "entry.menu": "多端互联", "entry.desc": "关闭后左栏不显示本页入口；关闭的入口收进左侧栏「更多」菜单" };
 			try { if (ctx.locale && typeof ctx.locale.register === "function") ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-mesh: panel dictionaries"); } catch (e) { /* 无 locale 基本面 ⇒ 中文兜底 */ }
 			var entryRuntime = createEntryRuntime(ctx, function (key) { try { if (ctx.locale && typeof ctx.locale.bind === "function") return ctx.locale.bind(PANEL_NS)(key); } catch (e) { /* 回落 */ } return MESH_PANEL_TEXT[key] || key; });
 			var MeshEntrySwitch = makeEntrySwitch(entryRuntime);
-			var MeshPageWrapped = makeSwitchWrap(MeshPanel, MeshEntrySwitch);
+			var MeshPageBody = makeSwitchWrap(MeshPanel, MeshEntrySwitch);
+			// P4 路线 B：启用 P1 页壳（dsh-pp-page/dsh-pp-head），设置面主体在 dsh-pp-body 内。
+			var MeshPage = makePanelPage(entryRuntime, MeshPageBody, MeshIcon);
 			syncSidebarEntry(ctx, entryRuntime, { id: PP_PANEL_ID, order: PP_PANEL_ORDER, ns: PANEL_NS, icon: MeshIcon, menuRow: makeEntryMenuRow(MeshIcon, ctx) });
-			ctx.slots.inject("main", function () { return ctx.slots.register({ name: "main", key: PP_PANEL_ID, inject: function () { return { pageT: entryRuntime.t, entryT: entryRuntime.t }; } }, MeshPageWrapped); });
+			ctx.slots.inject("main", function () { return ctx.slots.register({ name: "main", key: PP_PANEL_ID, inject: function () { return { pageT: entryRuntime.t, entryT: entryRuntime.t }; } }, MeshPage); });
 			// panellist 注册改由 syncSidebarEntry 按 ui.sidebarEntry 运行期注册/注销（2026-11-27 插件统一优化）
 		}
 

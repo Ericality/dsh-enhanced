@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-mesh-panel 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.6.3] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P4：启用 P1 已备统一页壳（dsh-pp-page/head），主体改 cfg-card[data-mesh-root] 纵向 cfg-section 唯一布局；配对卡每台对端一个 cfg-section（cfg-row 状态行、cfg-badge 连接态、cfg-input 配对码、cfg-btn-primary/btn-danger、cfg-hint/cfg-note）；只读对端日志与手机会话改 cfg-list/cfg-row（锚点与撤销行为保留）；四处布尔改 cfg-switch(role=switch)；删除两处 details、添加表单高级折叠、动态 responsive style 与全部行内 style；二维码保留服务端 SVG（.mesh-qr 具名类）；owner 18 条全前缀；accent scheme-b mesh #0a7d86/#0ca3af。客户端版本常量同步 0.6.3；功能、配置键与 RPC 端点不变。
+
 ## [0.6.2] - 2026-12-06
 
 ### 修复

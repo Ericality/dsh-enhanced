@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-fileserve 的版本变更。版本记录依据公开 registry 发布时间、私有分发安装包与仓库记录，格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.7.5] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P4：设置面全部迁 cfg 基元，纵向五个 cfg-section（运行状态、取链接、公开分享区、设置、安全说明）：运行状态改 cfg-list 键值行与 cfg-badge、取链接 cfg-field/cfg-input/cfg-seg/cfg-btn-primary 与结果 cfg-list/cfg-code、公开分享 cfg-list/cfg-row/cfg-btn-sm、设置 cfg-input/cfg-btn/cfg-status/cfg-code、说明 cfg-note；删旧 dsh-fs-facts/setting/files/seg 基础规则；owner 仅留聊天工具卡与动态文件选择器具名例外；accent scheme-b fileserve #0577b4/#069be9。功能、配置键与 RPC 端点不变；页壳标记段保持 P1 版。
+
 ## [0.7.4] - 2026-12-06
 
 ### 修复

@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-notify 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.14] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P4（docs/协作任务/插件样式统一/计划.md#e.）：设置面按路线 B 改纵向 cfg-section（渠道与设备、模板库、路由、状态、高级），删除五 Tab 与抽屉/遮罩/底部保存条机制；设备表与路由改 cfg-table/cfg-row，模板库改 cfg-list/cfg-fields，全部控件迁 cfg-input/cfg-select/cfg-switch(role=switch)/cfg-btn/cfg-btn-primary/cfg-btn-danger/cfg-status/cfg-note/cfg-empty/cfg-code；owner 规则 49 条加 .cfg-card[data-nt-root] 前缀；accent scheme-b notify #038250/#09a96a。原 armed 语义补「无 details 祖先时挂载即武装一次」，恢复既有保存态；RPC 端点、载荷键、type 路由语义与 i18n 字典不变。
+
 ## [0.11.13] - 2026-12-07
 
 ### 修复

@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.11.81";
+		var NB_CLIENT_VER = "0.11.82";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 
 		// =====================================================================
@@ -447,14 +447,9 @@ window.__ModuleLoader__.load({
 			".dsh-hbtn:hover,.dsh-sbtn:hover{transform:scale(1.02)}",
 			".dsh-qrow:hover{background:rgba(255,255,255,.04)}",
 			".dsh-sch:hover{background:rgba(255,255,255,.03)}",
-			/* ★批4 `T29` 设置项卡体：一行开关（样式对齐预览页；仅外观，无位置轴语义） */
-			".dsh-nb-fk-row{display:flex;align-items:flex-start;gap:12px;justify-content:space-between}",
-			".dsh-nb-fk-tx{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:1.6}",
-			".dsh-nb-fk-hint{color:var(--dsw-alias-label-secondary,#9aa3b2);font-size:12px}",
-			".dsh-nb-fk-sw{position:relative;flex:none;width:42px;height:22px;border-radius:999px;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.16));padding:0;background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#81858c) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s}",
-			".dsh-nb-fk-sw[data-on=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff)));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff))) 68%,transparent)}",
-			".dsh-nb-fk-knob{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--dsw-alias-label-secondary,#61666b);transition:left .15s,background .15s}",
-			".dsh-nb-fk-sw[data-on=\"true\"] .dsh-nb-fk-knob{left:22px;background:light-dark(#fff,#151517)}",
+			/* ★批4 `T29` 设置项卡体的自绘样式（dsh-nb-fk-*）已在 P4 路线 B 迁出：开关/字段/列表改共享内核
+			   shared/ui/settings.css（SETTINGS_KERNEL_CSS）＋ 本包 owner 区（SETTINGS_OWNER_CSS，
+			   作用域 .cfg-card[data-nb-root]）；本数组不再保留设置面规则。 */
 			/* v0.11.0 (期乙): 委托树/树分组小组件 — 「子 agent」徽标 + 树行文字基线 (细节内联样式) */
 			".dsh-ct-ag{display:inline-flex;align-items:center;gap:2px;flex:none;font-size:10.5px;font-weight:700;line-height:16px;padding:0 7px;border-radius:8px;background:var(--dsh-ct-ag-bg);border:1px solid var(--dsh-ct-ag-bd);color:var(--dsh-ct-ag-tx);letter-spacing:.3px;white-space:nowrap}",
 			".dsh-ct-g{flex:none;color:var(--dsh-ct-line);font-family:ui-monospace,\"SF Mono\",Consolas,monospace;font-size:11.5px;white-space:pre}",
@@ -8429,6 +8424,136 @@ React.useEffect(function () {
 		// ── 左栏常驻入口与统一页壳结束 ──
 		var inject = ["slots", "uiConversation", "connection", "sessions", "layout"]; // 2026-09-09 移植: uiConversation 取代旧 conversationEvents (0.1.2-rc.1); P1-2: sessions = 当前会话 id（store 取数入参）
 
+		// ── 设置面样式：共享内核（单一源 shared/ui/settings.css）＋ 本包 owner 差异 ──────────────────
+		// 内核：SETTINGS_KERNEL_CSS 的标记段由 scripts/sync-ui-kernel.mjs 从 shared/ui/settings.css
+		//   逐字同步（98 条；禁止手改段内）。独立 style id = dsh-nb-kernel-css，getElementById 守卫幂等注入。
+		// owner：只保留内核无法表达的本包真正差异（身份强调色），全部挂 .cfg-card[data-nb-root] 前缀，
+		//   防多包内核按加载顺序互相覆盖（P2 口径）。
+		var SETTINGS_KERNEL_CSS = [
+			"/* @ui-kernel:settings:begin */",
+			"body{--pp-text-primary:var(--dsw-alias-label-primary);--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 42%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 50%,var(--dsw-alias-label-primary))}",
+			"body{--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 25%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 25%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-label-primary))}",
+			"body{--pp-sf-page:65%;--pp-sf-field:52%;--pp-sf-panel:50%;--pp-sf-list:50%;--pp-sf-row:30%;--pp-sf-entry:48%;--pp-sf-solid:84%;--pp-sf-chip:45%}",
+			"body{--pp-blur-page:10px;--pp-sat-page:1.7;--pp-blur-panel:10px;--pp-sat-panel:1.3;--pp-blur-field:8px;--pp-sat-field:1.2;--pp-blur-solid:2px;--pp-sat-solid:1.02;--pp-blur-row:6px;--pp-sat-row:1.15}",
+			"body[data-ds-dark-theme]{--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 68%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 70%,var(--dsw-alias-label-primary));--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme]{--pp-sf-page:72%;--pp-sf-field:55%;--pp-sf-panel:52%;--pp-sf-list:52%;--pp-sf-row:28%;--pp-sf-entry:50%;--pp-sf-solid:86%;--pp-sf-chip:48%}",
+			"body[data-ds-dark-theme]{--pp-sat-page:1.6;--pp-sat-panel:1.35;--pp-sat-field:1.25;--pp-sat-solid:1.02;--pp-sat-row:1.15}",
+			".dsh-pp-page,.cfg-card{--pp-line-accent:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 60%,var(--dsw-alias-label-primary));--pp-line-accent-soft:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 18%,transparent);--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme] .dsh-pp-page,body[data-ds-dark-theme] .cfg-card{--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 10%,var(--dsw-alias-label-primary))}",
+			".cfg-card{display:flex;flex-direction:column;gap:16px;color:var(--dsw-alias-label-primary)}",
+			".cfg-intro{color:var(--pp-text-secondary);margin:0;font-size:13px;line-height:20px}",
+			".cfg-section{display:flex;flex-direction:column;gap:12px}",
+			".cfg-section-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}",
+			".cfg-section-t{font-size:13px;font-weight:600;line-height:20px}",
+			".cfg-section-meta{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary);margin-left:auto}",
+			".cfg-fields{display:flex;flex-direction:column;gap:14px}",
+			".cfg-field{border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:6px;padding:12px 14px;backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));-webkit-backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}",
+			".cfg-label{color:var(--dsw-alias-label-primary);flex:1;min-width:0;font-size:13px;font-weight:500;line-height:20px}",
+			".cfg-hint{color:var(--pp-text-tertiary);margin:0;font-size:12px;line-height:18px}",
+			".cfg-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}",
+			".cfg-switch-line{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-switch{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".cfg-switch:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".cfg-switch[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 68%,transparent)}",
+			".cfg-switch[aria-checked=\"true\"]:after{left:19px;background:var(--dsw-alias-label-primary-foreground)}",
+			".cfg-switch:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
+			".cfg-switch:disabled{opacity:.55;cursor:default}",
+			".cfg-check{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary);cursor:pointer}",
+			".cfg-check input{width:16px;height:16px;margin:0;accent-color:var(--pp-accent,var(--dsw-alias-state-business-primary));cursor:pointer}",
+			".cfg-input,.cfg-select,.cfg-textarea{box-sizing:border-box;border:1px solid var(--pp-line-accent-soft);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;height:32px;backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02));-webkit-backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02))}",
+			".cfg-input{padding:0 10px;width:120px}",
+			".cfg-input:focus,.cfg-select:focus,.cfg-textarea:focus{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 15%,transparent)}",
+			".cfg-input:disabled,.cfg-select:disabled,.cfg-textarea:disabled{opacity:.55;cursor:default}",
+			".cfg-select{padding:0 8px;width:100%}",
+			".cfg-textarea{height:auto;min-height:72px;line-height:20px;padding:8px 10px;width:100%;resize:vertical}",
+			".cfg-plain{font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+			".cfg-status{flex:1;min-width:0;font-size:12.5px;line-height:18px}",
+			".cfg-status[data-tone=ok]{color:var(--pp-state-ok)}",
+			".cfg-status[data-tone=warn]{color:var(--pp-state-warn)}",
+			".cfg-status[data-tone=error]{color:var(--pp-state-error)}",
+			".cfg-status[data-tone=muted]{color:var(--pp-text-tertiary)}",
+			".cfg-btn{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;padding:0 16px}",
+			".cfg-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+			".cfg-btn:disabled{opacity:.55;cursor:default}",
+			".cfg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
+			".cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:transparent;color:var(--dsw-alias-label-primary-foreground)}",
+			".cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,var(--dsw-alias-label-primary-foreground))}",
+			".cfg-btn-danger{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+			".cfg-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--pp-state-error) 10%,transparent)}",
+			".cfg-btn-ghost{border-color:transparent;background:transparent;color:var(--pp-text-secondary)}",
+			".cfg-btn-sm{box-sizing:border-box;height:26px;padding:0 12px;border-radius:999px;font-size:12px}",
+			".cfg-btn-icon{box-sizing:border-box;width:26px;height:26px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}",
+			".cfg-btn-icon[data-tone=error]{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+			".cfg-note{border:1px solid var(--pp-line-accent);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);padding:8px 10px;font-size:12px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,transparent);color:var(--pp-state-warn)}",
+			".cfg-empty{padding:24px 12px;text-align:center;font-size:12.5px;line-height:18px;color:var(--pp-text-tertiary)}",
+			".cfg-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:0 5px;word-break:break-all}",
+			".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--pp-text-tertiary);padding:1px 0;margin:0 0 6px}",
+			".cfg-dep-ico{flex:none;width:13px;height:13px;border-radius:50%;border:1.3px solid var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary);font-size:9.5px;line-height:10px;font-weight:700;text-align:center;box-sizing:border-box;align-self:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
+			".cfg-dep-line{min-width:0}",
+			".cfg-dep-title{color:var(--pp-state-warn);font-weight:650}",
+			".cfg-dep-text{color:var(--pp-text-tertiary)}",
+			".cfg-dep-more{flex:none}",
+			".cfg-dep-summary{list-style:none;cursor:pointer;color:var(--pp-text-secondary);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;white-space:nowrap}",
+			".cfg-dep-summary::-webkit-details-marker{display:none}",
+			".cfg-dep-more[open]{flex-basis:100%;margin:2px 0 0 20px}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 6px;word-break:break-all}",
+			".cfg-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2);margin:0 0 12px;min-width:0;overflow-x:auto}",
+			".cfg-tab{box-sizing:border-box;font:inherit;font-size:12.5px;font-weight:600;line-height:18px;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--pp-text-secondary);cursor:pointer;flex:none}",
+			".cfg-tab:hover{color:var(--dsw-alias-label-primary)}",
+			".cfg-tab[aria-selected=\"true\"]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--pp-accent,var(--dsw-alias-state-business-primary))}",
+			".cfg-tab:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px;border-radius:4px}",
+			".cfg-seg{display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);border:1px solid var(--pp-line-accent-soft)}",
+			".cfg-seg-btn{box-sizing:border-box;height:26px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--pp-text-secondary);font:inherit;font-size:12px;cursor:pointer}",
+			".cfg-seg-btn[aria-pressed=\"true\"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);color:var(--dsw-alias-label-primary);box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-options{display:flex;gap:10px;flex-wrap:wrap;min-width:0}",
+			".cfg-option{box-sizing:border-box;min-width:0;flex:1 1 180px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:4px;text-align:left;font:inherit;padding:10px 12px;color:var(--dsw-alias-label-primary);cursor:pointer}",
+			".cfg-option[aria-pressed=\"true\"]{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));border-width:1.5px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 8%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent))}",
+			".cfg-badge{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;border:1px solid transparent;font-size:11px;line-height:16px;font-weight:600;flex:none}",
+			".cfg-badge[data-tone=neutral]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);color:var(--pp-text-secondary);border-color:var(--dsw-alias-border-l2)}",
+			".cfg-badge[data-tone=accent]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 16%,transparent);color:var(--pp-accent-text);border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 42%,transparent)}",
+			".cfg-badge[data-tone=ok]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--pp-state-ok);border-color:color-mix(in srgb,var(--pp-state-ok) 40%,transparent)}",
+			".cfg-badge[data-tone=warn]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--pp-state-warn);border-color:color-mix(in srgb,var(--pp-state-warn) 40%,transparent)}",
+			".cfg-badge[data-tone=error]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 38%,transparent)}",
+			".cfg-list{display:flex;flex-direction:column;border:1px solid var(--pp-line-accent);border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-list,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+			".cfg-row{display:flex;align-items:center;gap:8px;padding:8px 10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-row,30%),transparent);min-width:0}",
+			".cfg-row+.cfg-row{border-top:1px solid var(--dsw-alias-border-l2)}",
+			".cfg-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".cfg-row-t{font-size:12.5px;line-height:18px;font-weight:500}",
+			".cfg-row-d{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary)}",
+			".cfg-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent)}",
+			".cfg-table{border-collapse:collapse;width:100%;font-size:12px;min-width:560px}",
+			".cfg-table th,.cfg-table td{border-bottom:1px solid var(--dsw-alias-border-l2);padding:6px 9px;text-align:left;white-space:nowrap}",
+			".cfg-table th{color:var(--pp-text-tertiary);font-weight:600}",
+			".cfg-table tr:last-child td{border-bottom:0}",
+			"@media (max-width:480px){.cfg-grid-2{grid-template-columns:1fr}}",
+			"/* @ui-kernel:settings:end */"
+		];
+		var SETTINGS_OWNER_CSS = [
+			".cfg-card[data-nb-root]{--pp-accent:light-dark(#727601,#959a00)}"
+		].join("\n");
+		/** 设置面样式注入：内核 style 与 owner style 各用独立 id、各自幂等（启动/热重载不重复插标签）。 */
+		function injectSettingsCss() {
+			try {
+				if (!document.getElementById("dsh-nb-kernel-css")) {
+					var stK = document.createElement("style");
+					stK.id = "dsh-nb-kernel-css";
+					stK.textContent = SETTINGS_KERNEL_CSS.join("\n");
+					(document.head || document.documentElement).appendChild(stK);
+				}
+			} catch (eK) { /* 内核样式失败不影响功能 */ }
+			try {
+				if (!document.getElementById("dsh-nb-card-css")) {
+					var stO = document.createElement("style");
+					stO.id = "dsh-nb-card-css";
+					stO.textContent = SETTINGS_OWNER_CSS;
+					(document.head || document.documentElement).appendChild(stO);
+				}
+			} catch (eO) { /* owner 样式失败不影响功能 */ }
+		}
+
 		/** client 插件主体: 注册节点定义 + 横幅渲染槽位 */
 		/** ★批4 `T29` 设置卡卡体（`#A299` 用户裁；文案逐字照小预览 `public/notice-banner-foldkeep-preview.html`）。
 		 *  只注册**卡体**（外壳/折叠/标题行由容器提供 ⇒ 不自绘外壳，遵循折叠胶囊卡契约），与 `host-compat` 同形。
@@ -8457,6 +8582,10 @@ React.useEffect(function () {
 				return base;
 			} catch (e1) { return ""; }
 		}
+		/** ★P4 路线 B（设置配置段）：折叠开关行改纵向 cfg-section ＋ cfg-field —— cfg-head 内
+		 *  cfg-label ＋ role=switch 的 cfg-switch（38x21，禁原生 checkbox）＋ cfg-hint；面板点名/滚动补滚
+		 *  诊断行改 cfg-note（data-tone 视语义：异常/未提供用 warn）。机器锚点 data-nb="foldkeep-switch"
+		 *  / data-on、data-notice-hint、data-notice-scrollseam **逐字保留**（外部探针与降级可见性判据在用）。 */
 		function FoldKeepCard(props) {
 			var cfg = (props && props.configForm) || null;
 			var cfgOn = useConfigBool(cfg, "foldKeep", foldKeepOn());
@@ -8467,37 +8596,41 @@ React.useEffect(function () {
 				try { if (cfg && typeof cfg.mutate === "function") cfg.mutate([{ op: "set", path: ["foldKeep"], value: next }]); } catch (e) { /* 保存失败保留本地镜像 */ }
 			}
 			var seam = null; try { seam = nsSeamState(); } catch (e) { seam = null; }
-			// ★ `#A29`（P2′/P1′ 面板点名）：`data-notice-hint` **只进面板**（`settings.localplugin.item`），
+			var seamOn = !!(seam && seam.hasService);
+			// ★ `#A29`（P2′/P1′ 面板点名）：`data-notice-hint` **只进面板**（配置段），
 			//   **禁进会话界面**（用户 2026-11-14 明确「不做界面提示」）。非空才渲染 ⇒ 健康会话零可见元素。
 			var hintCode = useHintReadout();
-			var hintLine = hintCode ? React.createElement("div", {
-				key: "hint", className: "dsh-nb-fk-hint", "data-notice-hint": hintCode,
-				style: { display: "block", marginTop: 6 }
+			var hintNote = hintCode ? React.createElement("div", {
+				key: "hint", className: "cfg-note", "data-tone": "warn", "data-notice-hint": hintCode
 			}, "卡片落点：" + hintCode + "（本会话 · 仅面板可见）") : null;
-			var seamLine = React.createElement("div", {
-				key: "seam", className: "dsh-nb-fk-hint", "data-notice-scrollseam": (seam && seam.hasService) ? "on" : "missing",
-				style: { display: "block", marginTop: 6 }
-			}, (seam && seam.hasService)
+			var seamNote = React.createElement("div", {
+				key: "seam", className: "cfg-note", "data-tone": seamOn ? "ok" : "warn",
+				"data-notice-scrollseam": seamOn ? "on" : "missing"
+			}, seamOn
 				? "滚动补滚：在位（中间件 hostScroll · 仅卡片出现前读者真在底时补）"
 				: "滚动补滚：**停用**（中间件 hostScroll 未提供 ⇒ 只丢补滚，卡片照常渲染）");
 			var on = onState[0] === true;
-			return React.createElement("div", { className: "dsh-nb-fk" }, [
-				hintLine,
-				seamLine,
-				React.createElement("div", { className: "dsh-nb-fk-row", key: "row" }, [
-					React.createElement("div", { className: "dsh-nb-fk-tx", key: "tx" }, [
-						React.createElement("b", { key: "t" }, "折叠回合仍显示队列 / 重启 / 错误卡"),
-						React.createElement("span", { className: "dsh-nb-fk-hint", key: "h" }, on
+			return React.createElement("div", { className: "cfg-section", "data-section": "fold-keep" }, [
+				React.createElement("div", { className: "cfg-fields", key: "fields" }, [
+					React.createElement("div", { className: "cfg-field", key: "fold" }, [
+						React.createElement("div", { className: "cfg-head", key: "head" }, [
+							React.createElement("div", { className: "cfg-label", key: "label" }, "折叠回合仍显示队列 / 重启 / 错误卡"),
+							React.createElement("button", {
+								key: "sw", type: "button", role: "switch", className: "cfg-switch",
+								"data-nb": "foldkeep-switch", "data-on": on ? "true" : "false",
+								"data-cfg-switch": "foldKeep",
+								"aria-checked": on ? "true" : "false",
+								"aria-label": "折叠回合仍显示队列 / 重启 / 错误卡",
+								onClick: toggle
+							})
+						]),
+						React.createElement("div", { className: "cfg-hint", key: "hint2" }, on
 							? "开：与旧版一致 —— 回合折叠时这三类卡仍显示。"
 							: "默认关 —— 回合折叠时这三类卡不显示（展开后照常显示）。")
-					]),
-					React.createElement("button", {
-						key: "sw", type: "button", role: "switch", className: "dsh-nb-fk-sw",
-						"data-nb": "foldkeep-switch", "data-on": on ? "true" : "false",
-						"aria-checked": on, "aria-label": "折叠回合仍显示队列 / 重启 / 错误卡",
-						onClick: toggle
-					}, React.createElement("span", { className: "dsh-nb-fk-knob", key: "k" }))
-				])
+					])
+				]),
+				hintNote,
+				seamNote
 			]);
 		}
 		/** ★批4b ①：`LegacyCard`/`LegacySummary` 共用的读数 ＋ **store 订阅**（快照变化 ⇒ 重渲染）。
@@ -8516,25 +8649,99 @@ React.useEffect(function () {
 		/** ★批4b ①（`#A330`）：**「历史存量」读数独立成项 —— 卡体**（展开后可见）。
 		 *  机器锚点 `data-notice-legacy-readout` / `-historic` / `-list-total` **本卡独有**（`#A320` 沿用同名，
 		 *  由折叠开关卡**搬来**此处）；数值由清单现读（`E49`：不硬编码）；三态 `ok`/`unsupported`/`loading` 保留。 */
+		/** ★P4 路线 B（设置配置段）：历史存量读数与容量提示改 cfg-list ＋ cfg-row（cfg-row-main /
+		 *  cfg-row-t / cfg-row-d），数值用 cfg-code；三态 ok/unsupported/loading 与机器锚点
+		 *  data-notice-legacy-readout / -historic / -list-total **逐字保留**（数值由清单现读，不硬编码、
+		 *  不编造 0）；未就绪/读取中另以 cfg-status data-tone 如实标状态。 */
 		function LegacyCard() {
 			var lr = useLegacyReadout();
-			return React.createElement("div", { className: "dsh-nb-fk" }, [
-				React.createElement("div", {
-					className: "dsh-nb-fk-row", key: "legacy",
-					"data-notice-legacy-historic": lr.state === "ok" ? String(lr.n) : void 0,
-					"data-notice-legacy-list-total": lr.state === "ok" ? String(lr.total) : void 0,
-					"data-notice-legacy-readout": lr.state
-				}, lr.state === "ok" ? [
-					React.createElement("b", { key: "t" }, "历史存量 " + lr.n + " 张（不告警 · 逐张可查）"),
-					React.createElement("span", { className: "dsh-nb-fk-hint", key: "h" }, "清单容量 " + lr.total + " 张 · 只减不增 · 新增必告警")
-				] : (lr.state === "unsupported" ? [
-					React.createElement("b", { key: "t" }, "历史存量：未就绪（服务端未上报该读数）"),
-					React.createElement("span", { className: "dsh-nb-fk-hint", key: "h" }, "不编造 0；升级服务端后自动显示（数值由清单现读取得）")
-				] : [
-					React.createElement("b", { key: "t" }, "历史存量：读取中…"),
-					React.createElement("span", { className: "dsh-nb-fk-hint", key: "h" }, "数值由清单现读取得（不硬编码）")
-				]))
+			var ok = lr.state === "ok";
+			var main = null;
+			var status = null;
+			if (ok) {
+				main = React.createElement("div", { className: "cfg-row-main", key: "main" }, [
+					React.createElement("div", { className: "cfg-row-t", key: "t" }, [
+						"历史存量 ", React.createElement("span", { className: "cfg-code", key: "n" }, String(lr.n)), " 张（不告警 · 逐张可查）"
+					]),
+					React.createElement("div", { className: "cfg-row-d", key: "d" }, [
+						"清单容量 ", React.createElement("span", { className: "cfg-code", key: "cap" }, String(lr.total)), " 张 · 只减不增 · 新增必告警"
+					])
+				]);
+			} else if (lr.state === "unsupported") {
+				main = React.createElement("div", { className: "cfg-row-main", key: "main" }, [
+					React.createElement("div", { className: "cfg-row-t", key: "t" }, "历史存量：未就绪（服务端未上报该读数）"),
+					React.createElement("div", { className: "cfg-row-d", key: "d" }, "不编造 0；升级服务端后自动显示（数值由清单现读取得）")
+				]);
+				status = React.createElement("span", { className: "cfg-status", key: "st", "data-tone": "warn" }, "未就绪");
+			} else {
+				main = React.createElement("div", { className: "cfg-row-main", key: "main" }, [
+					React.createElement("div", { className: "cfg-row-t", key: "t" }, "历史存量：读取中…"),
+					React.createElement("div", { className: "cfg-row-d", key: "d" }, "数值由清单现读取得（不硬编码）")
+				]);
+				status = React.createElement("span", { className: "cfg-status", key: "st", "data-tone": "muted" }, "读取中…");
+			}
+			return React.createElement("div", { className: "cfg-section", "data-section": "legacy" }, [
+				React.createElement("div", { className: "cfg-fields", key: "fields" }, [
+					React.createElement("div", { className: "cfg-list", key: "list" }, [
+						React.createElement("div", {
+							className: "cfg-row", key: "row",
+							"data-notice-legacy-historic": ok ? String(lr.n) : void 0,
+							"data-notice-legacy-list-total": ok ? String(lr.total) : void 0,
+							"data-notice-legacy-readout": lr.state
+						}, [main, status])
+					])
+				])
 			]);
+		}
+		/** ★P4 路线 B（设置配置段 · 入口）：插件详情页配置段里的「在左侧栏显示入口」布尔项改
+		 *  cfg-section ＋ cfg-field（cfg-head 内 cfg-label ＋ role=switch 的 cfg-switch）。页面壳的
+		 *  入口行仍由 makeEntrySwitch 渲染 dsh-pp-entry/dsh-pp-sw（页壳结构本批不动）。
+		 *  功能锚点 data-pp-switch="sidebar-entry" 与写端点 notice-ui/set（载荷键 sidebarEntry）不变。 */
+		function makeCfgEntryField(runtime) {
+			return function CfgEntryField() {
+				var uiS = ppr.useState(runtime.get().ui.sidebarEntry === true);
+				var on = uiS[0], setOn = uiS[1];
+				var busyS = ppr.useState(false);
+				var busy = busyS[0], setBusy = busyS[1];
+				ppr.useEffect(function () { return runtime.subscribe(function (state) { setOn(state.ui.sidebarEntry === true); }); }, []);
+				var t = runtime.t;
+				function toggle() {
+					if (busy) return;
+					setBusy(true);
+					Promise.resolve(runtime.save({ sidebarEntry: !on })).then(function () { setBusy(false); }, function () { setBusy(false); });
+				}
+				return ppr.createElement("div", {
+					className: "cfg-section", "data-section": "entry",
+					"data-pp-entry": "@ericality/dsh-notice-banner", "data-on": on ? "1" : "0"
+				}, [
+					ppr.createElement("div", { className: "cfg-fields", key: "fields" }, [
+						ppr.createElement("div", { className: "cfg-field", key: "field" }, [
+							ppr.createElement("div", { className: "cfg-head", key: "head" }, [
+								ppr.createElement("div", { className: "cfg-label", key: "label" }, t("entry.label")),
+								ppr.createElement("button", {
+									key: "sw", type: "button", role: "switch", className: "cfg-switch",
+									"data-pp-switch": "sidebar-entry", "data-cfg-switch": "sidebarEntry",
+									"aria-checked": on ? "true" : "false", "aria-label": t("entry.label"),
+									disabled: busy, onClick: toggle
+								})
+							]),
+							ppr.createElement("div", { className: "cfg-hint", key: "hint" }, t("entry.desc"))
+						])
+					])
+				]);
+			};
+		}
+		/** P4 路线 B：设置配置段根 = 唯一纵向 cfg-card（data-nb-root 供 owner 样式作用域；data-cfg-root
+		 *  为统一 DOM 契约锚点）。entryField 仅配置段传入（页面壳已有自己的入口行，避免重复入口开关行）。 */
+		function NoticeBannerCfgCard(props) {
+			var children = [];
+			if (props && props.entryField) children.push(props.entryField);
+			children.push(React.createElement(FoldKeepCard, { key: "fk", configForm: props && props.configForm }));
+			children.push(React.createElement(LegacyCard, { key: "lg" }));
+			return React.createElement("div", {
+				className: "dsh-nb-cfg cfg-card", "data-nb-root": "1",
+				"data-cfg-root": "@ericality/dsh-notice-banner"
+			}, children);
 		}
 		/** ★批4b ①：**同 key 的 summary 兄弟槽 = 折叠标题行 —— 读数就在这里（列表里不展开即可见）**。
 		 *  结构照折叠胶囊卡契约（`docs/任务记录/2026-09-12-本地插件折叠卡-契约.md` §5.4）：
@@ -8663,6 +8870,8 @@ React.useEffect(function () {
 			});
 			// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3；本包 inject 面含 uiConversation 不含 locale ⇒ 文案兜底） ──
 			injectPageCss();
+			injectSettingsCss(); // P4：设置面共享内核（98 条）＋ owner 差异，独立 style id 幂等注入
+
 			var NB_PANEL_TEXT = { "page.title": "横幅卡片渲染", "page.sub": "通知与费用横幅的折叠、历史读数与诊断锚；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.menu": "横幅卡片渲染", "entry.desc": "关闭后左栏不显示本页入口；关闭的入口收进左侧栏「更多」菜单" };
 			try { if (ctx.locale && typeof ctx.locale.register === "function") ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-notice-banner: panel dictionaries"); } catch (e) { /* 无 locale 基本面 ⇒ 中文兜底 */ }
 			var NB_TPAGE = function (key) { try { if (ctx.locale && typeof ctx.locale.bind === "function") { var v = ctx.locale.bind(PANEL_NS)(key); if (v && v !== key) return v; } } catch (e) { /* 回落 */ } return NB_PANEL_TEXT[key] || key; };
@@ -8671,16 +8880,16 @@ React.useEffect(function () {
 			syncSidebarEntry(ctx, entryRuntime, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, icon: NOTICE_BANNER_ICON, menuRow: makeEntryMenuRow(NOTICE_BANNER_ICON, ctx) });
 			// 配置卡迁到插件详情页（plugins.bundle.config，key = 包名）；
 			// 折叠开关读写宿主官方 Config，历史存量读数与诊断锚仍按原口径渲染。
+			// ★P4 路线 B：配置段组件改纵向 cfg-card（入口/折叠/历史存量三段 cfg-section）——详情段专属组件
+			//   额外带 cfg 入口开关段；左栏页沿用带 dsh-pp-entry 入口行的页壳组合（页壳结构本批不动）。
 			try {
 				var cfgForm = null;
 				try { var cfSvc = ctx.get ? ctx.get("configForms", false) : null; cfgForm = cfSvc && typeof cfSvc.get === "function" ? cfSvc.get("notice-banner") : null; } catch (e0) { cfgForm = null; }
-				var NoticeBannerConfig = function NoticeBannerConfig(props) {
-					return React.createElement("div", { className: "dsh-nb-cfg" }, [
-						React.createElement(FoldKeepCard, { key: "fk", configForm: props.configForm }),
-						React.createElement(LegacyCard, { key: "lg" })
-					]);
+				var CfgEntryField = makeCfgEntryField(entryRuntime);
+				var ConfigCardWithEntry = function ConfigCardWithEntry(props) {
+					return React.createElement(NoticeBannerCfgCard, Object.assign({}, props, { entryField: React.createElement(CfgEntryField, { key: "entry" }) }));
 				};
-				var EntryCardComp = makeEntryCard(entryRuntime, NoticeBannerConfig, EntrySwitchComp);
+				var EntryCardComp = makeEntryCard(entryRuntime, NoticeBannerCfgCard, EntrySwitchComp);
 				var thisPage = makePanelPage(entryRuntime, EntryCardComp, NOTICE_BANNER_ICON);
 				var nbInject = function () { return { configForm: cfgForm, pageT: entryRuntime.t, entryT: entryRuntime.t }; };
 				ctx.slots.inject("main", function () {
@@ -8691,7 +8900,7 @@ React.useEffect(function () {
 						name: "plugins.bundle.config",
 						key: "@ericality/dsh-notice-banner",
 						inject: nbInject
-					}, EntryCardComp);
+					}, ConfigCardWithEntry);
 				});
 			} catch (e) { /* 配置槽不可用 ⇒ 静默（本地开关与读数路径照常） */ }
 		}

@@ -2,6 +2,11 @@
 
 本文件记录 @ericality/dsh-notice-banner 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.82] - 2026-12-08
+
+### 变更
+- 设置界面样式统一 P4：配置段迁共享内核（settings 内核 98 条，独立 id），根改 cfg-card[data-nb-root] 纵向三段 cfg-section（入口开关、折叠开关与诊断、历史库存读数与容量），控件迁 cfg-field/cfg-switch/cfg-note/cfg-list/cfg-row/cfg-code/cfg-status；删除仅服务设置卡的 7 条 dsh-nb-fk-* 自绘规则；owner 仅 1 条 accent scheme-b notice-banner #727601/#959a00。横幅卡渲染逻辑、横幅 CSS 主体、HistoryTurnTail/QueuePanel/LedgerTree、PANEL_DICT、notice-ui/get|set 端点与载荷、foldKeep 键均未动；客户端版本常量同步 0.11.82（NB_CLIENT_VER）。功能、配置键与 RPC 端点不变。
+
 ## [0.11.81] - 2026-12-08
 
 ### 修复
