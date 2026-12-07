@@ -15,6 +15,7 @@
 //   B5 旧代 bus 对象的迟到注册仍能落到活 ctx（换代后的重试定时器不会静默失败）；
 //   B6 unregisterEndpoint additive 面可注销；
 //   B7 busStats 读数（代数/收养数/恢复路由数）可查。
+//   B8 同模块 re-apply（entry 级关再开，模块未被 HMR 替换）：fetchRouteSet 必须重置并补挂路由（0.1.26 真机缺陷正控）。
 //
 // 用法: node packages/dsh-host-compat/selftest-selfheal.mjs
 // 环境: 只写 /tmp；不碰 /data/dsh、不重启、零 token。
@@ -186,6 +187,21 @@ console.log('\n=== B1–B7 总线端点收养与路由恢复 ===');
 	check('B5b 旧代 bus 迟到注册的路由挂到第 2 代连接服务', h2.routes.has('/api/host-compat/late/ep'), [...h2.routes.keys()].join(','));
 	const lateCall = await callEndpoint(h2.routes.get('/api/host-compat/late/ep'), 'late/ep', {});
 	check('B5c 迟到注册端点可调用', lateCall?.result?.ok === true && lateCall.result.value?.late === true, JSON.stringify(lateCall));
+
+	// B8：模拟 Plugin Manager 对 entry 关再开（同一模块实例再次 apply；旧 routes 已随 fiber 回收）
+	h2.disposeRoutes();
+	check('B8a 关再开前路由已回收（复现真机 404 现场）', !h2.routes.has('/api/host-compat/notice-ui/get'));
+	const h3 = makeHost('gen3-same-module');
+	await main2.apply(h3.ctx);
+	const bus3 = h3.provided.get('compatBus');
+	check('B8b 同模块 re-apply 后路由重新补挂（0.1.26 正控；0.1.25 必红）',
+		h3.routes.has('/api/host-compat/notice-ui/get') && h3.routes.has('/api/host-compat/status'),
+		[...h3.routes.keys()].join(','));
+	check('B8c 同模块 re-apply 代际与收养读数递增',
+		bus3.busStats().generation === 3 && bus3.busStats().adoptedAtApply >= 1,
+		JSON.stringify(bus3.busStats()));
+	const after3 = await callEndpoint(h3.routes.get('/api/host-compat/notice-ui/get'), 'notice-ui/get', { x: 9 });
+	check('B8d 关再开后端点可真实调用', after3?.result?.ok === true && after3.result.value?.ui?.got === 9, JSON.stringify(after3));
 
 	const un = bus2.unregisterEndpoint('late/ep');
 	check('B6 unregisterEndpoint additive 面可注销', un?.ok === true && un.removed === true && !bus2.listEndpoints().includes('late/ep'), JSON.stringify(un));

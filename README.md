@@ -25,7 +25,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.68   # 可选：�
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价 | 0.6.9 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.4 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：等全部会话空闲后自然退出，不打断回合 | 0.2.11 |
-| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.25 |
+| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.26 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.2 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.3 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.11.68 |

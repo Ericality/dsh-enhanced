@@ -2,6 +2,13 @@
 
 本文件记录 @ericality/dsh-host-compat 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.26] - 2026-12-07
+
+### 修复
+
+- **真机热关开漏挂路由**：`fetchRouteSet` 改为**每次 apply 重置**。Plugin Manager 对 entry 关再开（`set_plugin` / `set_bundle` 关再开）在模块未被 HMR 替换时会复用同一模块实例，模块级 `fetchRouteSet` 仍记着上一代路径 ⇒ `ensureFetchRoute` 误判 `already` 不补挂 ⇒ `/api/host-compat/*` 全 404（真机读数：0.1.25 关再开 `include:host-compat` 后状态报「第2代 收养7/恢复7」但 HTTP 仍 404）。真 HMR 模块替换会重新求值模块、天然为空，本重置对两种路径都正确。
+- 判据：`selftest-selfheal.mjs` 新增 B8（同模块 re-apply 正控，0.1.25 必红）⇒ 21/21 通过。
+
 ## [0.1.25] - 2026-12-07
 
 ### 修复
