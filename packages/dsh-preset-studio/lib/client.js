@@ -252,7 +252,9 @@ window.__ModuleLoader__.load({
 			+ '.ps-preset:hover{background:var(--dsw-alias-interactive-bg-hover)}'
 			+ '.ps-preset[aria-selected="true"]{background:color-mix(in srgb,var(--ps-accent) 14%,transparent);border-color:var(--ps-accent)}'
 			+ '.ps-preset .nm{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13.5px}'
-			+ '.ps-preset .ds{color:var(--dsw-alias-label-tertiary);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+			// 2026-12-07 用户现场：预设卡描述原先 nowrap+ellipsis 在窄卡/真机字体下被卡片直接裁字（无省略号）⇒ 改两行折行 + 行尾省略
+			+ '.ps-preset{width:100%;min-width:0;text-align:left}'
+			+ '.ps-preset .ds{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;white-space:normal;overflow-wrap:anywhere;overflow:hidden}'
 			+ '.ps-preset .id{color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}'
 			+ '.ps-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary);flex:none}'
 			+ '.ps-dot.bad{background:var(--dsw-alias-state-error-primary)}'
@@ -269,12 +271,15 @@ window.__ModuleLoader__.load({
 			+ '.ps-field input,.ps-field textarea,.ps-field select{width:100%;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);border-radius:8px;padding:8px 10px;font:inherit}'
 			+ '.ps-field input:focus,.ps-field textarea:focus{outline:none;border-color:var(--ps-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ps-accent) 18%,transparent)}'
 			+ '.ps-row2{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:12px}'
-			+ '.ps-row3{display:grid;grid-template-columns:minmax(0,1fr) 130px 130px;gap:12px}'
+			+ '.ps-row3{display:grid;grid-template-columns:minmax(0,1fr) minmax(96px,120px) minmax(96px,120px);gap:12px;align-items:end}'
+			+ '.ps-row3 .ps-field{min-width:0;margin-bottom:0}'
+			+ '.ps-field-wide{grid-column:1/-1}'
+			+ '.ps-ph{border:1px dashed var(--dsw-alias-border-l3);border-radius:8px;padding:8px 10px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);overflow-wrap:anywhere;word-break:break-word}'
 			+ '.ps-block{border-top:1px dashed var(--dsw-alias-border-l2);margin-top:14px;padding-top:12px}'
-			+ '.ps-blockhead{display:flex;align-items:center;gap:8px;margin-bottom:8px}'
+			+ '.ps-blockhead{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}'
 			+ '.ps-blockhead .bt{font-size:13.5px;font-weight:600}'
 			+ '.ps-hint{color:var(--dsw-alias-label-tertiary);font-size:12px;margin:4px 0 0}'
-			+ '.ps-blockhead .ps-hint{margin-left:auto}'
+			+ '.ps-blockhead .ps-hint{margin-left:auto;min-width:0;flex:1 1 220px;text-align:right;white-space:normal;overflow-wrap:anywhere}'
 			+ '.ps-modecards{display:grid;grid-template-columns:1fr 1fr;gap:10px}'
 			+ '.ps-mode{border:1px solid var(--dsw-alias-border-l3);border-radius:10px;padding:10px 12px;cursor:pointer;background:var(--dsw-alias-bg-layer-2)}'
 			+ '.ps-mode[aria-checked="true"]{border-color:var(--ps-accent);background:color-mix(in srgb,var(--ps-accent) 12%,transparent)}'
@@ -827,7 +832,7 @@ window.__ModuleLoader__.load({
 						h("div", { key: "nums", className: "ps-row3", style: { marginTop: "12px" } }, [
 							h("div", { key: "s", className: "ps-field" }, [h("label", { key: "l" }, t("searchMax")), h("input", { key: "i", type: "number", min: 0, max: 50, step: 1, value: draft.budget.searchMax, onChange: function (e) { edit(function (p) { p.budget.searchMax = Number(e.target.value); }); } })]),
 							h("div", { key: "f", className: "ps-field" }, [h("label", { key: "l" }, t("fetchMax")), h("input", { key: "i", type: "number", min: 0, max: 50, step: 1, value: draft.budget.fetchMax, onChange: function (e) { edit(function (p) { p.budget.fetchMax = Number(e.target.value); }); } })]),
-							h("div", { key: "p", className: "ps-field" }, [h("label", { key: "l" }, t("placeholder")), h("input", { key: "i", type: "text", readOnly: true, value: "{{budget.searchMax}} / {{budget.fetchMax}}" })])
+							h("div", { key: "p", className: "ps-field ps-field-wide" }, [h("label", { key: "l" }, t("placeholder")), h("div", { key: "v", className: "ps-ph", "data-ps-ph": "1" }, "{{budget.searchMax}} / {{budget.fetchMax}}")])
 						]),
 						drift ? h("p", { key: "drift", className: "ps-hint", "data-ps-drift": "1" }, t("drift")) : null
 					]),
