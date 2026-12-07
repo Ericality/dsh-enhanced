@@ -128,13 +128,22 @@ const GATE_CTX_RX = /^(?:cost|ledger|restart|queue|error|compat)-(\d{4,})$/;
  *   · **放行分支**：①（`#A68`③-A）位置键 4 任一合法声明 ∧ **能解析到真实行**；②（-B）`kind ∈ {compat}`；
  *     ③（-C）★A94 起改为：条目声明 `anchorLevel:"session"|"global"`（族名豁免已退役）。
  *
+ * ★ **2026-12-07（插件治理批 · `E-GATE-ANCHOR` 裁决）**：显式 `anchorSeq` 不再"查无此行一律拒"，改按
+ * **行事实水位**区分两类（生产实例：taskqueue 入队卡声明自己刚创建的 `tool/call` seq=2878，卡比事件送达早 32ms
+ * ⇒ 旧判据整卡拒收）：
+ *   · **未决锚**（`anchorSeq > observedSeq`，水位已知）：该行**尚无机会被观测** ⇒ **放行 + 如实未定位**
+ *     （`poskey-defer`，`buildIndex` 落 `unplaced` 并在行到达后的下一次 rebuild 自动归位）；**不得整卡拒收**。
+ *   · **假锚/旧锚**（`anchorSeq <= observedSeq` 且查无此行）：水位已越过它仍不存在 ⇒ **必拒**（§⑮ 正控不破）。
+ *   · **水位未知**（`observedSeq` 缺省/0）：无法区分"未决"与"假锚" ⇒ **退回旧严格判据**（宁拒不猜）。
+ *
  * ⚠️ **本函数是判定唯一实现**（`commit` 的 `buildIndex()` 与判据夹具共用同序解析臂，禁止两处各写一份）。
  * @param {object} raw 原始 entry（**未归一化也适用**：本函数只按形状判，不做类型归一）
  * @param {{bySeq:Map,byTurn:Map,byCmd:Map}} res 行解析表（`rowResolvers(rows)`）
+ * @param {{observedSeq?:number}} [opts] 行事实水位（`slotFaceFor()` 现读；0/缺省 ⇒ 严格判据）
  * @returns {{reject:false, via:"poskey"|"poskey-defer"|"compat"|"family"|"anchor", declared:string[]}
  *          |{reject:true, code:string, declared:string[]}}
  */
-export function gateVerdict(raw, res) {
+export function gateVerdict(raw, res, opts = {}) {
 	const e = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 	const ok0 = (v) => v === undefined || v === null;   // 缺省/显式 null ⇒ **不算声明**（合法）
 	// ---- ① 形状（`#A71` 裁决一 (i)：不合法一律拒、优先级最高） ----
@@ -148,9 +157,13 @@ export function gateVerdict(raw, res) {
 	if (typeof e.ctxKey === "string" && e.ctxKey) declared.push("ctxKey");
 	if (Number.isInteger(e.turn) && e.turn > 0) declared.push("turn");
 	if (typeof e.commandId === "string" && e.commandId) declared.push("commandId");
-	// ---- ③ 显式 `anchorSeq`：**必须解析到真实行**（否则拒 —— 设计件 §⑮ 正控；不适用 (ii)） ----
+	// ---- ③ 显式 `anchorSeq`：按**行事实水位**判「未决锚（放行+如实未定位）」与「假锚/旧锚（必拒）」 ----
+	//   ★ 2026-12-07：水位已知且 `anchorSeq > observedSeq` ⇒ 该行尚未进入本侧观测 ⇒ **不得整卡拒收**
+	//     （`E-GATE-ANCHOR` 生产实例：入队卡比其 tool/call 事件送达早 32ms，锚点本身是真实行）。
 	if (Number.isInteger(e.anchorSeq)) {
 		if (res && res.bySeq instanceof Map && res.bySeq.has(e.anchorSeq)) return { reject: false, via: "anchor", declared };
+		const wm = Number.isInteger(opts?.observedSeq) && opts.observedSeq > 0 ? opts.observedSeq : 0;
+		if (wm > 0 && e.anchorSeq > wm) return { reject: false, via: "poskey-defer", declared, pendingAnchor: true };
 		return { reject: true, code: "gate-anchor-mismatch", declared };
 	}
 	// ---- ④ (ii) 形状合法但行可能尚未存在 ⇒ **放行、如实未定位**（不拒） ----
@@ -1134,12 +1147,20 @@ export function recountUnknownStats(sessionId, counts, seqMax, { apply = false }
 	}
 }
 
-/** 供写路径用：磁盘行 + pending（**不落盘**）⇒ 使同一次写操作也能立刻看到刚到的行 */
-function slotsFor(sessionId) {
-	const rows = readSlots(sessionId).rows.slice();
+/** 写路径行事实面（磁盘行 + pending，**不落盘**）＋ **行事实水位** —— 单一取口：
+ *  · `rows`：同一 slotId 以 pending 为准补齐 ⇒ 使同一次写操作也能立刻看到刚到的行；
+ *  · `observedSeq`：本进程已喂入水位与盘上断点的较大者（供 `gateVerdict` 区分未决锚/假锚；0 = 未知）。
+ *  ⚠️ `appendEntry` 与 `buildIndex` 一律经本函数读行事实，禁两处各读一份（防口径漂移）。 */
+function slotFaceFor(sessionId) {
+	const disk = readSlots(sessionId);
+	const rows = disk.rows.slice();
 	const pend = pendingSlots.get(sessionId);
 	if (pend) for (const r of pend.values()) if (!rows.some((x) => x.slotId === r.slotId)) rows.push(r);
-	return rows;
+	const observedSeq = Math.max(observedSeqOf(sessionId), Number(disk.observedSeq) || 0);
+	return { rows, observedSeq };
+}
+function slotsFor(sessionId) {
+	return slotFaceFor(sessionId).rows;
 }
 
 /** 供写路径用：行事实面的观测统计（盘上 + 内存增量；**与 `flushSlots` 同一合并函数**，禁两处各写一份） */
@@ -1236,7 +1257,9 @@ function buildIndex(sessionId, entries, rows = [], rowStats = {}) {
 		} else {
 			// ★ T-A：**`commandId` 臂**（命令面卡的官方行身份 ⇒ `command` 行）—— 命中即权威落点；
 			//   未命中**不报错、继续走既有臂**（缺行 ⇒ 最终 `no-anchor`／T-B 下如实 `pending`，不猜）。
-			if (typeof e?.commandId === "string" && e.commandId && byCmd.has(e.commandId)) slotId = byCmd.get(e.commandId);
+			// ★任务 #400 批（用户裁定）：用户主动/派发类队列卡（`queueOrigin`）**不用命令行落点** ——
+			//   命令行内容默认折叠隐藏（半展开也不接管），卡落回合行才可见；改走下方 turn 臂（tail 优先）。
+			if (!(typeof e?.queueOrigin === "string" && e.queueOrigin) && typeof e?.commandId === "string" && e.commandId && byCmd.has(e.commandId)) slotId = byCmd.get(e.commandId);
 			// §12.4：未声明锚点 ⇒ **由 `ctxKey`（内嵌真实锚点 seq）/`turn` 试匹配**；不中 ⇒ `no-anchor`
 			const m = typeof e?.ctxKey === "string" ? /^(?:cost|ledger)-(\d{4,})$/.exec(e.ctxKey) : null;
 			if (slotId === null && m && bySeq.has(Number(m[1]))) slotId = bySeq.get(Number(m[1]));
@@ -1513,9 +1536,13 @@ export async function appendEntry(raw) {
 		// ★★ **`T-G` 入口校验（2026-09-21 obs3S7 批 2 件①；`#A69` 派件 ＋ `#A71` 裁决一/四）** ——
 		//   **放行 ⟺ (位置键 4 任一合法声明 ∧ 能解析到真实行) ∨ (`kind` ∈ {`compat`}) ∨ (族 ∈ 结构性无行申报)**
 		//   的**宽松版**：`(ii)` 形状合法但"行此刻尚未存在" ⇒ **放行 ＋ 如实未定位**（`N67`：卡写入早于其命令行 ≈102ms
-		//   ⇒ 严判会**灾难性误拒**全部命令类卡）。**拒收面 = 形状不合法 ＋ 位置键全缺且族未申报 ＋ 显式 `anchorSeq` 指不存在行**。
+		//   ⇒ 严判会**灾难性误拒**全部命令类卡）。**拒收面 = 形状不合法 ＋ 位置键全缺且族未申报 ＋
+		//   显式 `anchorSeq` 指「水位已越过仍不存在」的行（2026-12-07 起；未决锚 < 水位改为放行＋如实未定位）**。
 		//   **拒 ⇒ ① 记「拒绝 ＋ 请求内容」整份原样（不脱敏、须可事后重放复现）＋ `rejectedByReason` 告警面（owner 非空即可见）**。
-		const gv = gateVerdict(v.entry, rowResolvers(slotsFor(v.entry.sessionId)));
+		//   ★ 2026-12-07：行事实与**水位**经 `slotFaceFor()` 单一取口读取 ⇒ 显式 `anchorSeq` 按水位判
+		//     「未决锚 ⇒ poskey-defer 放行」「假锚/旧锚（≤ 水位） ⇒ 仍拒」（详见 `gateVerdict()` 头注）。
+		const rowFace = slotFaceFor(v.entry.sessionId);
+		const gv = gateVerdict(v.entry, rowResolvers(rowFace.rows), { observedSeq: rowFace.observedSeq });
 		if (gv.reject === true) {
 			appendOplog(v.entry.sessionId, {
 				op: "POST", owner: typeof v.entry.source === "string" ? v.entry.source : null, cardId: null, slotId: null,

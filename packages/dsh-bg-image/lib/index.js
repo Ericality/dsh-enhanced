@@ -300,6 +300,8 @@ function registerSeamStateEndpoint(ctx, handler) {
 	let attempt = 0;
 	let stopped = false;
 	let warned = false;
+	/** 本代是否注册成功（2026-12-07 插件治理批 A）—— dispose 时据此注销，禁留陈旧 handler。 */
+	let registered = false;
 	const warnOnce = (message) => {
 		if (warned) return;
 		warned = true;
@@ -315,6 +317,7 @@ function registerSeamStateEndpoint(ctx, handler) {
 			try { res = bus.registerEndpoint(SEAM_STATE_ENDPOINT, handler); }
 			catch (err) { res = { ok: false, reason: `register-threw:${String(err?.message ?? err)}` }; }
 			if (res && res.ok === true) {
+				registered = true;
 				stopped = true;
 				try { ctx.logger?.info?.(`${name}: 已注册总线端点 ${SEAM_STATE_ENDPOINT}${res.replaced ? "（覆盖同名）" : ""}（第 ${attempt} 次尝试）`); } catch { /* 忽略 */ }
 				return;
@@ -339,7 +342,28 @@ function registerSeamStateEndpoint(ctx, handler) {
 			warnOnce(`定时器不可用 ⇒ 端点 ${SEAM_STATE_ENDPOINT} 不再重试`);
 		}
 	};
+	/**
+	 * 卸载时注销本代已注册的端点（2026-12-07 插件治理批 A）：
+	 *   用**当前** `ctx.get("compatBus")` 现取（bus 晚到/换代不缓存旧引用）；幂等、绝不 throw；
+	 *   先置 `stopped` ⇒ 未完成的退避定时器不再补注册。
+	 * @returns {{ok:boolean, removed:number, reason?:string}}
+	 */
+	const dispose = () => {
+		stopped = true;
+		if (!registered) return { ok: true, removed: 0 };
+		let bus = null;
+		try { bus = ctx.get("compatBus"); } catch { bus = null; }
+		if (!bus || typeof bus.unregisterEndpoint !== "function") return { ok: false, removed: 0, reason: "no-bus" };
+		let removed = 0;
+		try {
+			const r = bus.unregisterEndpoint(SEAM_STATE_ENDPOINT);
+			if (r && r.ok === true && r.removed !== false) removed = 1;
+		} catch { /* 幂等：卸载路径绝不 throw */ }
+		registered = false;
+		return { ok: true, removed };
+	};
 	try { tick(); } catch (err) { warnOnce(`端点注册异常（已忽略，不影响宿主）: ${String(err?.message ?? err)}`); }
+	return { dispose };
 }
 
 /**
@@ -574,5 +598,24 @@ export async function apply(ctx, config) {
 	};
 
 	// 自有端点注册 (惰性退避; 失败只 warnOnce —— /bg-image 主通道与已有可见面零影响)
-	registerSeamStateEndpoint(ctx, onSeamState);
+	let endpointReg = null;
+	try {
+		endpointReg = registerSeamStateEndpoint(ctx, onSeamState);
+	} catch (err) {
+		ctx.logger?.warn?.(`${PLUGIN_ID}: 端点注册异常 (已忽略): ${String(err?.message ?? err)}`);
+	}
+	// ★ 2026-12-07 插件治理批 A：**消费方 dispose 必须注销**（端点表挂 globalThis 单例，不注销则卸载后留陈旧 handler）。
+	if (typeof ctx.effect === "function") {
+		try {
+			ctx.effect(() => () => {
+				try {
+					endpointReg?.dispose?.();
+				} catch { /* 卸载路径绝不 throw */ }
+			}, `${PLUGIN_ID}: compatBus 端点注销`);
+		} catch (err) {
+			ctx.logger?.warn?.(`${PLUGIN_ID}: 端点注销钩子注册失败 ⇒ 卸载后可能留陈旧端点: ${String(err?.message ?? err)}`);
+		}
+	} else {
+		ctx.logger?.warn?.(`${PLUGIN_ID}: ctx.effect 不可用 ⇒ 无法登记端点注销钩子（卸载后可能留陈旧端点）`);
+	}
 }

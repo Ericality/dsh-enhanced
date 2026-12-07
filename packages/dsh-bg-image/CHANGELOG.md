@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-bg-image 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [8.1.3] - 2026-12-07
+
+### 修复
+
+- compatBus 消费方 dispose 注销（2026-12-07 插件治理批）：`bg-image/seam-state` 端点注册成功即记名；`ctx.effect` 清理函数在 fiber 卸载/重载时用当前 `ctx.get("compatBus")` 调 `unregisterEndpoint` 注销，幂等、绝不 throw、先置 stopped 防退避定时器补注册；bus 缺失时返回 `{ok:false, reason:"no-bus"}`。此前卸载/禁用后全局端点表留陈旧 handler。判据 `scripts/tasks/2026-12-07-plugin-lifecycle/dispose-unregister.mjs` B1 至 B4，撤注销开关必红。
+
 ## [8.1.2] - 2026-12-06
 
 ### 变更

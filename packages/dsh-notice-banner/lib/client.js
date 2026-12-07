@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.11.68";
+		var NB_CLIENT_VER = "0.11.74";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 
 		// =====================================================================
@@ -545,11 +545,18 @@ window.__ModuleLoader__.load({
 		var ROW_CSS_STYLE_ID = "dsh-notice-banner-rowflow";
 		var ROW_CSS_KEY = "dsh-notice-row-css";
 		var ROW_CSS = [
-			"[data-chat-flow-kind=\"notice-banner\"]{height:auto !important;max-height:none !important;content-visibility:visible !important;contain:none !important;overflow:visible !important;}",
-			"[data-chat-flow-kind=\"notice-banner\"] [data-notice-stack]{height:auto !important;}"
+			// ★任务 #400 批（2026-12-07 用户现场「空白位置会变」）：**只保护未被宿主隐藏的 notice 行** ——
+			//   实测会话流里存在 hidden 的 notice-banner 空壳行（h=425/344/274），旧规则强制 height:auto/content-visibility:visible
+			//   把它们重新撑开 ⇒ 卡与正文之间出现随渲染变化的假空白。加 :not([hidden]):not([data-turn-process-hidden]) 后，
+			//   宿主折叠隐藏的行保持隐藏（不占位），可见行仍受原保护（防卡盖命令行/不可滚）。
+			"[data-chat-flow-kind=\"notice-banner\"]:not([hidden]):not([data-turn-process-hidden]){height:auto !important;max-height:none !important;content-visibility:visible !important;contain:none !important;overflow:visible !important;}",
+			"[data-chat-flow-kind=\"notice-banner\"]:not([hidden]):not([data-turn-process-hidden]) [data-notice-stack]{height:auto !important;}"
 		].join("");
+		/** ★任务 #400 批（2026-12-07 用户现场）：ROW_CSS 由默认开改为**默认关**——实测它会把带 hidden 祖先的 notice 卡
+		 *  强制 height:auto/content-visibility:visible，在 iPhone 等窄屏上把隐藏内容挤成卡与正文之间的假空白；
+		 *  需要用旧保护（防卡盖命令行）时置 localStorage `dsh-notice-row-css="1"`。A/B 验证位：0/1 即时生效（刷新页面）。 */
 		function rowCssOn() {
-			try { return window.localStorage ? window.localStorage.getItem(ROW_CSS_KEY) !== "0" : true; } catch (e) { return true; }
+			try { return window.localStorage ? window.localStorage.getItem(ROW_CSS_KEY) === "1" : false; } catch (e) { return false; }
 		}
 		function syncRowCss() {
 			try {
@@ -1041,6 +1048,8 @@ window.__ModuleLoader__.load({
 					var tail = slotIdTailLocal(e.slotId);
 					if (tail != null && /^\d+$/.test(tail)) turn = Number(tail);
 				}
+				// ★任务 #400 批：用户主动/派发类队列卡（queueOrigin）强制走回合级通道（豁免 node 通道与折叠）
+				if (e && typeof e.queueOrigin === "string" && e.queueOrigin && String(e.kind || "") === "queue") return { on: true, turn: (typeof e.turn === "number" ? e.turn : null), rowKind: "turn-tail" };
 				var on = (rowKind === "turn-tail" || rowKind === "turn-process");
 				if (!on && String((e && e.kind) || "") === "cost" && typeof (e && e.anchorSeq) === "number" && !e.slotId) on = true;
 				return { on: on, turn: turn, rowKind: rowKind };
@@ -1646,7 +1655,8 @@ React.useEffect(function () {
 						var _tlKeep = [];
 						for (var _bi = 0; _bi < tlKeys.length; _bi++) {
 							var _be = storeState.byKey[tlKeys[_bi]];
-							if (_be && typeof _be.commandId === "string" && _be.commandId && cmdSeqUniverseOf(_be.commandId) != null) { _b5Drop += 1; continue; }
+							// ★任务 #400 批：用户主动/派发类队列卡（queueOrigin）不因 commandId 被剔出回合尾通道
+							if (_be && !(typeof _be.queueOrigin === "string" && _be.queueOrigin) && typeof _be.commandId === "string" && _be.commandId && cmdSeqUniverseOf(_be.commandId) != null) { _b5Drop += 1; continue; }
 							_tlKeep.push(tlKeys[_bi]);
 						}
 						if (_b5Drop > 0) tlKeys = _tlKeep;
@@ -1682,8 +1692,15 @@ React.useEffect(function () {
 					for (var ti = 0; ti < tlKeys.length; ti++) {
 						var te = storeState.byKey[tlKeys[ti]];
 						if (!te) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(tlKeys[ti] + ":missing"); } catch (e1) {} continue; }   /* 被丢弃 ⇒ 只少这一张（per-emitter 隔离） */
-						/* ★0.11.49（P4h）：任务折叠时**只隐藏 queue 卡**（restart/ledger 等照旧）；展开后恢复。 */
-						if (turnFolded === "folded" && String(te.kind) === "queue") { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push("queue:folded"); } catch (eF1) { /* 忽略 */ } continue; }
+						/* ★0.11.49（P4h）：任务折叠时**只隐藏 queue 卡**（restart/ledger 等照旧）；展开后恢复。
+						   ★0.11.69（任务 #400，2026-12-07）：改为**只隐藏历史回合**的 queue 卡 —— 入队/派发/queue list 卡
+						   的落点是"入队时的最后回合"（通常就是最新回合）；若最新回合也被折叠（0.11.68 起折叠判定可判出），
+						   旧规则会把**所有** queue 卡系统性隐藏（实测 TLDBG skipped=["queue:folded"]，用户报"队列横幅全消失"）。
+						   现口径：最新回合的 queue 卡折叠时仍显示（用户可见）；历史回合的旧 queue 卡维持隐藏（防堆积）。
+						   lastTurn 未知（null）⇒ fail-open 显示（宁可多显一张，不可整类消失）。 */
+						var _tqIsLatestTurn = (storeTurnLevelCache.lastTurn == null) || (Number(turnNo) === Number(storeTurnLevelCache.lastTurn));
+						var _tqUserOrigin = (typeof te.queueOrigin === "string" && te.queueOrigin);
+						if (turnFolded === "folded" && String(te.kind) === "queue" && !_tqUserOrigin && !_tqIsLatestTurn) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push("queue:folded"); } catch (eF1) { /* 忽略 */ } continue; }
 						var tsig = "k|" + String(te.kind || "") + "|" + String(Math.round((typeof te.at === "number" ? te.at : 0) / 2000));
 						if (seenSig[tsig]) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(String(te.kind) + ":hist-sig"); } catch (e2) {} continue; }                                     /* 与历史卡同卡 ⇒ 只渲一处 */
 						if (typeof te.anchorSeq === "number" && seenSeq[te.anchorSeq]) { try { window.__DSH_NOTICE_TLDBG__[String(turnNo)].skipped.push(String(te.kind) + ":hist-seq"); } catch (e3) {} continue; }
@@ -6276,6 +6293,10 @@ React.useEffect(function () {
 	function nbRoomEnsure(key, el, tag) {
 		try {
 			if (!el) return;
+			// ★任务 #400 批（2026-12-07 用户现场「卡呼出后等一会与正文出现莫名间隔」）：**turnTail 槽卡不参与 room spacer** ——
+			//   该卡不在滚动内容流里（几何上恒定"卡底超出 scrollHeight"），room 口径会一直判 needed>0 并在内容流末塞最多 800px
+			//   透明 spacer（实测 roomSpacerH=800），表现为卡与正文之间的假空白。turnTail 卡由宿主槽负责可见性，无需撑滚动范围。
+			try { if (el.getAttribute && el.getAttribute("data-notice-routed") === "turntail") { if (NB_ROOM_SPACER_EL) nbRoomRemove(); try { NB_BOTTOM_DIAG.roomNeeded = 0; NB_BOTTOM_DIAG.roomSpacerH = 0; } catch (eR0) { /* 忽略 */ } return; } } catch (eRA) { /* 忽略 */ }
 			requestAnimationFrame(function () { requestAnimationFrame(function () { try { nbRoomApply(key, el, tag); } catch (e) { /* 忽略 */ } }); });
 		} catch (e) { /* 忽略 */ }
 	}
@@ -7450,6 +7471,10 @@ React.useEffect(function () {
 				if (key === "") return;
 				collapseByKey.set(key, !(collapseByKey.get(key) === true));
 				setTick(function (v) { return v + 1; });
+				// ★任务 #400 批（2026-12-07 用户现场「一折叠就被裁」）：折叠/展开改变卡高后申报一次补滚，
+				//   否则卡底会被底部快捷条/输入框覆盖（0.11.65 只在卡挂载/卡高增长时申报，收缩不申报）。
+				//   是否真滚由中间件按"读者是否在底"判定（不在底 ⇒ 不打扰）。
+				nbRequestFollow("fold-toggle");
 			};
 			// v0.8.1: 状态迷你行 (kind=status, cost-guard "费用计算中…" 气泡) — 仿 think/bash 灰色小字,
 			// running 态 ⟳ 旋转 + 扫光; ok 态 ✓; 无卡片样式/不可折叠, 仅一行小字。

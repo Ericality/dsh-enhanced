@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.1.5] - 2026-12-07
+
+### 修复
+
+- 预设注册可重放（2026-12-07 插件治理批）：`ctx.agentPresets.register` 的 disposer 不随 fiber 回收（宿明文 declaring plugin owns it），本包此前把它收在模块级 `registered` Map 里且卸载不注销 ⇒ 同模块 re-apply（开再关再开）撞 `Duplicate agent preset`、新代预设静默注册失败，模块替换时旧注册永不注销。现 apply 末尾用 `ctx.effect` 登记清理函数：fiber 卸载/重载前清空 registered/registrationErrors 并逐个 await 旧 disposer 注销（单个失败只告警）。判据 `scripts/tasks/2026-12-07-plugin-lifecycle/dispose-unregister.mjs` P1 至 P3，撤注销开关必红（旧码实测红）。
+
 ## [0.1.4] - 2026-12-07
 
 ### 修复

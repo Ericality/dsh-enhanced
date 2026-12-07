@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-preset-studio",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "预设工作室：可视化查看/编辑 DSH agent preset 的名称、描述、排序、规则文本与工具策略（按标签批量开关）；规则以内置注入行进入该预设的系统提示词。",
   "type": "module",
   "main": "lib/index.js",

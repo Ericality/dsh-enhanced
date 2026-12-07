@@ -2,6 +2,44 @@
 
 本文件记录 @ericality/dsh-notice-banner 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.74] - 2026-12-07
+
+### 变更（诊断/止血，任务 #400 用户现场）
+
+- ROW_CSS（0.11.40 的 notice 行高兜底）默认开 → **默认关**：实测窄屏下它可能把带 hidden 祖先的 notice 卡强制撑开，形成卡与正文之间的假空白。需要旧保护时置 `localStorage["dsh-notice-row-css"]="1"`。若现场空白消失即为来源，后续再做只针对可见卡的精确版。
+
+## [0.11.73] - 2026-12-07
+
+### 修复
+
+- 会话流中隐藏的 notice 空壳行被强制撑开产生假空白（任务 #400，实测 hidden 的 notice-banner 行 h=425/344/274）：ROW_CSS 只保护**未隐藏**的 notice 行（`:not([hidden]):not([data-turn-process-hidden])`），宿主折叠隐藏行保持隐藏不占位，可见行原保护不变。
+
+## [0.11.72] - 2026-12-07
+
+### 修复
+
+- 卡片呼出后与正文之间出现莫名间隔（任务 #400 用户现场，实测 `roomSpacerH=800`、触发源 `card-grow`）：turnTail 槽渲染的卡不在滚动内容流内，room 口径恒判「卡底超出 scrollHeight」⇒ 在内容流末反复塞最多 800px 透明 spacer（表现为假空白）。现对 `data-notice-routed="turntail"` 的卡跳过 room spacer 并在已存在时移除。
+
+## [0.11.71] - 2026-12-07
+
+### 修复
+
+- 卡片折叠/展开后底部被遮挡（任务 #400 用户现场）：折叠切换改变卡高后申报一次补滚（`nbRequestFollow("fold-toggle")`）；此前只在卡挂载/卡高增长时申报，收缩后不滚 ⇒ 卡底被快捷条/输入框盖住。是否真滚仍由中间件按「读者是否在底」判定。
+
+## [0.11.70] - 2026-12-07
+
+### 修复
+
+- 用户主动/派发类队列卡可见性（任务 #400 批，用户裁定「用户调用的不应被折叠」）：② 放置时对带 `queueOrigin` 的队列卡**跳过 commandId 臂**，改走 turn 臂落回合行（不再进入默认折叠的命令行内部容器）；客户端对这类卡强制回合级通道、豁免「折叠时只隐藏 queue 卡」规则、并豁免 b.5 的 commandId 剔除，保证落当前回合尾可见且不跟随后续回合重复出现。agent 执行过程产生的队列卡维持原可折叠行为。
+
+## [0.11.69] - 2026-12-07
+
+### 修复
+
+- 折叠态队列卡可见性（任务 #400）：0.11.49「任务折叠时只隐藏 queue 卡」规则在折叠判定可判出后会让队列卡（入队/派发/queue list）在默认折叠的回合里系统性消失。现改为**只隐藏历史回合**的 queue 卡，最新回合（入队/派发卡落点）折叠时仍显示；lastTurn 未知 ⇒ fail-open 显示。VM 真机正负控：新码 `skipped` 含 `queue:rendered` 且 DOM 出卡，旧 0.11.65 同场景 `queue:folded` 且 DOM 无卡。
+- 闸门水位 defer（E-GATE-ANCHOR 根因修复，插件治理批 B）：`gateVerdict` 第 3 参新增 observedSeq 水位；显式 `anchorSeq` 大于水位 = 未决锚 ⇒ 放行并如实未定位（poskey-defer），不再整卡拒收；≤ 水位且查无此行 = 假锚/旧锚 ⇒ 仍拒；水位未知退回旧严格判据。判据 gate-watermark-e2e 10/10（`--plant=old-gate` 必红）、tg-entry-gate 34/34（G3a/G3b/G3c 三态 + 9 个 plant 全红）。
+- 端点注销（A 批）：6 个 compatBus 端点注册成功即记名；`ctx.effect` 清理函数在 fiber 卸载/重载时用当前 `ctx.get("compatBus")` 逐个 `unregisterEndpoint`（幂等、先置 stopped 防退避补注册）。判据 dispose-unregister N1–N6 20/0。
+
 ## [0.11.68] - 2026-12-07
 
 ### 新增

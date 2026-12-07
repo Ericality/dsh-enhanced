@@ -404,6 +404,8 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 	let attempt = 0;
 	let stopped = false;
 	let recheck = 0;
+	/** 本代**已注册成功**的端点名（2026-12-07 插件治理批 A）—— dispose 时按此逐个注销，禁留陈旧 handler。 */
+	const registeredNames = new Set();
 	/** 复检（硬化①的配套：extend-window 的尾部），封顶后彻底停下（不重试风暴） */
 	const scheduleRecheck = () => {
 		if (stopped) return;
@@ -448,6 +450,7 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 			// ★`#A581` ①（2026-10-13）：**best-effort** 注册"客户端面服务取用结果"回传端点（失败只 warn）
 			try {
 				const ss = bus.registerEndpoint(SEAM_STATE_ENDPOINT, makeSeamStateHandler(onSeamState, loggerRef));
+				if (ss && ss.ok === true) registeredNames.add(SEAM_STATE_ENDPOINT);
 				if (!ss || ss.ok !== true) warnOnce(`总线端点 ${SEAM_STATE_ENDPOINT} 注册失败（${String(ss?.reason ?? "unknown")}）⇒ 补滚停用无法自报（面板将不反映）`);
 			} catch (err) {
 				warnOnce(`总线端点 ${SEAM_STATE_ENDPOINT} 注册异常（${String(err?.message ?? err)}）⇒ 补滚停用无法自报（面板将不反映）`);
@@ -455,6 +458,7 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 			// obs3S7 段W-2a T2-a（件C）：**best-effort** 注册渲染回报端点（失败只 warn，不影响读通道）
 			try {
 				const rr = bus.registerEndpoint(RENDER_ENDPOINT, makeRenderReportHandler(ctxRef, loggerRef));
+				if (rr && rr.ok === true) registeredNames.add(RENDER_ENDPOINT);
 				if (!rr || rr.ok !== true) warnOnce(`总线端点 ${RENDER_ENDPOINT} 注册失败（${String(rr?.reason ?? "unknown")}）⇒ 渲染回报不可用`);
 			} catch (err) {
 				warnOnce(`总线端点 ${RENDER_ENDPOINT} 注册异常（${String(err?.message ?? err)}）⇒ 渲染回报不可用`);
@@ -462,6 +466,7 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 			// 2026-11-27 插件统一优化 d.3：左栏入口开关的已认证读/写端点（compatBus 通用端点，中间件零改动）
 			try {
 				const ug = bus.registerEndpoint(UI_GET_ENDPOINT, function () { return { ui: nbReadUiPrefs() }; });
+				if (ug && ug.ok === true) registeredNames.add(UI_GET_ENDPOINT);
 				if (!ug || ug.ok !== true) warnOnce(`总线端点 ${UI_GET_ENDPOINT} 注册失败（${String(ug?.reason ?? "unknown")}）⇒ 左栏开关状态读不到`);
 			} catch (err) { warnOnce(`总线端点 ${UI_GET_ENDPOINT} 注册异常（${String(err?.message ?? err)}）`); }
 			try {
@@ -477,17 +482,20 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 					if (!Object.keys(patch).length) throw new Error("ui 没有可保存的字段");
 					return { ui: nbWriteUiPrefs(patch) };
 				});
+				if (us && us.ok === true) registeredNames.add(UI_SET_ENDPOINT);
 				if (!us || us.ok !== true) warnOnce(`总线端点 ${UI_SET_ENDPOINT} 注册失败（${String(us?.reason ?? "unknown")}）⇒ 左栏开关写不了`);
 			} catch (err) { warnOnce(`总线端点 ${UI_SET_ENDPOINT} 注册异常（${String(err?.message ?? err)}）`); }
 			// W7（2026-11-12）：**best-effort** 注册历史条幅读通道（失败只 warn，不影响 `notice/list`；
 			//   失败时客户端如实降级为「归档不可用」提示 —— `ENV §一.6②` 禁「报 OK 而功能坏」）
 			try {
 				const hr = bus.registerEndpoint(HISTORY_ENDPOINT, makeHistoryHandler(ctxRef, loggerRef));
+				if (hr && hr.ok === true) registeredNames.add(HISTORY_ENDPOINT);
 				if (!hr || hr.ok !== true) warnOnce(`总线端点 ${HISTORY_ENDPOINT} 注册失败（${String(hr?.reason ?? "unknown")}）⇒ 历史条幅读通道不可用`);
 			} catch (err) {
 				warnOnce(`总线端点 ${HISTORY_ENDPOINT} 注册异常（${String(err?.message ?? err)}）⇒ 历史条幅读通道不可用`);
 			}
 			if (res && res.ok === true) {
+				registeredNames.add(LIST_ENDPOINT);
 				stopped = true;
 				try {
 					loggerRef?.info?.(`${name}: 已注册总线端点 ${LIST_ENDPOINT}${res.replaced ? "（覆盖同名）" : ""}（第 ${attempt} 次尝试）`);
@@ -525,11 +533,38 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 			warnOnce(`定时器不可用 ⇒ 端点 ${LIST_ENDPOINT} 不再重试`);
 		}
 	};
+	/**
+	 * 卸载时注销本代**已注册成功**的全部端点（2026-12-07 插件治理批 A）。
+	 *   · 用**当前** `ctx.get("compatBus")` 现取（bus 可能晚到/换代；禁缓存旧 bus 引用）；
+	 *   · **幂等**：`unregisterEndpoint` 对不存在名返回 `{ok:true,removed:false}`、异常一律吞掉；
+	 *   · 先置 `stopped` ⇒ 未完成的退避/复检定时器不再补注册（否则 dispose 后又被拉活）。
+	 * @returns {{ok:boolean, removed:number, reason?:string}}
+	 */
+	const dispose = () => {
+		stopped = true;
+		let bus = null;
+		try {
+			bus = ctxRef.get("compatBus");
+		} catch {
+			bus = null;
+		}
+		if (!bus || typeof bus.unregisterEndpoint !== "function") return { ok: false, removed: 0, reason: "no-bus" };
+		let removed = 0;
+		for (const nm of registeredNames) {
+			try {
+				const r = bus.unregisterEndpoint(nm);
+				if (r && r.ok === true && r.removed !== false) removed += 1;
+			} catch { /* 幂等：单个失败不影响其余（卸载路径绝不 throw） */ }
+		}
+		registeredNames.clear();
+		return { ok: true, removed };
+	};
 	try {
 		tick();
 	} catch (err) {
 		warnOnce(`端点注册异常（已忽略，不影响宿主）: ${String(err?.message ?? err)}`);
 	}
+	return { dispose };
 }
 
 
@@ -704,11 +739,27 @@ export const apply = async (ctx) => {
 			ctx.logger?.warn?.(`${PLUGIN_ID}: 读通道降级分片上报失败: ${String(err?.message ?? err)}`);
 		}
 	};
+	let endpointReg = null;
 	try {
 		// ★#391：第 5 参 = 能力态 getter ⇒ notice/list 的 want 响应追加 capability（健康面判写入侧）
-		registerNoticeEndpoint(ctx, ctx?.logger ?? null, reportRegistryFailure, reportSeamState, function () { return capState; });
+		endpointReg = registerNoticeEndpoint(ctx, ctx?.logger ?? null, reportRegistryFailure, reportSeamState, function () { return capState; });
 	} catch (err) {
 		ctx.logger?.warn?.(`${PLUGIN_ID}: 端点注册异常 (已忽略): ${String(err?.message ?? err)}`);
+	}
+	// ★ 2026-12-07 插件治理批 A：**消费方 dispose 必须注销** —— 端点表挂 globalThis 单例，不注销则卸载后留陈旧 handler
+	//   （host-compat 自愈收养会把它当"活端点"继续挂路由）。用 `ctx.effect` 的清理函数在 fiber 卸载/重载时逐个注销。
+	if (typeof ctx.effect === "function") {
+		try {
+			ctx.effect(() => () => {
+				try {
+					endpointReg?.dispose?.();
+				} catch { /* 卸载路径绝不 throw（否则可能阻断其余插件的卸载） */ }
+			}, `${PLUGIN_ID}: compatBus 端点注销`);
+		} catch (err) {
+			ctx.logger?.warn?.(`${PLUGIN_ID}: 端点注销钩子注册失败 ⇒ 卸载后可能留陈旧端点: ${String(err?.message ?? err)}`);
+		}
+	} else {
+		ctx.logger?.warn?.(`${PLUGIN_ID}: ctx.effect 不可用 ⇒ 无法登记端点注销钩子（卸载后可能留陈旧端点）`);
 	}
 
 	// ---- §4.5 ensureEventTypes: 注册 notice/banner(-replace) ----

@@ -46,6 +46,7 @@ export const FIELDS = Object.freeze([
 	{ key: "anchorSeq", layer: "L3", type: "number", required: false, status: "active", writers: "cost-guard/cost-ledger/balance/taskqueue/graceful-restart", note: "宿主事件 seq 锚点；有它才可原位落行，取不到写 null 不猜" },
 	{ key: "cardId", layer: "L3", type: "string(32hex)", required: false, status: "active", writers: "cost-guard/cost-ledger/balance/notify/taskqueue/graceful-restart/sessions-cost/host-compat", note: "卡身份；有它走幂等分支，禁再用 (kind,rev,mode) 造第二身份" },
 	{ key: "commandId", layer: "L3", type: "string", required: false, status: "active", writers: "cost-guard/balance/taskqueue/graceful-restart/sessions-cost", note: "命令↔行配对键，取宿主发放值；取不到 null" },
+	{ key: "queueOrigin", layer: "L3", type: "string(enum user|dispatch)", required: false, status: "active", writers: "taskqueue", note: "队列卡来源：user=用户主动（命令/对话入队/待办）、dispatch=派发回执；落当前回合尾并豁免折叠；agent 工具调用不传" },
 	{ key: "ctxKey", layer: "L3", type: "string", required: false, status: "active", writers: "cost-guard/cost-ledger/balance/notify/taskqueue/graceful-restart/sessions-cost", note: "旧 context id 形态；只有 <prefix>-<seq> 形态可解锚，禁新造第三套位置键" },
 	{ key: "rev", layer: "L3", type: "number", required: false, status: "active", writers: "cost-guard/cost-ledger/balance/notify/taskqueue/sessions-cost", note: "排序/替换计数，只作排序；新卡以 cardId 为身份，禁把时间戳当身份" },
 	{ key: "turn", layer: "L3", type: "number|null", required: false, status: "active", writers: "cost-guard/cost-ledger/notify/taskqueue/graceful-restart/sessions-cost", note: "回合锚；正整数或 null，0 视为非法（gate-shape-turn 整卡拒收）" },

@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-banner-kit 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.4] - 2026-12-07
+
+### 新增
+
+- 字段登记 `queueOrigin`（L3 可选键，enum user|dispatch）：任务队列用于标记「用户主动/派发回执」来源的队列卡，供 notice-banner 落当前回合尾并豁免折叠；未登记时 emit 会以 `bad-entry:unregistered-key:queueOrigin` 整卡拒收（任务 #400 批实测）。仅登记可选键，旧卡/旧写入方零影响。
+
 ## [0.1.3] - 2026-12-06
 
 ### 变更

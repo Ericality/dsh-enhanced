@@ -676,6 +676,32 @@ export async function apply(ctx, config) {
 		}
 	}
 
+	// ★ 2026-12-07 插件治理批 A：**注册面 owner 必须可重放**（模块级 `registered` Map 不能当"已注册真值"）。
+	//   `ctx.agentPresets.register()` 的 disposer **不随 fiber 自动回收**（registry 明文："the declaring plugin owns it"），
+	//   而本包把 disposer 收在模块级 Map 里：① 同模块 re-apply（entry 级关再开）时旧 Map 残留 ⇒ 不注销就重注册
+	//   ⇒ `Duplicate agent preset`，新代预设**静默注册失败**；② 模块替换（HMR 新模块实例）时旧代注册**永不注销**。
+	//   ⇒ 用 `ctx.effect` 在 fiber 卸载/重载前**显式注销本代全部预设**（异步 disposer 逐个 await，单个失败不影响其余）。
+	if (typeof ctx.effect === "function") {
+		try {
+			ctx.effect(() => async () => {
+				const entries = [...registered.entries()];
+				registered.clear();
+				registrationErrors.clear();
+				for (const [, entry] of entries) {
+					try {
+						await entry.dispose?.();
+					} catch (err) {
+						warn(ctx, `预设注销失败（继续注销其余）: ${String(err?.message ?? err)}`);
+					}
+				}
+			}, "dsh-preset-studio: 预设注销（可重放注册）");
+		} catch (err) {
+			warn(ctx, `预设注销钩子注册失败 ⇒ 热重载后可能重注册失败: ${String(err?.message ?? err)}`);
+		}
+	} else {
+		warn(ctx, "ctx.effect 不可用 ⇒ 无法登记预设注销钩子（热重载后可能重注册失败）");
+	}
+
 	// 发起新会话（非子 agent）后清除「仅新会话生效」提示；resume/clear/compact 不清。
 	ctx.on("agent/created", (payload) => {
 		try {
