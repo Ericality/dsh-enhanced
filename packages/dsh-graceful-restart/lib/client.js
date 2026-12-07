@@ -152,24 +152,70 @@ window.__ModuleLoader__.load({
 		}
 
 		// ---------- 配置卡 ----------
-		/** 依赖缺失提示：横幅渲染方（dsh-notice-banner）不在位时如实告知，不静默。 */
+		/* ---------- 横幅链路可用性（2026-12-07 · 任务 #391） ----------
+		   改前只判 window.__DSH_NOTICE_CLIENT_VER__（横幅**装没装**）。装了但链路坏（host-compat 端点丢失 /
+		   notice-banner store 缺 banner-kit / 服务未起）时卡片永不上屏、提醒恒空 ⇒ 降级方案无意义。
+		   现口径：以渲染器发布的 window.__DSH_NOTICE_HEALTH__ 为准 —— ok:false 才判不可用（走文字降级）；
+		   ok:true / null / 缺键 ⇒ 按在位可用处理（旧渲染器无该面 ⇒ 保持旧行为，不误报）。 */
 		function bannerRendererPresent() {
 			try { return typeof window !== "undefined" && !!window.__DSH_NOTICE_CLIENT_VER__; } catch (e) { return false; }
 		}
-		function depNotice() {
-			if (bannerRendererPresent()) return null;
-			return React.createElement("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", role: "note" }, [
+		function bannerHealthNow() {
+			try { var h = typeof window !== "undefined" ? window.__DSH_NOTICE_HEALTH__ : null; return h && typeof h === "object" ? h : null; } catch (e) { return null; }
+		}
+		function bannerReasonText(h) {
+			var r = h && typeof h.reason === "string" ? h.reason : "";
+			if (!r) return "运行状态异常";
+			if (r.indexOf("degraded:banner-kit") === 0) return "横幅共享库缺失";
+			if (r.indexOf("degraded:") === 0) return "横幅服务降级";
+			if (r === "fetch-failed") return "取数通道不可用";
+			if (r.indexOf("capability:") === 0) return "事件类型未就绪";
+			if (r === "connection") return "连接服务不可用";
+			return "运行状态异常";
+		}
+		function bannerUsable(h) {
+			if (!bannerRendererPresent()) return false;
+			var hh = h === undefined ? bannerHealthNow() : h;
+			return !(hh && hh.ok === false);
+		}
+		/** 挂载期订阅健康面变化，并在未知/过期/故障时请渲染器按需复探（旧渲染器无事件/钩子 ⇒ 保持旧行为）。 */
+		function useBannerHealth() {
+			var hs = React.useState(bannerHealthNow);
+			var health = hs[0], setHealth = hs[1];
+			React.useEffect(function () {
+				var alive = true;
+				function onHealth(ev) { if (alive) setHealth((ev && ev.detail) || bannerHealthNow()); }
+				try { if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("dsh-notice-health", onHealth); } catch (e0) { /* 忽略 */ }
+				try {
+					var cur = bannerHealthNow();
+					if ((!cur || !cur.at || Date.now() - cur.at > 15000 || cur.ok === false) && typeof window !== "undefined" && typeof window.__DSH_NOTICE_HEALTH_REFETCH__ === "function") {
+						window.__DSH_NOTICE_HEALTH_REFETCH__();
+					}
+				} catch (e1) { /* 忽略 */ }
+				return function () {
+					alive = false;
+					try { if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("dsh-notice-health", onHealth); } catch (e2) { /* 忽略 */ }
+				};
+			}, []);
+			return health;
+		}
+		function DepNotice() {
+			var health = useBannerHealth();
+			if (bannerUsable(health)) return null;
+			var missing = !bannerRendererPresent();
+			return React.createElement("div", { className: "cfg-dep", "data-cfg-dep": "dsh-notice-banner", "data-cfg-dep-state": missing ? "missing" : "unavailable", role: "note" }, [
 				React.createElement("span", { className: "cfg-dep-ico", key: "i" }, "!"),
 				React.createElement("span", { className: "cfg-dep-line", key: "l" }, [
-					React.createElement("b", { className: "cfg-dep-title", key: "t" }, "未安装横幅插件"),
-					React.createElement("span", { className: "cfg-dep-text", key: "x" }, " · 重启按钮改用文本确认，/graceful-restart confirm 可继续"),
+					React.createElement("b", { className: "cfg-dep-title", key: "t" }, missing ? "未安装横幅插件" : "横幅插件不可用"),
+					React.createElement("span", { className: "cfg-dep-text", key: "x" }, missing ? " · 重启按钮改用文本确认，/graceful-restart confirm 可继续" : " · 重启按钮改用文本确认，/graceful-restart confirm 可继续（" + bannerReasonText(health) + "）")
 				]),
-				React.createElement("details", { className: "cfg-dep-more", key: "d" }, [
+				missing ? React.createElement("details", { className: "cfg-dep-more", key: "d" }, [
 					React.createElement("summary", { className: "cfg-dep-summary", key: "s" }, "安装命令"),
 					React.createElement("code", { className: "cfg-dep-code", key: "c" }, "dsh plugin add @ericality/dsh-notice-banner")
-				])
+				]) : null
 			]);
 		}
+		function depNotice() { return React.createElement(DepNotice); }
 		function ConfigCard(props) {
 			var t = props.t;
 			var state = props.usePluginCfg(function (s) { return s; });

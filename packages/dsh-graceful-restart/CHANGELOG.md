@@ -2,6 +2,18 @@
 
 本文件记录 @ericality/dsh-graceful-restart 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.2.11] - 2026-12-07
+
+### 新增
+
+- 独立命令 `graceful-restart-confirm`（任务 #389，用户选甲）：确认优雅重启排程，与既有的 `graceful-restart-cancel` 对称，命令面板（`/` 浮层）里会出现独立一行；`/graceful-restart confirm` 文本参数与横幅卡 [确认重启] 按钮继续可用，三条路径共用同一实现。原形态里 confirm 只是主命令参数，面板只列 graceful-restart 与 graceful-restart-cancel，缺横幅插件的用户找不到确认入口。
+
+## [0.2.10] - 2026-12-07
+
+### 修复
+
+- 横幅可用性判定（任务 #391）：依赖提醒与降级气泡不再只看横幅插件是否安装（`__DSH_NOTICE_CLIENT_VER__`），改为消费横幅渲染器发布的 `window.__DSH_NOTICE_HEALTH__` 实际健康态——横幅装了但读通道坏（host-compat 端点丢失、store 缺 banner-kit、服务未起）时也走文字降级；健康态未知/旧渲染器无该面时保持旧行为不误报。设置卡新增「横幅插件不可用（原因）」分支（`data-cfg-dep-state="unavailable"`），缺失安装时文案与安装命令不变。
+
 ## [0.2.9] - 2026-12-06
 
 ### 变更

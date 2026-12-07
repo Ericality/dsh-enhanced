@@ -9,7 +9,7 @@ Schedules a graceful host restart that waits for all sessions and teammates to g
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-graceful-restart@0.2.5
+dsh plugin --profile web add @ericality/dsh-graceful-restart@0.2.11
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例；横幅卡片由 @ericality/dsh-notice-banner 渲染。
@@ -17,7 +17,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.2.5
 ## 功能
 
 - 命令排程：/graceful-restart [原因] 登记重启，所有会话空闲后弹出确认卡。
-- 二次确认：确认卡提供确认与取消按钮，也可执行 /graceful-restart-cancel 取消排程。
+- 二次确认：确认卡提供确认与取消按钮；也可执行 /graceful-restart-confirm 确认、/graceful-restart-cancel 取消排程（/graceful-restart confirm 与 /graceful-restart cancel 文本参数同效）。
 - 静默观察：确认后观察一段无活动时间，期间有新消息或新任务会重置倒计时。
 - 超时取消：排程后长时间未确认会自动取消，不会一直挂着。
 - 模型工具：graceful_restart 工具供 agent 调用，调用前必须先询问用户。

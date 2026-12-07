@@ -239,7 +239,7 @@ function normalizeDropped(raw) {
  * **绝不抛**（抛到宿主 = 500/崩树面）。
  * 每次调用**惰性**解析 `ctx.get("noticeState")`（禁 apply 期缓存服务引用）。
  */
-function makeNoticeListHandler(ctxRef, loggerRef) {
+function makeNoticeListHandler(ctxRef, loggerRef, getCapability) {
 	const degraded = (reason) => ({ entries: [], dropped: emptyDropped(), schemaVersion: NOTICE_SCHEMA_VERSION, degraded: true, reason });
 	return (payload) => {
 		let sid;
@@ -279,6 +279,13 @@ function makeNoticeListHandler(ctxRef, loggerRef) {
 			} catch { want = null; }
 			if (!want) return base;
 			const extra = { slots: [], unplaced: [], counters: null, orderHash: null, indexDegraded: false };
+			// ★#391（2026-12-07）：want 请求追加 `capability` —— **事件类型注册能力态**（OK/DEGRADED/BLOCKED）。
+			//   供客户端横幅健康面判"写入侧不可用"（如 eventTypeRegistry 缺失 ⇒ 生产者停写，但 store 读通道仍通）；
+			//   want 缺省的旧形状请求不追加此键（逐字保持旧四键返回）。
+			try {
+				const cap = typeof getCapability === "function" ? getCapability() : null;
+				if (typeof cap === "string" && cap) extra.capability = cap;
+			} catch { /* 能力态取不到 ⇒ 不追加（消费方按未知处理，不误报） */ }
 			try {
 				const idx = typeof state.readIndex === "function" ? state.readIndex(sessionId) : null;
 				if (idx && idx.ok === true && idx.index && typeof idx.index === "object") {
@@ -393,7 +400,7 @@ function makeHistoryHandler(ctxRef, loggerRef) {
  * 停手条件（三者任一）：① 注册成功；② 命中保留名（`reserved`，重试无意义）；③ 次数耗尽（`warn` **一次**）。
  * 定时器 `unref()` ⇒ 不吊住宿主进程；全程同步，**不产生 unhandledRejection**。
  */
-function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamState) {
+function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamState, getCapability) {
 	let attempt = 0;
 	let stopped = false;
 	let recheck = 0;
@@ -434,7 +441,7 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 		if (bus && typeof bus.registerEndpoint === "function") {
 			let res = null;
 			try {
-				res = bus.registerEndpoint(LIST_ENDPOINT, makeNoticeListHandler(ctxRef, loggerRef));
+				res = bus.registerEndpoint(LIST_ENDPOINT, makeNoticeListHandler(ctxRef, loggerRef, getCapability));
 			} catch (err) {
 				res = { ok: false, reason: `register-threw:${String(err?.message ?? err)}` };
 			}
@@ -698,7 +705,8 @@ export const apply = async (ctx) => {
 		}
 	};
 	try {
-		registerNoticeEndpoint(ctx, ctx?.logger ?? null, reportRegistryFailure, reportSeamState);
+		// ★#391：第 5 参 = 能力态 getter ⇒ notice/list 的 want 响应追加 capability（健康面判写入侧）
+		registerNoticeEndpoint(ctx, ctx?.logger ?? null, reportRegistryFailure, reportSeamState, function () { return capState; });
 	} catch (err) {
 		ctx.logger?.warn?.(`${PLUGIN_ID}: 端点注册异常 (已忽略): ${String(err?.message ?? err)}`);
 	}

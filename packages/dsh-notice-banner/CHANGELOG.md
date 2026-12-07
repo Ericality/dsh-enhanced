@@ -2,6 +2,13 @@
 
 本文件记录 @ericality/dsh-notice-banner 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.68] - 2026-12-07
+
+### 新增
+
+- 横幅链路可用性健康面（任务 #391）：客户端按真实取数结果发布 `window.__DSH_NOTICE_HEALTH__`（ok:true|false|null + reason + checks），变化时派发 `dsh-notice-health` 事件，并暴露 `window.__DSH_NOTICE_HEALTH_REFETCH__()` 供兄弟插件按需复探。判据：服务端 degraded 立即判不可用；传输/形状失败连续 3 次才判；确证不可用后每 15s 复探自动恢复。目的：兄弟插件的文字降级不再只按「横幅装没装」（`__DSH_NOTICE_CLIENT_VER__`）判定，装了但链路坏时也能走降级。
+- `notice/list` 的 want 响应追加 `capability`（事件类型注册能力态 OK/DEGRADED/BLOCKED）；want 缺省的旧形状请求返回逐字不变。
+
 ## [0.11.67] - 2026-12-06
 
 ### 修复

@@ -703,6 +703,17 @@ export const apply = (ctx) => {
 		return "scheduled";
 	}
 
+	// ---------- 命令族共用: 确认排程 ----------
+	// 2026-12-07（任务 #389，用户选甲）：confirm 原来只是 /graceful-restart 的参数，命令面板里没有独立行，
+	//   与 graceful-restart-cancel 不对称，缺横幅插件时用户找不到确认入口（v0.2.7 的文本确认只写在提示里）。
+	//   这里抽出共用实现，并给 confirm 注册独立命令 graceful-restart-confirm（与 cancel 对称，热加即可，不必重启）。
+	const confirmScheduled = async () => {
+		if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
+		const r = await _grHandler("confirm", {});
+		if (r?.ok) return { kind: "success", text: `已确认（原因: ${intent.reason}）：进入静默观察，全部会话空闲后再等 ${(await readSettings()).quietWindowSec}s 自动优雅重启；期间有活动自动顺延。` };
+		return { kind: "error", text: `确认失败: ${r?.error?.message ?? "unknown"}` };
+	};
+
 	// ---------- 命令: /graceful-restart [原因|confirm|cancel] (用户触发, 需二次确认) ----------
 	// 2026-12-05（用户拍板）：只装本插件、没装横幅插件（dsh-notice-banner）时，横幅按钮不存在 ⇒
 	//   二次确认没有入口（旧文案还在让你"点横幅"，等于静默失效）。降级 = 文本二次确认：
@@ -720,12 +731,7 @@ export const apply = (ctx) => {
 			const sub = String(invocation?.rawInput ?? "").trim().toLowerCase();
 			const howConfirm = "运行 /graceful-restart confirm";
 			const howCancel = "运行 /graceful-restart cancel";
-			if (sub === "confirm" || sub === "确认") {
-				if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
-				const r = await _grHandler("confirm", {});
-				if (r?.ok) return { kind: "success", text: `已确认（原因: ${intent.reason}）：进入静默观察，全部会话空闲后再等 ${(await readSettings()).quietWindowSec}s 自动优雅重启；期间有活动自动顺延。` };
-				return { kind: "error", text: `确认失败: ${r?.error?.message ?? "unknown"}` };
-			}
+			if (sub === "confirm" || sub === "确认") return await confirmScheduled();
 			if (sub === "cancel" || sub === "取消") {
 				if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
 				const r = await _grHandler("cancel", {});
@@ -742,6 +748,12 @@ export const apply = (ctx) => {
 			if (r === "ready-observing") return { kind: "success", text: `重启已排程（原因: ${reason}）。当前环境已空闲，已进入 ${quietSec}s 静默观察，即将优雅重启。` };
 			return { kind: "success", text: `重启已排程（原因: ${reason}）。当前有会话/子agent活跃，等待全部空闲后再确认：运行 /graceful-restart confirm 执行，/graceful-restart cancel 取消，${settings.timeoutMin} 分钟超时自动取消。装了横幅卡片插件时也可点卡上 [确认重启] / [取消]。` };
 		}
+	});
+
+	ctx.commands.register({
+		name: "graceful-restart-confirm",
+		description: "确认优雅重启排程（等同 /graceful-restart confirm）",
+		handler: async () => confirmScheduled()
 	});
 
 	ctx.commands.register({

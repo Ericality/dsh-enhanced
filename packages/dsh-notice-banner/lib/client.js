@@ -5,7 +5,14 @@ window.__ModuleLoader__.load({
 		var exports = module.exports;
 		var React = require("react");
 
-		/* ★0.11.65（2026-12-03，scroll-exact；用户口径「补滚只跟卡片出现绑定，用户自己动了就不补」）：
+		/* ★0.11.68（2026-12-07，任务 #391）：**发布横幅链路可用性健康面** —— 兄弟插件此前只按
+		   `__DSH_NOTICE_CLIENT_VER__`（装没装）决定走不走文字降级；装了但读通道坏（host-compat 端点丢失 /
+		   store 缺 banner-kit / 服务未起）时卡片永不上屏、降级恒空。本版按真实取数结果发布
+		   `window.__DSH_NOTICE_HEALTH__`（ok:true|false|null + reason + checks）并在变化时派发
+		   `dsh-notice-health` 事件、暴露 `__DSH_NOTICE_HEALTH_REFETCH__()` 按需复探。
+		   判据：服务端 degraded 立即判不可用；传输/形状失败连续 3 次才判；确证后每 15s 复探自动恢复。
+		   服务端 `notice/list` 的 want 响应追加 `capability`（事件类型注册能力态），供健康面判 capability 降级。
+		   ★0.11.65（2026-12-03，scroll-exact；用户口径「补滚只跟卡片出现绑定，用户自己动了就不补」）：
 		   **把"补滚"收敛为"只补卡片顶出来的那一段"** —— 插件侧不再有"取数落地/尾锚增长"两种主动申报
 		   （它们会让"用户上滚一点点 + 停 2s + 后续 store 落地"重新把位置拉回底）；只保留**卡挂载**与**卡高度增长**
 		   两个来源，判断权全在中间件：中间件按"上一次滚动后的真实 slack ≤1px"决定补不补（host-compat 0.1.11），
@@ -102,7 +109,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.11.67";
+		var NB_CLIENT_VER = "0.11.68";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 
 		// =====================================================================
@@ -1994,6 +2001,110 @@ React.useEffect(function () {
 		var storeVisibilityBound = false;
 		var storeTrailTimer = null;
 
+		/* ==================================================================================
+		 * 2026-12-07（任务 #391）：**横幅链路可用性发布面** —— 只读给兄弟插件消费，判据 = 真实取数结果
+		 *   问题：兄弟插件判断"要不要走文字降级"时只看了 window.__DSH_NOTICE_CLIENT_VER__（横幅**装没装**）。
+		 *     横幅装了但读通道坏（host-compat 端点丢失 / store 缺 banner-kit / 服务未起）时卡片永不上屏，
+		 *     它们的降级提醒却恒空 ⇒ 降级方案无意义（2026-12-06 生产实测：重启后 /api/host-compat/* 404，卡全消失）。
+		 *   做法：本渲染器是读通道的唯一使用者，由它按真实取数结果发布：
+		 *     window.__DSH_NOTICE_HEALTH__ = { ok:true|false|null, reason, checks:{fetch,store,capability}, ver, at }
+		 *       ok:null = 尚未取证（页面刚加载/未取过数）⇒ 消费方按"可用"处理（不误报，保持旧行为）；
+		 *       ok:true = 最近一次取数成功且服务端未报 degraded 且能力态非降级；
+		 *       ok:false = 已证实不可用（reason 成因：degraded:xxx / fetch-failed / capability:xxx / connection）。
+		 *     变化时派发 window CustomEvent "dsh-notice-health"（detail = 快照）供消费方重渲染；
+		 *     暴露 window.__DSH_NOTICE_HEALTH_REFETCH__() 供消费方挂载时按需复探（TTL 15s 内复用）。
+		 *   判据：服务端明确 degraded ⇒ 立即判不可用；传输/形状失败连续 3 次才判（防单次抖动）；
+		 *     独立探针只打 notice/list（不带会话 ⇒ 读全局分片，不依赖当前会话）。
+		 * ================================================================================== */
+		var NB_HEALTH = { ok: null, reason: "", checks: { fetch: null, store: null, capability: null }, ver: NB_CLIENT_VER, at: 0 };
+		var NB_HEALTH_FAILS = 0;
+		var NB_HEALTH_INFLIGHT = null;
+		var NB_HEALTH_RETRY = null;
+		function nbHealthPublish(ok, reason, checks) {
+			try {
+				var prev = NB_HEALTH;
+				var next = { ok: ok, reason: String(reason || ""), checks: {
+					fetch: prev.checks ? prev.checks.fetch : null,
+					store: prev.checks ? prev.checks.store : null,
+					capability: prev.checks ? prev.checks.capability : null
+				}, ver: NB_CLIENT_VER, at: Date.now() };
+				if (checks) { for (var k in checks) { if (Object.prototype.hasOwnProperty.call(checks, k)) next.checks[k] = checks[k]; } }
+				NB_HEALTH = next;
+				try { if (typeof window !== "undefined") window.__DSH_NOTICE_HEALTH__ = next; } catch (eW) { /* 非浏览器 ⇒ 只留模块态 */ }
+				if (prev.ok !== ok || prev.reason !== next.reason) {
+					try {
+						if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+							window.dispatchEvent(new CustomEvent("dsh-notice-health", { detail: next }));
+						}
+					} catch (eD) { /* 事件派发失败绝不影响渲染 */ }
+				}
+			} catch (eP) { /* 健康面绝不影响渲染 */ }
+		}
+		function nbHealthClearRetry() {
+			try { if (NB_HEALTH_RETRY) { clearTimeout(NB_HEALTH_RETRY); NB_HEALTH_RETRY = null; } } catch (eC) { /* 忽略 */ }
+		}
+		/** 排一次自动复探（不可用期间每 15s 一次；未确证前 4s 一次）⇒ 横幅修好即自动回落可用态。 */
+		function nbHealthArmRetry(ms) {
+			nbHealthClearRetry();
+			try { NB_HEALTH_RETRY = setTimeout(function () { NB_HEALTH_RETRY = null; void nbHealthProbe(true); }, ms); } catch (eA) { /* 无定时器环境（测试）⇒ 只靠按需复探 */ }
+		}
+		/** 判不可用：重试窗内只累计不判死；已确证后每 15s 复探一次以支持自动恢复（横幅修好即回落 true）。 */
+		function nbHealthFail(reason) {
+			NB_HEALTH_INFLIGHT = null;
+			NB_HEALTH_FAILS += 1;
+			if (NB_HEALTH_FAILS >= 3) {
+				nbHealthPublish(false, reason, { fetch: false });
+				nbHealthArmRetry(15000);
+				return;
+			}
+			nbHealthArmRetry(4000);
+		}
+		function nbHealthOk(checks) {
+			NB_HEALTH_INFLIGHT = null;
+			NB_HEALTH_FAILS = 0;
+			nbHealthClearRetry();
+			nbHealthPublish(true, "", checks || { fetch: true, store: true });
+		}
+		/** 由一次 notice/list 载荷判健康（storeRefresh 成功/降级分支与独立探针共用）。 */
+		function nbHealthFromList(v) {
+			try {
+				if (!v || typeof v !== "object") { nbHealthFail("fetch-failed"); return; }
+				if (v.degraded === true) { NB_HEALTH_INFLIGHT = null; nbHealthPublish(false, "degraded:" + String(v.reason || "store"), { fetch: true, store: false }); nbHealthArmRetry(15000); return; }
+				var cap = typeof v.capability === "string" ? v.capability : null;
+				if (cap && cap !== "OK") { NB_HEALTH_INFLIGHT = null; nbHealthPublish(false, "capability:" + cap, { fetch: true, store: true, capability: false }); nbHealthArmRetry(15000); return; }
+				nbHealthOk({ fetch: true, store: true, capability: cap === "OK" ? true : null });
+			} catch (eL) { nbHealthFail("fetch-failed"); }
+		}
+		/** 独立探针：只打渲染器同款读通道（旧通道回落），不依赖当前会话与订阅。 */
+		function nbHealthProbe(force) {
+			try {
+				if (NB_HEALTH_INFLIGHT) return NB_HEALTH_INFLIGHT;
+				var now = Date.now();
+				if (!force && NB_HEALTH.ok !== null && NB_HEALTH.at && (now - NB_HEALTH.at) < 15000) return Promise.resolve(NB_HEALTH);
+				var conn = pluginCtx && pluginCtx.get ? pluginCtx.get("connection") : null;
+				var rpc = conn && conn.rpc;
+				if (!rpc || typeof rpc.call !== "function") { nbHealthFail("connection"); return Promise.resolve(NB_HEALTH); }
+				var req = { want: { health: true } };
+				var callApi = function () { return rpc.call("/api", "host-compat/notice/list", req); };
+				var callLegacy = function () { return rpc.call("/host-compat", "notice/list", req); };
+				var p = Promise.resolve().then(callApi).then(function (r) { return r; }, function () { return callLegacy(); }).then(function (raw) {
+					var res = histUnwrap(raw);
+					var shapeOk = !!(res && typeof res === "object" && res.ok !== false && (res.entries !== undefined || res.dropped !== undefined || res.schemaVersion !== undefined || res.degraded !== undefined));
+					if (!shapeOk) { nbHealthFail("fetch-failed"); return NB_HEALTH; }
+					nbHealthFromList(res);
+					return NB_HEALTH;
+				}).catch(function () { nbHealthFail("fetch-failed"); return NB_HEALTH; });
+				NB_HEALTH_INFLIGHT = p;
+				return p;
+			} catch (eProbe) { NB_HEALTH_INFLIGHT = null; nbHealthFail("fetch-failed"); return Promise.resolve(NB_HEALTH); }
+		}
+		try {
+			if (typeof window !== "undefined") {
+				window.__DSH_NOTICE_HEALTH__ = NB_HEALTH;
+				window.__DSH_NOTICE_HEALTH_REFETCH__ = function () { return nbHealthProbe(false); };
+			}
+		} catch (eNHInit) { /* 非浏览器 ⇒ 只留模块态 */ }
+
 		function notifyStore() {
 			var subs = storeSubs.slice();
 			for (var i = 0; i < subs.length; i++) { try { subs[i](); } catch (e) { /* 订阅者异常隔离 */ } }
@@ -2274,16 +2385,18 @@ React.useEffect(function () {
 					storeRenderState.fetchErrors += 1;
 					// obs#3 修法①（#A60 三）：连续失败 ⇒ **降级不关闭**（旧快照继续渲染 ⇒ 卡片不消失；位置可能过期）
 					if (storeState.failures >= 3) { storeRenderState.degraded = true; storeRenderState.degradeReason = "fetch-failed"; }
+					nbHealthFail("fetch-failed");   // ★#391：读通道不通 ⇒ 发布可用性健康态（供兄弟插件降级判定）
 					return;
 				}
 				var v = res;
-				if (v.degraded === true) { storeState.failures += 1; storeState.degraded = true; storeState.reason = String(v.reason || "degraded"); return; }
+				if (v.degraded === true) { storeState.failures += 1; storeState.degraded = true; storeState.reason = String(v.reason || "degraded"); nbHealthFromList(v); return; }
 				storeState.failures = 0;
 				storeState.dropped = v.dropped || null;
 				storeState.lastFetch = Date.now();
 				applyStoreSpatial(v, spatialOn);
 				applyStoreEntries(Array.isArray(v.entries) ? v.entries : [], sessionId);
-			}).catch(function () { storeState.inFlight = null; storeState.failures += 1; });
+				nbHealthFromList(v);   // ★#391：取数成功 ⇒ 健康态回 true（含服务端 capability 降级判定）
+			}).catch(function () { storeState.inFlight = null; storeState.failures += 1; nbHealthFail("fetch-failed"); });
 			return storeState.inFlight;
 		}
 		/** ② 索引面落地（T2-b 件D）：**形状恒在、值可为空**；缺键/不可读 ⇒ **如实标降级**（不假绿）。
@@ -8204,6 +8317,16 @@ React.useEffect(function () {
 
 		function apply(ctx) {
 			pluginCtx = ctx; // 队列面板经 ctx.get("connection").rpc 调用服务端 /queue 通道
+			/* ★#391（2026-12-07）：可用性健康面 —— 启动后先探一次（给兄弟插件尽早快照；不强制刷屏），
+			   页面重新可见且快照过期时复探；无订阅/无会话（只开插件页）也能拿到健康态。 */
+			try {
+				setTimeout(function () { void nbHealthProbe(false); }, 1500);
+				if (typeof document !== "undefined" && document.addEventListener) {
+					document.addEventListener("visibilitychange", function () {
+						try { if (!document.hidden) void nbHealthProbe(false); } catch (eHV) { /* 忽略 */ }
+					});
+				}
+			} catch (eNHApply) { /* 无定时器环境（测试）⇒ 只靠消费方按需复探 */ }
 			injectGlassCss(); // v0.8.0 液态玻璃 v2 样式 (幂等)
 			syncFoldKeepCss(); // ★批4 `T29`：按开关决定是否注入"折叠保留"两条 CSS（甲-0；默认关 ⇒ 不注入）
 			syncRowCss(); // ★0.11.40（P3x）：我们的 flow 行高度/可见性兜底（仅 notice-banner 行；默认开，dsh-notice-row-css="0" 可关）
