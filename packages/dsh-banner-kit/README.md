@@ -8,7 +8,7 @@ Shared banner event toolkit for DSH plugins.
 ## 安装
 
 ```sh
-npm i @ericality/dsh-banner-kit@0.1.4
+npm i @ericality/dsh-banner-kit@0.1.1
 ```
 
 本包不注册插件、不含客户端 bundle；随依赖它的插件自动带入，也可在 profile 顶层显式安装以钉版本（保持单实例）；库经宿主中间件写横幅，消费方应使用动态 `import()` 加载并处理失败。

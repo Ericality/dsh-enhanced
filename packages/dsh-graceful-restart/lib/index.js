@@ -10,6 +10,8 @@ import { dirname, join } from "node:path";
 import { SETTINGS_DEFAULTS, SETTINGS_NUMBERS, SETTINGS_BOOLS, SETTINGS_STRINGS, SETTINGS_UI_DEFAULT, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND, cleanSettings, validateSettings } from "./settings.js";
 import { countRestartRows, restartStatsValues } from "./counts.js";
 import { pickAnchorFromIndex } from "./anchor.js";
+import { PHASE, CONFIRM_NOTE, titleOf, actionAuth, compatView, phaseText } from "./phases.js";
+import { toServiceQuestions, questionAnswerText, mergePendingQuestions, dropPendingQuestion, isValidPendingQuestion } from "./questions.js";
 export { cleanSettings, validateSettings, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND } from "./settings.js";
 export { pickAnchorFromIndex } from "./anchor.js";
 
@@ -235,6 +237,15 @@ const GR_LEDGER_SCHEMA = 1;
 const MAX_LEDGER = 20;
 /** 终态相位：这些相位一旦 emit 成功 ⇒ 该排程已收束 ⇒ 划账（不再参与开机自扫） */
 const TERMINAL_PHASES = new Set(["cancelled", "timedout", "error"]);
+/** 本进程启动时刻（毫秒）。开机自扫只处理「进程启动前就已存在」的记账条目 ——
+ *  否则开机后 15s 内新建的排程会被自扫误标 invalid（2026-12-08 VM 真 GUI 实测：agent 发起后 0.5s 被标失效）。 */
+const PROCESS_BOOT_AT = Date.now();
+/** 确认相位（用户主动发起 / 直接发起强制重启，待用户选择）。 */
+const CONFIRM_PHASES = new Set([PHASE.CONFIRM, PHASE.CONFIRM_FORCE]);
+/** 正常重启等待相位（已排程/空闲待确认/静默观察）。 */
+const WAIT_PHASES = new Set([PHASE.SCHEDULED, PHASE.READY, PHASE.OBSERVING]);
+/** 可被「立即重启」覆盖的相位（确认中或等待中；执行中不可覆盖）。 */
+const OVERRIDABLE_PHASES = new Set([...CONFIRM_PHASES, ...WAIT_PHASES]);
 
 /** 只读记账（缺文件/坏 JSON ⇒ 空表，**绝不 throw** —— 记账故障不得挡住重启流程） */
 function readLedger() {
@@ -269,8 +280,8 @@ function ledgerUpsert(entry) {
 	try {
 		if (!entry?.scheduleId || !entry?.sessionId) return false;
 		const list = readLedger().filter((e) => e.scheduleId !== entry.scheduleId);
-		list.push(entry);
-		list.sort((a, b) => ((a.askedAt ?? a.requestedAt) ?? 0) - ((b.askedAt ?? b.requestedAt) ?? 0));
+		list.push({ ...entry, at: Number.isFinite(entry.at) ? entry.at : Date.now() });
+		list.sort((a, b) => ((a.at ?? a.askedAt ?? a.requestedAt) ?? 0) - ((b.at ?? b.askedAt ?? b.requestedAt) ?? 0));
 		return writeLedger(list.slice(-MAX_LEDGER));
 	} catch (err) {
 		debug(`ledger upsert fail: ${String(err?.message ?? err)}`);
@@ -348,6 +359,71 @@ function writeLastContinue(value) {
 	} catch { /* 证据失败不影响主流程 */ }
 }
 
+/* ==========================================================================================
+ * ★件C（2026-12-09，用户 2026-12-08 23:5x 口述）：ask_user_question 的「先打断、后原样重问」＋ 取消恢复
+ *   用户口径（逐条对应）：
+ *     ① ask_user_question 要特殊处理：它属于「活跃的阻塞等待」，立即重启停稳时应**先打断**，不等 120s 兜底；
+ *     ② 恢复时**再问一遍同样的提问与选项**（同一份 questions 载荷，不改写）⇒ 相当于没打断；
+ *     ③ 既然已经打断，就必须继续重启，不许停在停稳（本次卡死根因见 2026-12-08 定位件）；
+ *     ④ 打断后的恢复状态必须落盘（本文件）⇒ 跨重启、连续重启、取消重启都不丢；
+ *     ⑤ 重启取消时，被打断的回合要恢复：提问重问，非提问类注入续跑消息，不许不管。
+ *   自有数据（doctrine R2）：只写 plugin-data/graceful-restart/pending-questions.json；不碰宿主会话数据。
+ *   字段：{ schema, items: [{ sessionId, callId, questions, at, reason }] }；questions 为宿主 user-questions
+ *   服务词汇（id/question/header/options/multiSelect），原样来自 tool/call 的 arguments，不改写。
+ * ========================================================================================== */
+const PENDING_QUESTIONS_FILE = join(PLUGIN_DATA, "pending-questions.json");
+const PENDING_QUESTIONS_TMP = `${PENDING_QUESTIONS_FILE}.tmp`;
+const PENDING_QUESTIONS_SCHEMA = 1;
+const RESUME_QUESTION_SUMMARY = "服务重启 · 提问已恢复";
+const RESUME_QUESTION_SOURCE = "restart-question-restore";
+const RESUME_CANCEL_SUMMARY = "重启已取消 · 恢复被打断的回合";
+const RESUME_CANCEL_SOURCE = "restart-cancel-restore";
+/** 恢复提问的重试节奏：GUI 未连上/客户端断开时 waterfall 报 NO_PROVIDER/ASK_ABORTED，等下次重试。 */
+const QUESTION_RESTORE_RETRY_MS = 10000;
+const QUESTION_RESTORE_MAX_ATTEMPTS = 90; // 10s × 90 ≈ 15 分钟；到点保留待下次开机
+/** ask_user_question 工具名（宿主 dsh-tool-ask-user；legacy 模式=阻塞等待，无超时）。 */
+const ASK_USER_TOOL = "ask_user_question";
+
+/** 只读待恢复提问（缺文件/坏 JSON ⇒ 空表，绝不 throw）。 */
+function readPendingQuestions() {
+	try {
+		if (!existsSync(PENDING_QUESTIONS_FILE)) return [];
+		const raw = JSON.parse(readFileSync(PENDING_QUESTIONS_FILE, "utf8"));
+		const arr = Array.isArray(raw?.items) ? raw.items : [];
+		return arr.filter(isValidPendingQuestion);
+	} catch (err) {
+		debug(`pending questions read fail: ${String(err?.message ?? err)}`);
+		return [];
+	}
+}
+
+/** 原子写待恢复提问（失败 ⇒ false，如实降级，不 throw）。 */
+function writePendingQuestions(items) {
+	try {
+		mkdirSync(dirname(PENDING_QUESTIONS_FILE), { recursive: true, mode: 0o700 });
+		writeFileSync(PENDING_QUESTIONS_TMP, `${JSON.stringify({ schema: PENDING_QUESTIONS_SCHEMA, items: Array.isArray(items) ? items : [] }, null, "\t")}\n`, { mode: 0o600 });
+		try { chmodSync(PENDING_QUESTIONS_TMP, 0o600); } catch { /* 平台不支持 ⇒ 忽略 */ }
+		renameSync(PENDING_QUESTIONS_TMP, PENDING_QUESTIONS_FILE);
+		return true;
+	} catch (err) {
+		debug(`pending questions write fail: ${String(err?.message ?? err)}`);
+		return false;
+	}
+}
+
+/** 合并写入（同 sessionId+callId 覆盖，其余保留）。 */
+function upsertPendingQuestions(records) {
+	const list = mergePendingQuestions(readPendingQuestions(), records);
+	writePendingQuestions(list);
+	return list;
+}
+
+/** 移除一条待恢复提问（回答到达 / 用户放弃 / 已恢复）。 */
+function removePendingQuestion(sessionId, callId) {
+	const list = dropPendingQuestion(readPendingQuestions(), sessionId, callId);
+	writePendingQuestions(list);
+	return list;
+}
 
 /* ==========================================================================================
  * ★`#A193` 件③（2026-09-23 obs3S7）：**host-compat 申报面**（准入三条①"闸门申报"／②"未适配即降级"）
@@ -508,6 +584,124 @@ export const apply = (ctx) => {
 		}
 		gate.held.clear();
 	}
+
+	/* ==========================================================================================
+	 * 件C：ask_user_question 的「先打断、后原样重问」与取消恢复（口径见文件头「件C」注释）
+	 * ========================================================================================== */
+	/** 在途的 ask_user_question：sessionId → { callId, questions, at }（tool/call 记入、tool/result 移除）。 */
+	const pendingAsk = new Map();
+	const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+	/** 打断前快照：把该会话在途提问记入 gate.restoreQuestions（同一会话只记一次）。 */
+	function capturePendingQuestion(sid, why) {
+		const item = pendingAsk.get(sid);
+		if (!item || !item.questions?.length) return null;
+		pendingAsk.delete(sid);
+		const record = { sessionId: sid, callId: String(item.callId ?? ""), questions: item.questions, at: Date.now(), reason: why };
+		if (gate && !gate.restoreQuestions.some((x) => x.sessionId === sid)) gate.restoreQuestions.push(record);
+		debug(`capture question sid=${sid.slice(0, 12)} why=${why} questions=${record.questions.length}`);
+		return record;
+	}
+
+	/** 停稳时先打断「阻塞在用户提问」的会话（活跃的阻塞等待；不等 120s 兜底）。 */
+	function interruptQuestionWaits(why) {
+		let n = 0;
+		for (const a of liveAgents()) {
+			const sid = String(a.id ?? "");
+			if (!sid || !pendingAsk.has(sid)) continue;
+			if (gate?.cancelled.has(sid)) continue;
+			capturePendingQuestion(sid, why);
+			forceCancelForGate(sid, why);
+			n++;
+		}
+		if (n) debug(`interrupt question waits: ${n} 个会话（why=${why}）`);
+		return n;
+	}
+
+	/** 恢复一条提问：按原 questions 原样重问；回答到达后把「原提问＋回答」注入会话让任务继续。
+	 *  用户放弃（ASK_CANCELLED）⇒ 注入「已放弃」说明；无应答器/客户端断开 ⇒ 10s 重试；重试用尽保留待下次开机。 */
+	async function restoreOneQuestion(record) {
+		const sid = String(record?.sessionId ?? "");
+		if (!sid) return;
+		const uq = svc("userQuestions");
+		if (!uq || typeof uq.ask !== "function") {
+			debug(`restore question: userQuestions 能力不可用 ⇒ 保留待下次开机（sid=${sid.slice(0, 12)}）`);
+			return;
+		}
+		for (let attempt = 1; attempt <= QUESTION_RESTORE_MAX_ATTEMPTS; attempt++) {
+			let agent = null;
+			try { const r = await svc("sessionController")?.resolveAgent?.(sid); agent = r?.agent ?? null; } catch { agent = null; }
+			if (!agent) { await waitMs(QUESTION_RESTORE_RETRY_MS); continue; }
+			try {
+				const res = await uq.ask({ questions: record.questions, agent, signal: new AbortController().signal });
+				removePendingQuestion(sid, record.callId);
+				try {
+					agent.followup(createUserMessage({ content: [{ type: "text", text: questionAnswerText(record, res?.answers) }], source: { kind: RESUME_QUESTION_SOURCE, form: "notice", summary: RESUME_QUESTION_SUMMARY } }));
+					debug(`restore question answered ⇒ 注入回答 sid=${sid.slice(0, 12)} attempt=${attempt}`);
+				} catch (err) { debug(`restore question followup fail sid=${sid.slice(0, 12)}: ${String(err?.message ?? err)}`); }
+				return;
+			} catch (err) {
+				const code = String(err?.code ?? "");
+				if (code === "ASK_CANCELLED") {
+					removePendingQuestion(sid, record.callId);
+					try {
+						agent.followup(createUserMessage({ content: [{ type: "text", text: "服务重启前的提问已恢复；你选择了放弃这组问题。请继续原任务；若仍需要该信息，请重新提问。" }], source: { kind: RESUME_QUESTION_SOURCE, form: "notice", summary: RESUME_QUESTION_SUMMARY } }));
+					} catch { /* ignore */ }
+					debug(`restore question dismissed by user sid=${sid.slice(0, 12)}`);
+					return;
+				}
+				debug(`restore question attempt ${attempt} sid=${sid.slice(0, 12)} code=${code || "?"} ${String(err?.message ?? err).slice(0, 120)}`);
+				await waitMs(QUESTION_RESTORE_RETRY_MS);
+			}
+		}
+		debug(`restore question: 重试用尽 ⇒ 保留待下次开机（sid=${sid.slice(0, 12)}）`);
+	}
+
+	/** 恢复待恢复提问（开机调用；onlySids 限定本次要恢复的会话）。 */
+	function restorePendingQuestions(onlySids) {
+		const items = readPendingQuestions();
+		let n = 0;
+		for (const item of items) {
+			if (onlySids && !onlySids.has(item.sessionId)) continue;
+			n++;
+			void restoreOneQuestion(item);
+		}
+		debug(`restore pending questions: ${n}/${items.length}`);
+		return n;
+	}
+
+	/** 取消重启后的恢复：提问重问；被强制打断且非提问的会话注入续跑消息（不许不管）。 */
+	function restoreInterruptedOnCancel(g) {
+		if (!g) return;
+		const asks = new Set((g.restoreQuestions ?? []).map((x) => String(x.sessionId)));
+		if (asks.size) {
+			upsertPendingQuestions(g.restoreQuestions);
+			restorePendingQuestions(asks);
+		}
+		for (const sid of g.cancelled) {
+			if (asks.has(String(sid))) continue;
+			const a = agentOf(String(sid));
+			if (!a) continue;
+			try {
+				a.followup(createUserMessage({ content: [{ type: "text", text: "重启已取消（没有执行重启）。刚才为停稳打断的回合请从当前进度继续；先核对已完成步骤，不要重复有副作用的操作。" }], source: { kind: RESUME_CANCEL_SOURCE, form: "notice", summary: RESUME_CANCEL_SUMMARY } }));
+				debug(`cancel restore continue ${String(sid).slice(0, 12)}`);
+			} catch (err) { debug(`cancel restore fail ${String(sid).slice(0, 12)}: ${String(err?.message ?? err)}`); }
+		}
+		g.cancelled.clear();
+		g.restoreQuestions = [];
+	}
+
+	/** 取消当前排程（含恢复）：先放行被拦请求（resolve，不是 reject），再恢复被打断的回合，最后清意图。 */
+	function cancelRestart(why) {
+		if (!intent) return false;
+		const g = gate;
+		if (g) { releaseGate(false); gate = null; }
+		intent.phase = PHASE.CANCELLED;
+		pushBanner({ phase: PHASE.CANCELLED });
+		if (g) restoreInterruptedOnCancel(g);
+		clearIntent(`cancelled: ${why}`);
+		return true;
+	}
 	/** 确认/等待超时的统一文案（超时自动取消，绝不自动执行；时长来自设置项 timeoutMin）。 */
 	function timeoutNote(why) {
 		const minutes = intent ? Math.max(1, Math.round((intent.cutoffMs - intent.askedAt) / 60000)) : SETTINGS_DEFAULTS.timeoutMin;
@@ -588,40 +782,30 @@ export const apply = (ctx) => {
 
 	function bannerData(extra = {}) {
 		const remainMs = intent ? Math.max(0, intent.cutoffMs - Date.now()) : 0;
-		const phase = intent?.phase ?? "none";
-		// 2026-12-08（计划 l 节）：沿用现役 restart 卡同族同色，只增内容 —— 标题/说明/三选项面板；
-		// 无新增 payload 键：title/subtitle/lines/statusNote/stats 均为已登记字段。
-		const titles = {
-			confirm: "优雅重启 · 待确认",
-			scheduled: intent?.mode === "wait" ? "优雅重启 · 等待结束" : "优雅重启 · 已排程",
-			ready: "优雅重启 · 等待结束",
-			observing: "优雅重启 · 等待结束",
-			draining: "优雅重启 · 正在停稳",
-			exiting: "优雅重启 · 正在重启",
-			resumed: "优雅重启 · 已重启",
-			cancelled: "优雅重启 · 已取消",
-			timedout: "优雅重启 · 已超时自动取消",
-			error: "优雅重启 · 退出失败",
-			invalid: "优雅重启 · 已失效",
-			none: "优雅重启"
-		};
-		// 说明行由卡内面板按相位渲染（client 端 RESTART_PHASE_DESC）——这里不再重复写 lines，避免同屏两段同文。
-		const descs = {};
+		const { phase: phaseArg, statusNote: noteArg, ...rest } = extra;
+		const realPhase = String(phaseArg ?? intent?.phase ?? PHASE.NONE);
+		// 2026-12-08（计划 l 节 + 21:5x 用户追加）：沿用现役 restart 卡同族同色，只增内容 —— 标题/说明/按钮面板。
+		// 旧客户端兼容（notice-banner ≤0.11.82 不认识 confirm/confirm-force/draining/resumed）：
+		//   payload.phase = 兼容别名（旧客户端认识）；payload.panelPhase = 真实相位（新客户端按它渲染）。
+		//   别名 invalid 的相位由 compatView 补说明行（旧客户端显示 statusNote ⇒ 可读 + 刷新提示），
+		//   不再出现原始相位串 / 缺按钮；等待相位沿用旧相位 ⇒ 旧客户端行为不变。
+		const view = compatView(realPhase, typeof noteArg === "string" ? noteArg : "");
 		const base = {
 			kind: "restart",
 			priority: 3, foldable: (typeof intent?.commandId === "string" && intent.commandId) ? false : true, family: "restart",
 			scheduleId: intent?.scheduleId ?? "", // v0.1.4: client context id 用, 每次排程独立横幅
 			reason: intent?.reason ?? "",
-			phase,
+			phase: view.phase,
+			panelPhase: view.panelPhase,
 			at: Date.now(),
 			remainSec: Math.ceil(remainMs / 1000),
-			title: titles[phase] ?? "优雅重启",
-			subtitle: phase === "confirm" || phase === "draining" ? "服务重启" : undefined,
-			lines: descs[phase] ? [descs[phase]] : undefined,
-			...extra
+			title: titleOf(realPhase, intent?.mode ?? null),
+			subtitle: (realPhase === PHASE.CONFIRM || realPhase === PHASE.CONFIRM_FORCE || realPhase === PHASE.DRAINING) ? "服务重启" : undefined,
+			statusNote: view.statusNote || undefined,
+			...rest
 		};
 		if (base.subtitle === undefined) delete base.subtitle;
-		if (base.lines === undefined) delete base.lines;
+		if (base.statusNote === undefined) delete base.statusNote;
 		return base;
 	}
 
@@ -665,7 +849,8 @@ export const apply = (ctx) => {
 			// ★件A 划账（`exiting` ＝ **真重启** ⇒ 必须**当刻同步**划，不能等 emit promise：进程 1s 后即退）
 			//   —— 漏了这条 ⇒ 下次开机把"正在优雅重启"的卡改写成"已失效"（**语义反转、误导用户**，`#A222` 硬口径）。
 			// 2026-12-08：立即重启的 exiting 卡保留记账 ⇒ 开机恢复成功后划账（emit resumed）；恢复失败则由自扫如实标 invalid。
-			if (String(payload.phase ?? "") === "exiting" && ledgerId && intent?.mode !== "immediate") ledgerSettle(ledgerId);
+			// ★兼容别名后，划账判据一律用**真实相位**（panelPhase），不能用 payload.phase（旧客户端兼容别名）。
+			if (String(payload.panelPhase ?? payload.phase ?? "") === "exiting" && ledgerId && intent?.mode !== "immediate") ledgerSettle(ledgerId);
 			if (schedId !== "") bannerStarted.add(schedId);
 			void loadBannerKit().then((bk) => {
 				if (!bk || typeof bk.emit !== "function") {
@@ -688,7 +873,7 @@ export const apply = (ctx) => {
 				else if (r) debug(`banner ${hasStart ? "replace" : "start"} phase=${intent?.phase ?? "none"} sid=${sid.slice(0, 12)}${forceStart ? " (forced start)" : ""}`);
 				// ★件A 划账（`#A222` 硬口径「**emit `ok===true` 才划**」）：终态相位 emit 成功 ⇒ 该排程已收束 ⇒ 从记账移除。
 				//   失败/异常 ⇒ **保留**（最坏后果 = 下次开机重复 emit 一次 invalid；同 ctxKey＋replace ⇒ 幂等无害）。
-				if (r && r.ok === true && ledgerId && TERMINAL_PHASES.has(String(payload.phase ?? ""))) {
+				if (r && r.ok === true && ledgerId && TERMINAL_PHASES.has(String(payload.panelPhase ?? payload.phase ?? ""))) {
 					debug(`ledger 划账（${payload.phase} emit ok）: ${ledgerId}`);
 					ledgerSettle(ledgerId);
 				}
@@ -711,52 +896,70 @@ export const apply = (ctx) => {
 	/* ==========================================================================================
 	 * 件B：确认卡三选项（取消 / 等待结束 / 立即重启）
 	 * ========================================================================================== */
-	/** 进入「等待结束」：逐字复用现役等全空闲 + 静默观察逻辑（不打断回合、不产生续跑通知）。 */
+	/** 进入「等待重启」：复用现役等全空闲 + 静默观察逻辑（不打断回合、不产生续跑通知）。
+	 *  可从 confirm / confirm-force（确认中）进入；已在等待中再次选择 ⇒ 幂等返回当前相位。 */
 	function chooseWaitMode(source) {
 		if (!intent) return { ok: false, error: { code: "not-found", message: "没有进行中的重启排程" } };
-		if (intent.phase !== "confirm") return { ok: false, error: { code: "stale", message: `当前相位 ${intent.phase}，不能选择等待结束` } };
+		if (WAIT_PHASES.has(intent.phase)) return { ok: true, value: { mode: "wait", phase: intent.phase, already: true } };
+		if (!CONFIRM_PHASES.has(intent.phase)) return { ok: false, error: { code: "stale", message: `当前相位 ${intent.phase}，不能选择等待重启` } };
 		clearConfirmTimer();
 		intent.mode = "wait";
 		intent.userOk = true;
-		intent.phase = allAgentsIdle() ? "ready" : "scheduled";
-		debug(`choose wait mode (from ${source}) idle=${intent.phase === "ready"}`);
-		if (intent.phase === "ready") { intent.phase = "observing"; startQuietObservation(); }
-		else { startPolling(); pushBanner({ phase: "scheduled" }); }
+		debug(`choose wait mode (from ${source})`);
+		if (allAgentsIdle()) { intent.phase = PHASE.OBSERVING; startQuietObservation(); }
+		else { intent.phase = PHASE.SCHEDULED; startPolling(); pushBanner({ phase: PHASE.SCHEDULED }); }
 		return { ok: true, value: { mode: "wait", phase: intent.phase } };
 	}
 
-	/** 进入「立即重启」：请求边界闸门；返回后由 immediateTick 收敛。 */
+	/** 进入「立即重启」（强制）：请求边界闸门；可从确认中/等待中**覆盖**进入（计划 e 节 force 放开）。
+	 *  返回后由 immediateTick 收敛。 */
 	function chooseImmediateMode(source) {
 		if (!intent) return { ok: false, error: { code: "not-found", message: "没有进行中的重启排程" } };
-		if (intent.phase !== "confirm") return { ok: false, error: { code: "stale", message: `当前相位 ${intent.phase}，不能选择立即重启` } };
+		if (intent.phase === PHASE.DRAINING || intent.phase === PHASE.EXITING) return { ok: false, error: { code: "busy", message: `已在执行（相位 ${intent.phase}）` } };
+		if (!OVERRIDABLE_PHASES.has(intent.phase)) return { ok: false, error: { code: "stale", message: `当前相位 ${intent.phase}，不能选择立即重启` } };
+		const from = intent.phase;
 		clearConfirmTimer();
+		if (intent.pollTimer) { clearInterval(intent.pollTimer); intent.pollTimer = null; }
+		if (intent.quietTimer) { clearInterval(intent.quietTimer); intent.quietTimer = null; }
 		intent.mode = "immediate";
 		intent.userOk = true;
-		intent.phase = "draining";
-		gate = { held: new Map(), cancelled: new Set(), deadlockAt: 0, stable: 0, fired: false, armedAt: Date.now(), removed: [] };
+		intent.phase = PHASE.DRAINING;
+		gate = { held: new Map(), cancelled: new Set(), deadlockAt: 0, timedOutAt: 0, stable: 0, fired: false, armedAt: Date.now(), removed: [], restoreQuestions: [] };
 		const killed = killLiveJobs("dsh-graceful-restart 立即重启：打断后台 bash 作业");
-		debug(`choose immediate mode (from ${source}) jobs-killed=${killed} agents=${liveAgents().length}`);
-		pushBanner({ phase: "draining", statusNote: `已拦截新请求；后台作业已打断 ${killed} 个` });
-		if (intent.pollTimer) { clearInterval(intent.pollTimer); intent.pollTimer = null; }
+		// 2026-12-09（用户口径）：阻塞在 ask_user_question 的会话＝活跃的阻塞等待 ⇒ 停稳开始就先打断并记录待重问。
+		const asked = interruptQuestionWaits("immediate");
+		debug(`choose immediate mode (from ${source}, 原相位 ${from}) jobs-killed=${killed} questions-interrupted=${asked} agents=${liveAgents().length}`);
+		pushBanner({ phase: PHASE.DRAINING, statusNote: `已拦截新请求；后台作业已打断 ${killed} 个${asked ? `；用户提问已打断 ${asked} 个（重启后按原提问重问）` : ""}` });
 		immediateWatchdog = setInterval(() => { void immediateTick(); }, 200);
 		intent.pollTimer = immediateWatchdog;
-		return { ok: true, value: { mode: "immediate", phase: "draining" } };
+		return { ok: true, value: { mode: "immediate", phase: PHASE.DRAINING, from } };
 	}
 
-	/** 用户/agent 发起后进入「确认」相位（用户触发）或直接进入所选模式（agent 触发＝已确认）。 */
-	function beginConfirmPhase() {
-		intent.phase = "confirm";
-		pushBanner({ phase: "confirm", statusNote: "请选择：取消 / 等待结束 / 立即重启（超时自动取消，不选择不会执行；超时时长可在设置里配置）" }, true);
+	/** 发起后进入「确认」相位：正常重启（用户主动发起）或强制重启（直接发起强制重启）待用户选择。
+	 *  两种确认都**不选择不执行**、超时自动取消（绝不自动执行）。 */
+	function beginConfirmPhase(force = false) {
+		intent.phase = force ? PHASE.CONFIRM_FORCE : PHASE.CONFIRM;
+		if (force) intent.mode = "immediate"; // 待确认的强制重启（不确认不执行）
+		pushBanner({ phase: intent.phase, statusNote: CONFIRM_NOTE[intent.phase] }, true);
 		clearConfirmTimer();
 		confirmTimer = setInterval(() => {
-			if (!intent || intent.phase !== "confirm") { clearConfirmTimer(); return; }
+			if (!intent || !CONFIRM_PHASES.has(intent.phase)) { clearConfirmTimer(); return; }
 			if (Date.now() > intent.cutoffMs) {
-				debug("confirm phase timeout ⇒ cancelled");
-				intent.phase = "timedout";
-				pushBanner({ phase: "timedout", statusNote: timeoutNote("未选择") });
+				debug(`confirm phase timeout ⇒ cancelled (${intent.phase})`);
+				intent.phase = PHASE.TIMEDOUT;
+				pushBanner({ phase: PHASE.TIMEDOUT, statusNote: timeoutNote("未选择") });
 				clearIntent("confirm timeout");
 			}
 		}, 2000);
+	}
+
+	/** 新发起（正常模式）但已有排程：**不新建排程**，重发同一张卡（同样的进度、新的卡片）。
+	 *  口径：用户 2026-12-08 21:5x 追加「新发起的重启 如果有排程了 也应该显示同一张卡片」。 */
+	function reshowExistingCard(why = "") {
+		if (!intent) return { ok: false, error: { code: "not-found", message: "没有进行中的重启排程" } };
+		pushBanner({ phase: intent.phase }, true);
+		debug(`reshow existing card phase=${intent.phase} why=${why}`);
+		return { ok: true, value: { phase: intent.phase, mode: intent.mode ?? null, existing: true } };
 	}
 
 	/** 立即重启的停稳判定与开火。 */
@@ -764,6 +967,8 @@ export const apply = (ctx) => {
 		if (!intent || intent.phase !== "draining" || !gate || gate.fired) return;
 		try {
 			const agents = liveAgents();
+			// 2026-12-09：停稳期间才落地的用户提问（模型请求已在飞、工具随后才到）⇒ 立刻打断并记录待重问。
+			interruptQuestionWaits("drain");
 			const held = [...gate.held.keys()];
 			const busy = agents.filter((a) => {
 				const sid = String(a.id ?? "");
@@ -782,10 +987,18 @@ export const apply = (ctx) => {
 				gate.deadlockAt = 0;
 				return;
 			}
-			// 超时兜底（保时间）：到上限仍不收敛 ⇒ 打断所有在跑的
-			if (Date.now() - gate.armedAt > 120000) {
-				debug("immediate: drain timeout ⇒ force-cancel running");
+			// 超时兜底（保时间）：到上限仍不收敛 ⇒ **一次性**打断所有在跑的；不 return ⇒ 下一 tick 起照常走收敛判定。
+			// ★2026-12-08 卡死根因修复：原实现该分支无条件 return，而条件 armedAt+120s 一旦成立就永久为真
+			//   ⇒ 每个 tick 都在这里返回，永远到不了下面的开火判定；draining 又没有别的超时 ⇒ 永久停在正在停稳。
+			if (!gate.timedOutAt && Date.now() - gate.armedAt > 120000) {
+				gate.timedOutAt = Date.now();
+				debug("immediate: drain timeout ⇒ force-cancel running (once)");
 				for (const a of agents) if (a.status !== "idle") forceCancelForGate(String(a.id), "timeout");
+			}
+			// 强退后仍不收敛（cancel 无效/仍有在跑）⇒ 硬上限直接开火，绝不再永久停在 draining。
+			if (gate.timedOutAt && Date.now() - gate.timedOutAt > 10000) {
+				debug("immediate: hard fire after timeout fallback");
+				await fireImmediate();
 				return;
 			}
 			if (busy.length === 0) {
@@ -800,6 +1013,8 @@ export const apply = (ctx) => {
 	function forceCancelForGate(sid, why) {
 		const a = agentOf(sid);
 		if (!a) return;
+		// 2026-12-09：打断前先把在途用户提问快照进恢复清单（cancel 会让 tool/result 落地，事后就取不到了）。
+		capturePendingQuestion(String(sid), why);
 		try { a.cancel?.({ kind: "hook", reason: `dsh-graceful-restart/${why}` }, { keepInbox: true }); gate.cancelled.add(sid); debug(`gate force-cancel ${sid} why=${why}`); }
 		catch (err) { debug(`gate force-cancel fail ${sid}: ${String(err?.message ?? err)}`); }
 	}
@@ -814,6 +1029,12 @@ export const apply = (ctx) => {
 		const settings = await readSettings().catch(() => ({ ...SETTINGS_DEFAULTS }));
 		const scheduleId = intent.scheduleId;
 		const touched = new Set([...gate.held.keys(), ...gate.cancelled]);
+		// 件C：被打断的用户提问先落盘（跨重启唯一依据；开机 recoverImmediate 读它 ⇒ 跳过续跑、按原提问原样重问）
+		const restoreQuestions = Array.isArray(gate.restoreQuestions) ? gate.restoreQuestions.slice() : [];
+		if (restoreQuestions.length) {
+			upsertPendingQuestions(restoreQuestions);
+			debug(`fire immediate: pending questions=${restoreQuestions.length} 已落盘`);
+		}
 		// 1) 受影响的根（本进程血缘里带活子树的根）
 		const hasLiveChildren = (sid) => [...creators.values()].some((p) => p === sid);
 		const roots = new Set();
@@ -859,10 +1080,11 @@ export const apply = (ctx) => {
 			anchorSeq: Number.isInteger(intent.anchorSeq) ? intent.anchorSeq : null,
 			commandId: typeof intent.commandId === "string" && intent.commandId ? intent.commandId : null,
 			sessions: rows, removedSettled: gate.removed,
+			pendingQuestions: restoreQuestions,
 			continuationText: settings.continuationText, summaryText: RESUME_SUMMARY, sourceKind: RESUME_SOURCE_KIND
 		};
 		const journalOk = writeRestartJournal(journal);
-		debug(`fire immediate: journal ok=${journalOk} rows=${JSON.stringify(rows)} removed=${gate.removed.length}`);
+		debug(`fire immediate: journal ok=${journalOk} rows=${JSON.stringify(rows)} removed=${gate.removed.length} pendingQuestions=${restoreQuestions.length}`);
 		// 6) 逐会话发「正在重启」卡（含被压制通知的父；notify 会话沿用其行身份）
 		const cards = rows.map((r) => emitImmediateCard(r.sessionId, "exiting", {
 			scheduleId,
@@ -906,7 +1128,8 @@ export const apply = (ctx) => {
 		}, 1000);
 	}
 
-	/** 发一张 immediate 模式卡（经 banner-kit；失败只记 debug，不静默改流程）。 */
+	/** 发一张 immediate 模式卡（经 banner-kit；失败只记 debug，不静默改流程）。
+	 *  2026-12-08：与 bannerData 同一套旧客户端兼容口径 —— payload.phase 写兼容别名、真实相位写 panelPhase。 */
 	function emitImmediateCard(sessionId, phase, meta = {}) {
 		return (async () => {
 			try {
@@ -914,14 +1137,16 @@ export const apply = (ctx) => {
 				if (!bk || typeof bk.emit !== "function") { debug(`immediate card skip: banner-kit unavailable ${sessionId}`); return null; }
 				try { await bk.ensureRegistered?.(); } catch { /* ignore */ }
 				const anchorSeq = Number.isInteger(meta.anchorSeq) && meta.anchorSeq > 0 ? meta.anchorSeq : null;
+				const view = compatView(phase, meta.statusNote ?? "");
 				const payload = {
 					kind: "restart", priority: 3, foldable: true, family: "restart",
 					scheduleId: meta.scheduleId ?? "",
-					phase,
+					phase: view.phase,
+					panelPhase: view.panelPhase,
 					at: Date.now(), remainSec: 0,
-					title: meta.title ?? "优雅重启",
+					title: meta.title ?? titleOf(phase),
 					reason: meta.reason ?? "",
-					statusNote: meta.statusNote ?? "",
+					statusNote: view.statusNote ?? "",
 					cardId: _cardIdOfSchedule(meta.scheduleId ?? ""),
 					anchorLevel: (anchorSeq || meta.commandId) ? bk.ANCHOR_LEVEL.ROW : bk.ANCHOR_LEVEL.SESSION,
 					form: bk.CARD_FORM.CARD,
@@ -1068,29 +1293,22 @@ export const apply = (ctx) => {
 			commandId: (typeof row?.commandId === "string" && row.commandId) ? row.commandId : null
 		};
 		debug(`schedule: reason="${reason}" userOk=${confirmedByAgent} mode=${mode ?? "confirm"} sid=${String(sessionId).slice(0, 12)} scheduleId=${intent.scheduleId} anchorSeq=${intent.anchorSeq} commandId=${intent.commandId ? intent.commandId.slice(0, 8) : "null"}`);
-		// 用户触发（未选择模式）⇒ 确认卡三选项：取消 / 等待结束 / 立即重启
-		if (!mode) { beginConfirmPhase(); return "confirm"; }
-		// agent 侧默认立即重启（计划 l 节），可选等待结束
-		if (mode === "immediate") {
-			gate = { held: new Map(), cancelled: new Set(), deadlockAt: 0, stable: 0, fired: false, armedAt: Date.now(), removed: [] };
-			intent.phase = "draining";
-			const killed = killLiveJobs("dsh-graceful-restart 立即重启：打断后台 bash 作业");
-			debug(`already confirmed immediate ⇒ draining; jobs-killed=${killed}`);
-			pushBanner({ phase: "draining", statusNote: `已拦截新请求；后台作业已打断 ${killed} 个` }, true);
-			immediateWatchdog = setInterval(() => { void immediateTick(); }, 200);
-			intent.pollTimer = immediateWatchdog;
-			return "draining";
-		}
+		// 直接发起强制重启（用户 force / agent 显式 mode=immediate）⇒ 强制重启确认卡（确认（执行强制重启）/ 选择等待重启 / 取消）。
+		// ★2026-12-08 21:5x 用户追加：确认卡不选择不执行、超时自动取消。
+		if (mode === "immediate" || mode === "force") { beginConfirmPhase(true); return PHASE.CONFIRM_FORCE; }
+		// 用户主动发起（未选择模式）⇒ 正常重启确认卡（确认（等待重启）/ 立即重启 / 取消）。
+		if (!mode) { beginConfirmPhase(false); return PHASE.CONFIRM; }
+		// agent 发起默认＝正常重启（计划 e 节：默认正常重启、不自动强制）；等待相位卡面＝取消 / 立即重启。
 		if (allAgentsIdle()) {
-			intent.phase = "ready";
-			debug("already idle → ready");
-			if (intent.userOk) { startQuietObservation(); return "ready-observing"; }
-			pushBanner({ phase: "ready" }, true); // 新排程强制 start 新横幅 (v0.1.4)
-			return "ready";
+			debug("already idle → observing");
+			intent.phase = PHASE.OBSERVING;
+			startQuietObservation();
+			return "ready-observing";
 		}
+		intent.phase = PHASE.SCHEDULED;
 		startPolling();
-		pushBanner({ phase: "scheduled" }, true); // 新排程强制 start 新横幅 (v0.1.4)
-		return "scheduled";
+		pushBanner({ phase: PHASE.SCHEDULED }, true); // 新排程强制 start 新横幅 (v0.1.4)
+		return PHASE.SCHEDULED;
 	}
 
 	// ---------- 命令族共用: 确认排程 ----------
@@ -1100,8 +1318,27 @@ export const apply = (ctx) => {
 	const confirmScheduled = async () => {
 		if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
 		const r = await _grHandler("confirm", {});
-		if (r?.ok) return { kind: "success", text: `已选择「等待结束」（原因: ${intent.reason}）：等所有会话与后台任务自然结束后再等 ${(await readSettings()).quietWindowSec}s 静默窗口自动优雅重启；期间有活动自动顺延，可随时 /graceful-restart cancel 取消。若要立即重启请用 /graceful-restart force。` };
+		if (r?.ok) return { kind: "success", text: `已选择「确认（等待重启）」（原因: ${intent.reason}）：等所有会话与后台任务自然结束后再等 ${(await readSettings()).quietWindowSec}s 静默窗口自动优雅重启；期间有活动自动顺延，可随时 /graceful-restart cancel 取消；也可 /graceful-restart force 改选立即重启。` };
 		return { kind: "error", text: `确认失败: ${r?.error?.message ?? "unknown"}` };
+	};
+
+	/** 发起/覆盖「立即重启（强制）」：
+	 *  · 无排程 ⇒ 直接发起强制重启（出确认卡：确认（执行强制重启）/ 选择等待重启 / 取消；不确认不执行）；
+	 *  · 已有排程（确认中/等待中）⇒ **覆盖**为立即重启（计划 e 节：force 在 scheduled/observing 可用）；
+	 *  · 执行中（draining/exiting）⇒ 如实报 busy，不静默。 */
+	const forceNow = async (invocation, reasonRaw = "") => {
+		if (!intent) {
+			const agent = invocation?.agent;
+			if (!agent) return { kind: "error", text: "未找到当前会话 agent, 无法排程重启" };
+			const reason = String(reasonRaw ?? "").trim() || "用户手动触发强制重启";
+			const settings = await readSettings();
+			schedule(reason, agent.session.id, false, { commandId: (typeof invocation?.commandId === "string" && invocation.commandId) ? invocation.commandId : null }, settings, "force");
+			return { kind: "success", text: `强制重启已发起（原因: ${reason}）：已发出确认卡 —— [取消] 放弃本次重启；[选择等待重启] 改为等所有会话与后台任务自然结束后再重启；[确认（执行强制重启）] 停在请求边界并打断活跃等待/后台作业，重启后从断点续跑。没装横幅插件时用 /graceful-restart-force 再执行一次（或 /graceful-restart cancel 取消）；${settings.timeoutMin} 分钟未选择自动取消。` };
+		}
+		const r = await _grHandler("force", {});
+		if (r?.ok) return { kind: "success", text: `已选择「立即重启」（原因: ${intent.reason}）：新请求停在请求边界，活跃的阻塞等待与后台 bash 作业将被打断并保留状态；随后退出重启，重启后按清单有序恢复、从断点续跑。` };
+		if (r?.error?.code === "busy") return { kind: "error", text: `已在执行（${r.error.message}），不能改选立即重启。` };
+		return { kind: "error", text: `立即重启失败: ${r?.error?.message ?? "unknown"}` };
 	};
 
 	// ---------- 命令: /graceful-restart [原因|confirm|wait|force|cancel] (用户触发, 需二次确认) ----------
@@ -1111,41 +1348,46 @@ export const apply = (ctx) => {
 	// 2026-12-08（计划 l 节）：新增三选项确认面（取消 / 等待结束 / 立即重启），触发命令只出确认卡，不自动执行。
 	ctx.commands.register({
 		name: "graceful-restart",
-		description: "优雅重启排程: 先出三选项确认卡（取消 / 等待结束 / 立即重启；装了横幅插件时点卡上按钮，没装时用 /graceful-restart confirm|force|cancel）；等待结束=等所有会话与后台任务自然结束再静默重启，立即重启=全量拦截于请求边界、打断活跃等待与后台作业、重启后按清单从断点续跑；后跟文字为重启原因",
+		description: "优雅重启排程: 默认正常重启（等所有会话与后台任务自然结束+静默窗口）；用户主动发起先出确认卡（取消 / 确认（等待重启）/ 立即重启），装了横幅插件时点卡上按钮，没装时用 /graceful-restart confirm|force|cancel；立即重启=强制，停在请求边界并打断活跃等待/后台作业，重启后按清单从断点续跑。已有排程时再次发起会重新显示同一张卡（同样的进度）；后跟文字为重启原因",
 		input: { hint: "[重启原因(可选)] 或 confirm / wait / force / cancel" },
 		handler: async (invocation) => {
 			const agent = invocation?.agent;
 			if (!agent) return { kind: "error", text: "未找到当前会话 agent, 无法排程重启" };
-			const sub = String(invocation?.rawInput ?? "").trim().toLowerCase();
+			const raw = String(invocation?.rawInput ?? "").trim();
+			const sub = raw.toLowerCase();
 			const howCancel = "/graceful-restart cancel";
 			if (sub === "confirm" || sub === "wait" || sub === "确认" || sub === "等待结束") return await confirmScheduled();
-			if (sub === "force" || sub === "立即重启") return await confirmForceNow();
+			if (sub === "force" || sub === "立即重启") return await forceNow(invocation, "");
 			if (sub === "cancel" || sub === "取消") {
 				if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
 				const r = await _grHandler("cancel", {});
 				if (r?.ok) return { kind: "success", text: "重启排程已取消。" };
 				return { kind: "error", text: `取消失败: ${r?.error?.message ?? "unknown"}` };
 			}
-			if (intent) return { kind: "error", text: `已有重启排程进行中（原因: ${intent.reason}，相位 ${intent.phase}）：等待结束用 /graceful-restart confirm，立即重启用 /graceful-restart force，取消用 ${howCancel}` };
-			const reason = String(invocation?.rawInput ?? "").trim() || "用户手动触发";
+			// 2026-12-08 21:5x 用户追加：已有排程时**新发起**不报错 ⇒ 重新显示同一张卡（同样的进度、新的卡片）。
+			if (intent) {
+				reshowExistingCard("user re-initiate");
+				return { kind: "success", text: `已有重启排程进行中（原因: ${intent.reason}，${phaseText(intent.phase)}）：已重新显示同一张卡（同样的进度）。可在卡上选择「确认（等待重启）」「立即重启」或「取消」；没装横幅插件时用 /graceful-restart confirm（等待重启）/ force（立即重启）/ cancel（取消）。` };
+			}
+			const reason = raw || "用户手动触发";
 			// ★`#A193` 件②：命令面把**宿主发放的同源 `commandId`** 交给排程（与 `dsh-balance:507` 逐字同形）⇒ 该卡落**自己那条命令行**下。
 			const settings = await readSettings();
 			const r = schedule(reason, agent.session.id, false, { commandId: (typeof invocation?.commandId === "string" && invocation.commandId) ? invocation.commandId : null }, settings, null);
-			if (r === "confirm") return { kind: "success", text: `重启已排程（原因: ${reason}）：已发出三选项确认卡 —— [取消] 放弃本次重启；[等待结束] 等所有会话与后台任务自然结束后再重启；[立即重启] 停在请求边界并打断活跃等待/后台作业，重启后从断点续跑。没装横幅插件时用 /graceful-restart confirm（等待结束）/ force（立即重启）/ cancel（取消）；${settings.timeoutMin} 分钟未选择自动取消。` };
-			return { kind: "success", text: `重启已排程（原因: ${reason}），相位 ${r}。` };
+			if (r === PHASE.CONFIRM) return { kind: "success", text: `重启已排程（原因: ${reason}）：已发出确认卡 —— [取消] 放弃本次重启；[确认（等待重启）] 等所有会话与后台任务自然结束后再重启；[立即重启] 停在请求边界并打断活跃等待/后台作业，重启后从断点续跑。没装横幅插件时用 /graceful-restart confirm（等待重启）/ force（立即重启）/ cancel（取消）；${settings.timeoutMin} 分钟未选择自动取消。` };
+			return { kind: "success", text: `重启已排程（原因: ${reason}），相位 ${phaseText(r)}。` };
 		}
 	});
 
 	ctx.commands.register({
 		name: "graceful-restart-confirm",
-		description: "选择「等待结束」：等所有会话与后台任务自然结束再优雅重启（等同 /graceful-restart confirm）",
+		description: "选择「确认（等待重启）」：等所有会话与后台任务自然结束再优雅重启（等同 /graceful-restart confirm）",
 		handler: async () => confirmScheduled()
 	});
 
 	ctx.commands.register({
 		name: "graceful-restart-force",
-		description: "选择「立即重启」：请求边界闸门 + 打断活跃等待/后台作业 + 重启后从断点续跑（等同 /graceful-restart force）",
-		handler: async () => confirmForceNow()
+		description: "立即重启（强制）：无排程时直接发起强制重启（出确认卡）；已有排程时覆盖为立即重启 —— 请求边界闸门 + 打断活跃等待/后台作业 + 重启后从断点续跑",
+		handler: async (invocation) => forceNow(invocation, "")
 	});
 
 	ctx.commands.register({
@@ -1153,29 +1395,23 @@ export const apply = (ctx) => {
 		description: "取消优雅重启排程",
 		handler: async () => {
 			if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
-			intent.phase = "cancelled";
-			pushBanner({ phase: "cancelled" });
-			clearIntent("user cancelled");
-			return { kind: "success", text: "重启排程已取消。" };
+			// 件C：取消＝放行被拦请求 ＋ 恢复被打断的回合（提问重问、非提问注入续跑），不许不管。
+			cancelRestart("command");
+			return { kind: "success", text: "重启排程已取消；被停稳打断的回合已恢复（用户提问会按原提问原样重问）。" };
 		}
 	});
-
-	/** 文本降级：立即重启（等同点确认卡 [立即重启]）。 */
-	const confirmForceNow = async () => {
-		if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
-		const r = await _grHandler("force", {});
-		if (r?.ok) return { kind: "success", text: `已选择「立即重启」（原因: ${intent.reason}）：新请求停在请求边界，活跃的阻塞等待与后台 bash 作业将被打断并保留状态；随后退出重启，重启后按清单有序恢复、从断点续跑。` };
-		return { kind: "error", text: `立即重启失败: ${r?.error?.message ?? "unknown"}` };
-	};
 
 	// ---------- 模型工具: graceful_restart (agent 触发, 描述要求先 ask_user_question) ----------
 	ctx.tools.register(defineTool({
 		name: "graceful_restart",
-		// 2026-12-08（计划 l 节）：agent 侧默认「立即重启」（请求边界闸门 + 断点续跑），可显式选 wait（等待结束）。
-		description: "优雅重启容器: 部署/改动需要重启生效时使用。调用前必须先 ask_user_question 询问用户是否确认重启, 用户确认后才调用本工具 (调用即视为用户已确认)。默认立即重启: 新请求停在请求边界, 活跃的阻塞等待与后台 bash 作业被打断并保留状态, 其余会话正常 hold, 重启后按清单有序恢复并从断点续跑(父会话静默等待, 子会话继续跑完自然回报); 参数 mode=wait 则改为等待结束(等所有会话与后台任务自然空闲后静默窗口再退出, 不打断任何回合)。重启后 GUI 断开约10-30s自动恢复, 已排队任务由任务队列自动重新派发",
+		// 2026-12-08（计划 e 节 + 21:5x 用户追加）：agent 发起默认＝正常重启（等待重启；卡面＝取消 / 立即重启，
+		//   用户可手动覆盖成强制重启）；显式 mode=immediate ⇒ 直接发起强制重启（确认卡：确认（执行强制重启）/
+		//   选择等待重启 / 取消，不确认不执行）。已有排程时：mode=wait 重发同一张卡（同样的进度）；mode=immediate
+		//   覆盖为立即重启（执行中则如实报不可覆盖）。
+		description: "优雅重启容器: 部署/改动需要重启生效时使用。调用前必须先 ask_user_question 询问用户是否确认重启, 用户确认后才调用本工具 (调用即视为用户已确认)。默认正常重启(mode=wait): 等所有会话与后台任务自然空闲后静默窗口再退出, 不打断任何回合; 卡面给「取消 / 立即重启」, 用户可手动覆盖成强制重启。mode=immediate 则直接发起强制重启: 先出确认卡(取消 / 选择等待重启 / 确认（执行强制重启）), 用户确认后新请求停在请求边界、活跃的阻塞等待与后台 bash 作业被打断并保留状态, 其余会话正常 hold, 重启后按清单有序恢复并从断点续跑(父会话静默等待, 子会话继续跑完自然回报)。已有排程时新发起不会报错: 重发同一张卡(同样的进度)或按 mode 覆盖。阻塞在 ask_user_question 的会话会被先打断并记入恢复清单, 重启后按原提问与原选项重新提问(回答后继续原任务, 相当于没打断); 取消重启则恢复被打断的回合(提问重问、其余注入续跑)。重启后 GUI 断开约10-30s自动恢复, 已排队任务由任务队列自动重新派发",
 		parameters: {
 			reason: { type: "string", required: true, description: "重启原因, 如: 部署新插件 xxx 生效" },
-			mode: { type: "string", description: "immediate(默认,立即重启) 或 wait(等待结束)" }
+			mode: { type: "string", description: "wait(默认,正常重启) 或 immediate(直接发起强制重启, 会先出确认卡)" }
 		},
 		output: {
 			schema: { type: "object", additionalProperties: false, properties: { text: { type: "string", required: true } } },
@@ -1186,22 +1422,31 @@ export const apply = (ctx) => {
 			if (!session) throw new Error("无法获取当前会话");
 			const reason = String(args?.reason ?? "").trim() || "agent 触发";
 			const modeRaw = String(args?.mode ?? "").trim().toLowerCase();
-			if (modeRaw && modeRaw !== "immediate" && modeRaw !== "wait") throw new Error("mode 只支持 immediate（立即重启，默认）或 wait（等待结束）");
-			const mode = modeRaw === "wait" ? "wait" : "immediate";
+			if (modeRaw && modeRaw !== "immediate" && modeRaw !== "wait") throw new Error("mode 只支持 wait（正常重启，默认）或 immediate（直接发起强制重启）");
+			const mode = modeRaw === "immediate" ? "immediate" : "wait";
 			const settings = await readSettings();
 			if (settings.allowAgentTrigger !== true) throw new Error("配置已关闭模型工具发起重启（allowAgentTrigger=false）；用户可用 /graceful-restart 命令排程");
-			if (intent) throw new Error(`已有重启排程进行中 (原因: ${intent.reason}), 请先取消再排新程`);
+			// 2026-12-08 21:5x 用户追加：已有排程时**新发起不报错** —— 重发同一张卡（同样的进度）或按 mode 覆盖。
+			if (intent) {
+				if (mode === "immediate") {
+					const r = await _grHandler("force", {});
+					if (r?.ok) return { text: `已有重启排程（原因: ${intent.reason}，原相位 ${phaseText(r.value?.from ?? "")}）：已按本次调用覆盖为「立即重启」—— 新请求停在请求边界，活跃的阻塞等待与后台 bash 作业被打断并保留状态；重启后按清单有序恢复、从断点续跑。` };
+					if (r?.error?.code === "busy") return { text: `已有重启排程正在执行（${r.error.message}），无法覆盖为立即重启；请等待其完成。` };
+					return { text: `已有重启排程（原因: ${intent.reason}，${phaseText(intent.phase)}），本次未能覆盖为立即重启：${r?.error?.message ?? "unknown"}。` };
+				}
+				reshowExistingCard("agent re-initiate");
+				return { text: `已有重启排程进行中（原因: ${intent.reason}，${phaseText(intent.phase)}）：已重新显示同一张卡（同样的进度）。用户可在卡上选择「立即重启」覆盖为强制重启，或「取消」；本工具不会重复排新程。` };
+			}
 			// ★`#A193` 件②（路 A）：按**本次调用的 `exec.callId`** 精确取该次 `tool/call` 的 `seq`（**不再取"最近一条"**）。
 			//   `exec.callId` ＝ 甲级明文（上游 `ToolExecutionInput.callId`）；取不到 ⇒ `null`（**不猜**）⇒ 如实无身份。
 			const _callId = String(exec?.callId ?? "");
 			const _row = { anchorSeq: (_callId && restartRowByCallId.has(_callId)) ? restartRowByCallId.get(_callId) : null };
 			const r = schedule(reason, session.id, true, _row, settings, mode);
 			if (mode === "wait") {
-				const base = `优雅重启已排程（原因: ${reason}，等待结束）。已视为用户确认，等所有会话与后台任务空闲后静默观察 ${settings.quietWindowSec}s 自然退出，不打断任何回合。`;
+				const base = `优雅重启已排程（原因: ${reason}，正常重启）。已视为用户确认，等所有会话与后台任务空闲后静默观察 ${settings.quietWindowSec}s 自然退出，不打断任何回合；卡面可取消或改选立即重启。`;
 				return { text: r === "ready-observing" ? `${base} 当前环境已空闲，已进入静默观察。` : `${base} 当前有会话/后台任务活跃，将自动等待。` };
 			}
-			const base = `优雅重启已排程（原因: ${reason}，立即重启）。已视为用户确认：新请求停在请求边界，活跃的阻塞等待与后台 bash 作业将被打断并保留状态；重启后按清单有序恢复，被中断的会话从断点续跑。`;
-			return { text: r === "draining" ? `${base} 停稳已开始（若父会话在工具内等待子会话，会在宽限后一并打断）。` : `${base} 当前相位 ${r}。` };
+			return { text: `强制重启已发起（原因: ${reason}）：已发出确认卡 —— [取消] / [选择等待重启] / [确认（执行强制重启）]；用户确认后才执行（不确认不会执行，${settings.timeoutMin} 分钟未选择自动取消）。` };
 		},
 		presentCall: (args) => ({ card: "generic", title: "优雅重启容器", kind: "other", rawInput: args })
 	}));
@@ -1219,7 +1464,10 @@ export const apply = (ctx) => {
 				return { ok: true, value: intent ? {
 					reason: intent.reason,
 					phase: intent.phase,
+					panelPhase: intent.phase,
 					mode: intent.mode ?? null,
+					// 按钮授权（服务端唯一判据）：卡面按钮 ⊆ 本表；也供 VM 判据/诊断读取。
+					actions: actionAuth(intent.phase),
 					// v0.1.10: client 用它核对横幅是否为"僵尸"(重启前遗留的排程) — scheduleId 不匹配 = 已失效
 					scheduleId: intent.scheduleId,
 					userOk: intent.userOk,
@@ -1231,26 +1479,28 @@ export const apply = (ctx) => {
 					cancelledCount: gate ? gate.cancelled.size : 0,
 					liveJobs: liveJobs().length,
 					gateText: gate ? gateStatusText() : undefined
-				} : { phase: "none" } };
-			// 2026-12-08：confirm 保持向后兼容 = 选择「等待结束」（现役逻辑）；新增 wait/force 两端点。
+				} : { phase: PHASE.NONE, actions: actionAuth(PHASE.NONE) } };
+			// 2026-12-08：confirm 保持向后兼容 = 选择「确认（等待重启）」（现役逻辑）；wait 为同义端点。
 			case "confirm":
 			case "wait": {
 				if (!intent) return { ok: false, error: { code: "not-found", message: "没有进行中的重启排程" } };
-				if (intent.phase !== "confirm") {
-					if (intent.phase === "draining" || intent.phase === "observing") return { ok: false, error: { code: "busy", message: `已在执行（相位 ${intent.phase}）` } };
-					return { ok: false, error: { code: "stale", message: `当前相位 ${intent.phase}，不能选择等待结束` } };
+				if (WAIT_PHASES.has(intent.phase)) return { ok: true, value: { mode: "wait", phase: intent.phase, already: true } };
+				if (!CONFIRM_PHASES.has(intent.phase)) {
+					if (intent.phase === PHASE.DRAINING || intent.phase === PHASE.EXITING) return { ok: false, error: { code: "busy", message: `已在执行（相位 ${intent.phase}）` } };
+					return { ok: false, error: { code: "stale", message: `当前相位 ${intent.phase}，不能选择等待重启` } };
 				}
 				return chooseWaitMode(endpoint);
 			}
+			// 2026-12-08（计划 e 节）：force 在 confirm / confirm-force / scheduled / ready / observing 均可用；
+			// 从等待相位点「立即重启」＝平滑覆盖为立即重启（不再报「当前相位 scheduled，不能选择立即重启」）。
 			case "force": {
 				if (!intent) return { ok: false, error: { code: "not-found", message: "没有进行中的重启排程" } };
 				return chooseImmediateMode("force");
 			}
 			case "cancel": {
 				if (!intent) return { ok: false, error: { code: "not-found", message: "没有进行中的重启排程" } };
-				intent.phase = "cancelled";
-				pushBanner({ phase: "cancelled" });
-				clearIntent("user cancelled via banner");
+				// 件C：取消＝放行被拦请求（resolve）＋ 恢复被打断的回合（提问按原提问重问、非提问注入续跑）。
+				cancelRestart("banner");
 				return { ok: true, value: { phase: "cancelled" } };
 			}
 			default:
@@ -1378,10 +1628,13 @@ export const apply = (ctx) => {
 		const settings = await readSettings().catch(() => ({ ...SETTINGS_DEFAULTS }));
 		const text = journal.continuationText || settings.continuationText || DEFAULT_CONTINUATION_TEXT;
 		const rows = [...journal.sessions].sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0));
+		// 件C：有在途用户提问的会话 ⇒ 不注入续跑消息，改为开机按原提问原样重问（回答到达后由回答消息继续）。
+		const pendingRestore = readPendingQuestions();
+		const askSids = new Set(pendingRestore.map((x) => String(x.sessionId)));
 		const results = [];
 		const rootsResolved = new Map();
 		let okCount = 0;
-		debug(`recover: start rows=${rows.length} scheduleId=${journal.scheduleId ?? ""}`);
+		debug(`recover: start rows=${rows.length} scheduleId=${journal.scheduleId ?? ""} pendingQuestions=${pendingRestore.length}`);
 		for (const row of rows) {
 			const sid = String(row.sessionId ?? "");
 			if (!sid) continue;
@@ -1396,6 +1649,13 @@ export const apply = (ctx) => {
 				rootsResolved.set(sid, agent);
 				// 兜底：静默加载后清掉可能残留的计划性结算通知（只删非 completed）
 				const cleaned = cleanPlannedSettledOnAgent(agent);
+				if (askSids.has(sid)) {
+					// 提问待恢复：不注入续跑（否则会和提问卡抢同一个回合），等回答消息自然继续。
+					try { await svc("sessions")?.flush?.(agent.session); } catch { /* ignore */ }
+					okCount++;
+					results.push({ sessionId: sid, depth: 0, action: "ask", via: "restore-question", ok: true, cleaned });
+					continue;
+				}
 				if (row.action !== "silent") {
 					try { agent.followup(continuationMessage(text)); }
 					catch (e) { results.push({ sessionId: sid, depth: 0, action: row.action, ok: false, error: `followup:${String(e?.message ?? e)}` }); continue; }
@@ -1459,6 +1719,8 @@ export const apply = (ctx) => {
 		writeLastContinue({ at: Date.now(), seq: ++resumeSeq, scheduleId: journal.scheduleId ?? null, results, text, summary: RESUME_SUMMARY, sourceKind: RESUME_SOURCE_KIND, cardPlanned: journal.cardPlanned === true, resumedCardOk: cardsOk, resumedCardEmit: cardResult, restoreFailCount: failCount });
 		writeRestartJournal(null);
 		pendingImmediateScheduleId = null;
+		// 件C：按原提问原样重问（异步，不阻塞恢复收口；回答到达后注入回答消息让任务继续）。
+		if (pendingRestore.length) void restorePendingQuestions();
 		debug(`recover: done ok=${okCount}/${rows.length} cards=${cardResult.ok}/${cardResult.attempted} results=${JSON.stringify(results).slice(0, 800)}`);
 		if (journal.scheduleId) {
 			if (cardsOk) ledgerSettle(journal.scheduleId);
@@ -1473,6 +1735,13 @@ export const apply = (ctx) => {
 			pendingImmediateScheduleId = journal0.scheduleId ?? null;
 			debug(`boot: restart journal found rows=${journal0.sessions.length} scheduleId=${pendingImmediateScheduleId ?? ""}`);
 			setTimeout(() => { void recoverImmediate(journal0); }, IMMEDIATE_RESUME_DELAY_MS);
+		} else {
+			// 件C：没有恢复清单但仍有待重问的用户提问（上一轮恢复未完成/连续重启）⇒ 开机照样按原提问重问。
+			const pending0 = readPendingQuestions();
+			if (pending0.length) {
+				debug(`boot: pending questions found=${pending0.length}（无恢复清单）⇒ 开机重问`);
+				setTimeout(() => { void restorePendingQuestions(); }, IMMEDIATE_RESUME_DELAY_MS);
+			}
 		}
 	}
 
@@ -1497,6 +1766,19 @@ export const apply = (ctx) => {
 						const cid = String(event?.data?.callId ?? "");
 						if (cid) restartRowByCallId.set(cid, event.seq);
 					}
+					// 件C：跟踪在途的用户提问（legacy 阻塞模式；tool/call 记入、tool/result 移除）。
+					// 记录的是工具原始参数里的 questions（原样保留，恢复时按原提问与原选项重问）。
+					const sid = String(session?.id ?? "");
+					if (!sid) return;
+					if (event?.type === "tool/call" && String(event?.data?.name ?? "") === ASK_USER_TOOL) {
+						let parsed = null;
+						try { parsed = JSON.parse(String(event?.data?.arguments ?? "")); } catch { parsed = null; }
+						const questions = toServiceQuestions(parsed?.questions);
+						if (questions.length) pendingAsk.set(sid, { callId: String(event?.data?.callId ?? ""), questions, at: Date.now() });
+					} else if (event?.type === "tool/result") {
+						const cid = String(event?.data?.message?.toolCallId ?? event?.data?.message?.source?.callId ?? "");
+						if (cid && pendingAsk.get(sid)?.callId === cid) pendingAsk.delete(sid);
+					}
 				} catch { /* 忽略 */ }
 			});
 		}
@@ -1513,9 +1795,12 @@ export const apply = (ctx) => {
 	function selfScanOnce() {
 		const entries = readLedger();
 		if (entries.length === 0) return 0;
+		let actionable = 0;
 		for (const e of entries) {
 			// 2026-12-08：立即重启的记账条目由开机恢复负责更新成 resumed；恢复前跳过早扫（否则会先被标成 invalid）
 			if (pendingImmediateScheduleId && e.scheduleId === pendingImmediateScheduleId) { debug(`自扫: 跳过待恢复排程 ${e.scheduleId}`); continue; }
+			// 2026-12-08：本进程启动后新建的排程**不是**跨重启残留 ⇒ 跳过（防自扫把新排程误标 invalid；见 PROCESS_BOOT_AT）
+			if (typeof e.at === "number" && e.at >= PROCESS_BOOT_AT) { debug(`自扫: 跳过本进程新建排程 ${e.scheduleId}`); continue; }
 			// ★A90：记账里的 anchorSeq 先验证可解析才继承（见 `pickAnchorFromIndex`）；解析不到 ⇒ 退回无锚（原行为）
 			const anchor = pickAnchorFromIndex(e, (sid) => ctx.get?.("noticeState")?.readIndex?.(sid));
 			void loadBannerKit().then((bk) => (bk && typeof bk.emit === "function" ? bk.emit({
@@ -1543,8 +1828,9 @@ export const apply = (ctx) => {
 					}
 				})
 				.catch((err) => debug(`自扫: emit 异常（保留记账）${e.scheduleId} ${String(err?.message ?? err)}`));
+			actionable++;
 		}
-		return entries.length;
+		return actionable;
 	}
 	function selfScanTick() {
 		try {

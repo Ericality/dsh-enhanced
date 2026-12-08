@@ -2,6 +2,33 @@
 
 本文件记录 @ericality/dsh-graceful-restart 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.4.0] - 2026-12-08
+
+### 新增 / 变更（重启卡选项层级修正；用户 2026-12-08 21:2x 口述 + 21:5x 追加）
+
+- **发起重启默认＝正常重启**：用户 `/graceful-restart` 先出确认卡「取消 / 确认（等待重启）/ 立即重启」；agent 工具默认 `mode=wait`（正常重启），卡面「取消 / 立即重启」两选，不再默认强制。
+- **直接发起强制重启**（用户 `/graceful-restart-force` 或 agent `mode=immediate`）出强制确认卡「取消 / 选择等待重启 / 确认（执行强制重启）」；不确认不执行、超时自动取消。
+- **force 在 scheduled/ready/observing 放开**：等待中可点「立即重启」平滑覆盖为立即重启（原「当前相位 scheduled，不能选择立即重启」不再出现）；也可覆盖确认中的排程；执行中（draining/exiting）如实报 busy。
+- **已有排程时新发起不报错**：重发同一张卡（同样的进度、新的卡片）；agent `mode=immediate` 可按 mode 覆盖为立即重启。
+- **旧客户端兼容**：notice-banner ≤0.11.82 不认识 confirm/confirm-force/draining/resumed ⇒ 卡 payload 的 `phase` 写兼容别名（invalid/exiting）、真实相位写新增 `panelPhase`；confirm/confirm-force/resumed 带说明行（含刷新提示），旧客户端「可读、可点或明确提示刷新」，不再出现原始相位串/缺按钮。
+- 新增 `lib/phases.js`（相位/按钮授权/兼容视图纯函数，供服务端与离线判据共用）；`/graceful-restart/status` 增 `actions` 按钮授权读数。
+- **修开机自扫竞态**（VM 真 GUI 实测暴露）：自扫重试窗口内新建的排程会被误标 invalid（agent 发起后 0.5s 卡面闪「已失效」）。记账条目增 `at` 时间戳，自扫只处理「进程启动前已存在」的条目（`PROCESS_BOOT_AT`），并把 pending 计数改为只数真正待处理条目（跳过项不再让重试空转）。
+- 离线判据：`probes/restart-card-matrix-test.mjs`（矩阵逐格 + 两包源码契约）。
+
+### 修复（2026-12-09 合入：立即重启卡死 + 用户提问先打断/后原样重问 + 取消恢复）
+
+- **修立即重启卡死（0.3.x 既有缺陷，2026-12-08 23:14 生产复现）**：`immediateTick` 的 120s 超时兜底分支原为「条件成立即无条件 return」——`armedAt+120s` 一旦成立就永久为真，此后每个 200ms tick 都在该分支返回，永远到不了「busy 为空 → stable≥3 → fireImmediate」；draining 相位又没有其他超时（15 分钟超时只覆盖 confirm 相位）⇒ 卡面永久停在「正在停稳」，只能人工取消（生产实测 889 秒）。改为**一次性**兜底（`gate.timedOutAt`，只强退一次，不 return），并加**硬上限**：强退后 10 秒仍未开火则直接 `fireImmediate()`，绝不再永久停在 draining。定位件 `docs/任务记录/2026-12-08-优雅重启立即重启卡死定位.md`、证据 `evidence/2026-12-08-优雅重启立即重启卡死/`。
+- **ask_user_question 特殊处理（用户 2026-12-08 23:5x 口径）**：阻塞在用户提问的会话＝活跃的阻塞等待 ⇒ 立即重启停稳开始就先打断（不等 120s 兜底），停稳期间新落地的提问同样即时打断；打断前把在途提问（原 `questions` 载荷，含题干/选项/多选）快照进恢复清单，随 `restart-journal.json` 与新增 `plugin-data/graceful-restart/pending-questions.json` 落盘（跨重启、连续重启、取消重启都不丢）。
+- **恢复时按原提问原选项重问**：开机 `recoverImmediate` 对有在途提问的会话**跳过续跑消息**（避免和提问卡抢回合），改为经宿主 `ctx.userQuestions.ask` 用**同一份 questions 载荷**重新提问；用户回答后把「原提问＋回答」作为一条 notice 消息注入会话让任务接着做（相当于没打断）。用户放弃（`ASK_CANCELLED`）如实注入「已放弃、请继续」；GUI 未连上/客户端断开（`NO_PROVIDER`/`ASK_ABORTED`）按 10s 重试（上限 90 次），重试用尽保留待下次开机。
+- **取消重启恢复被打断的回合**：取消（卡面/命令/RPC）改为 `cancelRestart()`——先 `releaseGate(false)` 放行被拦请求（resolve 而非 reject），再把提问会话按原提问重问、其余被强制打断的会话注入「重启已取消，请从当前进度继续」续跑消息，不许不管。
+- 新增 `lib/questions.js`（提问载荷转换/回答文案/待恢复清单合并去重纯函数，供服务端与离线判据共用）；新增 `probes/restart-question-restore-test.mjs`（46 条：纯函数 + 源码契约 + 等价状态机正控/负控）。
+- 边界：新增宿主服务访问 `ctx.get("userQuestions")`（用户提问能力；缺能力时如实降级为「保留待下次开机」并 debug 留痕，不静默）；`lib/questions.js` 随包发布（package.json `files: ["lib"]` 已覆盖）。
+
+### 边界
+
+- 0.3.0/0.3.1/0.3.2 已验行为不回归：确认卡超时自动取消、断点续跑、恢复清单、开机自扫、停稳闸门。
+- 默认模式变化：agent 工具默认从「立即重启」改为「正常重启」（用户 21:2x 口径「发起重启默认正常重启」）。
+
 ## [0.3.2] - 2026-12-08
 
 ### 修复

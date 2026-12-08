@@ -2,6 +2,24 @@
 
 本文件记录 @ericality/dsh-notice-banner 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.84] - 2026-12-08
+
+### 新增 / 变更（重启卡选项层级与显示修正，配套 dsh-graceful-restart 0.4.0）
+
+- restart 卡面板按真实相位 `panelPhase` 渲染（服务端为旧客户端写 `phase` 兼容别名；缺省回退 `phase`）。
+- 按钮矩阵：`confirm`（用户发起待确认）＝取消 / 确认（等待重启）/ 立即重启；`confirm-force`（直接发起强制重启待确认）＝取消 / 选择等待重启 / 确认（执行强制重启）；`scheduled`/`ready`/`observing`（等待中）＝取消 / 立即重启（force 放开，不再「只有取消」）；`draining` 仅取消；`resumed` 无按钮。
+- 新增相位文案与说明行（confirm/confirm-force/等待中/停稳/已重启），状态行支持服务端 statusNote。
+- 折叠事实行「阶段」按 panelPhase 显示新相位短名。
+- **活跃重启卡折叠保活**（VM 真 GUI 实测暴露：agent 工具发起的卡锚在工具行内，回合折叠后被宿主 `hidden` 整组隐藏 ⇒ 按钮不可点）：卡根增 `data-restart-active`（confirm/confirm-force/等待中/draining），常驻 CSS 在 `[data-turn-process-hidden]` 时保活该 notice-banner 流程块（与用户开关 foldKeep 无关）；终态卡不受影响。
+- restart 卡 stats/statusNote 含 `undefined/NaN` 的历史卡面渲染兜底为「—」（0.3.1 遗留卡面样本）。
+- 客户端版本不一致提示：`notice/list` 的 `want.version` 回包 `serverVersion` 与 NB_CLIENT_VER 不等 ⇒ 卡内提示刷新（旧客户端 ≤0.11.82 无此代码，由服务端兼容别名提示刷新）。
+- 客户端版本常量 NB_CLIENT_VER 同步 0.11.84。
+- 服务端 `notice/list` 在 `want.version=true` 时追加 `serverVersion`（want 缺省/未请求 ⇒ 回包逐字不变）。
+
+### 边界
+
+- 只改 restart 面板与读通道版本字段；其余家族渲染、落位/折叠/滚动路径未动。
+
 ## [0.11.83] - 2026-12-08
 
 ### 新增

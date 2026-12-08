@@ -109,8 +109,20 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.11.83";
+		var NB_CLIENT_VER = "0.11.84";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
+		/** 2026-12-08（重启卡选项线）：服务端版本（`notice/list` 的 `want.version` 回包 `serverVersion`）。
+		 *  与 NB_CLIENT_VER 不一致 ⇒ 页面跑的是旧客户端 bundle（浏览器缓存/未刷新）⇒ 重启卡面板内提示刷新。
+		 *  旧客户端（≤0.11.82）不认识新相位，由 dsh-graceful-restart 的服务端兼容别名兜底（可读 + 刷新提示）。 */
+		var NB_SERVER_VER = "";
+		function nbServerVerCapture(v) {
+			try {
+				var sv = v && typeof v.serverVersion === "string" ? v.serverVersion : "";
+				if (!sv) return;
+				NB_SERVER_VER = sv;
+				try { if (typeof window !== "undefined") window.__DSH_NOTICE_SERVER_VER__ = sv; } catch (eSV) { /* 非浏览器 ⇒ 只留模块态 */ }
+			} catch (eSV2) { /* 版本面绝不影响渲染 */ }
+		}
 
 		// =====================================================================
 		// DSH 通知横幅 (dsh-notice-banner)
@@ -515,7 +527,17 @@ window.__ModuleLoader__.load({
 			".dsh-nb-disc[aria-expanded=\"true\"] .car{transform:rotate(0)}",
 			".dsh-nb-detail{margin:2px 0 0 2px;display:flex;flex-direction:column;gap:6px}",
 			".dsh-nb-hist-title{font-size:12px;color:var(--dsw-alias-label-secondary,#9aa3b2);padding:2px 0}",
+			/* 2026-12-08（重启卡选项线）：**活跃重启卡（待确认/等待/停稳）在回合折叠时保持可见** ——
+			   交互卡（有按钮可点）必须可操作；仅在卡带 `data-restart-active="1"` 时命中（终态卡不受影响），
+			   与甲-0 折叠保留（用户开关 foldKeep）无关。选择器同样依赖官方 hidden/content-visibility 行为
+			   （与 FOLDKEEP 同一风险面，已知边界如实登记）。 */
+			"[data-chat-flow-kind=\"notice-banner\"][data-turn-process-hidden]:has([data-family=\"restart\"][data-restart-active=\"1\"]){display:block !important;content-visibility:visible !important}"
 		].join("");
+
+		/** 2026-12-08（重启卡选项线）：重启卡「活跃（可交互）」相位集合 —— 单一来源：
+		 *  · 消费方①：banner 根 `data-restart-active` 属性（供上方常驻 CSS 折叠时保活）；
+		 *  · 与 dsh-graceful-restart/lib/phases.js#actionAuth 的按钮相位同源（confirm/confirm-force/等待中/draining）。 */
+		var NOTICE_RESTART_ACTIVE_PHASES = ["confirm", "confirm-force", "scheduled", "ready", "observing", "draining"];
 
 		/** 甲-0 受控面：**只在开关【开】时**注入的两条 CSS（白名单 `queue/restart/error`，不多放不漏放）。
 		 *  ⚠️ 如实登记（不销项）：本路径仍**依赖官方 `hidden` / `content-visibility` 行为**（核心改名/改行为
@@ -2293,13 +2315,14 @@ React.useEffect(function () {
 				var conn = pluginCtx && pluginCtx.get ? pluginCtx.get("connection") : null;
 				var rpc = conn && conn.rpc;
 				if (!rpc || typeof rpc.call !== "function") { nbHealthFail("connection"); return Promise.resolve(NB_HEALTH); }
-				var req = { want: { health: true } };
+				var req = { want: { health: true, version: true } };
 				var callApi = function () { return rpc.call("/api", "host-compat/notice/list", req); };
 				var callLegacy = function () { return rpc.call("/host-compat", "notice/list", req); };
 				var p = Promise.resolve().then(callApi).then(function (r) { return r; }, function () { return callLegacy(); }).then(function (raw) {
 					var res = histUnwrap(raw);
 					var shapeOk = !!(res && typeof res === "object" && res.ok !== false && (res.entries !== undefined || res.dropped !== undefined || res.schemaVersion !== undefined || res.degraded !== undefined));
 					if (!shapeOk) { nbHealthFail("fetch-failed"); return NB_HEALTH; }
+					nbServerVerCapture(res);
 					nbHealthFromList(res);
 					return NB_HEALTH;
 				}).catch(function () { nbHealthFail("fetch-failed"); return NB_HEALTH; });
@@ -2577,7 +2600,7 @@ React.useEffect(function () {
 			//   ⇒ 端点逐字返回旧四键（= 装前请求形状，`L-a` 判据的另一半）。
 			var spatialOn = storeSpatialOn();
 			var req = { sessionId: sessionId };
-			if (spatialOn) req.want = { slots: true, unplaced: true, counters: true, stateCards: true };
+			if (spatialOn) req.want = { slots: true, unplaced: true, counters: true, stateCards: true, version: true };
 			storeState.inFlight = compatRpc("notice/list", req).then(function (raw) {
 				storeState.inFlight = null;
 				// ★A24-2（2026-11-14，**同件第二断点**）：**拆包** —— 0.2.2 的 `/host-compat` 返回**双层信封**
@@ -2598,6 +2621,7 @@ React.useEffect(function () {
 					return;
 				}
 				var v = res;
+				nbServerVerCapture(v);   // 2026-12-08：服务端版本（want.version 回包；缺省不影响）
 				if (v.degraded === true) { storeState.failures += 1; storeState.degraded = true; storeState.reason = String(v.reason || "degraded"); nbHealthFromList(v); return; }
 				storeState.failures = 0;
 				storeState.dropped = v.dropped || null;
@@ -4006,8 +4030,10 @@ React.useEffect(function () {
 		 *  状态: scheduled(等待空闲) / ready(空闲待确认) / observing(静默观察中) / exiting(正在退出)
 		 *        / cancelled / timedout / error / invalid(重启前未执行已失效, v0.9.6) / none。 */
 		var RESTART_PHASE_TEXT = {
-			// 2026-12-08 新口径（三选项）：confirm/draining/resumed 为新增相位；旧相位保留（等待结束模式复用现役等空闲逻辑）
+			// 2026-12-08 新口径（卡面选项层级修正）：confirm/confirm-force/draining/resumed 为新增相位；
+			// 旧相位保留（等待重启模式复用现役等空闲逻辑）。面板一律按 `panelPhase`（真实相位）渲染。
 			confirm: "请选择重启方式（未选择不会自动重启）",
+			"confirm-force": "强制重启待确认（不确认不会执行）",
 			draining: "正在停稳并重启…",
 			resumed: "已重启，正在从断点续跑",
 			scheduled: "等待所有会话/子agent空闲…",
@@ -4020,9 +4046,13 @@ React.useEffect(function () {
 			invalid: "已失效（容器已重启，排程作废）", // v0.9.6: 重启前未执行的排程
 			none: "无进行中的重启排程"
 		};
-		/** 2026-12-08 三选项确认卡：说明行（服务端可用 statusNote 覆盖；缺省用本表） */
+		/** 2026-12-08 卡面说明行（服务端 statusNote 优先；缺省用本表） */
 		var RESTART_PHASE_DESC = {
-			confirm: "取消＝放弃本次重启；等待结束＝等所有会话与后台任务自然结束再重启；立即重启＝打断活跃的阻塞等待与后台 bash 作业并保留状态，其余会话停在请求边界后重启。超时自动取消、不会自动执行；超时时长可在优雅重启插件设置里配置。",
+			confirm: "取消＝放弃本次重启；确认（等待重启）＝等所有会话与后台任务自然结束再重启，不打断回合；立即重启＝打断活跃的阻塞等待与后台 bash 作业并保留状态，其余会话停在请求边界后重启。超时自动取消、不会自动执行；超时时长可在优雅重启插件设置里配置。",
+			"confirm-force": "确认（执行强制重启）＝立即停在请求边界并打断活跃等待与后台作业，重启后从断点续跑；选择等待重启＝改为等所有会话与后台任务自然结束后再重启；取消＝放弃本次重启。不确认不会执行、超时自动取消。",
+			scheduled: "正常重启进行中：等所有会话与后台任务自然结束后再重启，不打断回合；也可立即重启（强制，打断活跃等待与后台作业并保留状态，重启后从断点续跑）。",
+			ready: "正常重启进行中：等所有会话与后台任务自然结束后再重启，不打断回合；也可立即重启（强制）。",
+			observing: "正常重启进行中：静默窗口通过后自动重启，不打断回合；也可立即重启（强制，打断活跃等待与后台作业并保留状态）。",
 			draining: "新请求已停在请求边界；重启后按清单有序恢复，被中断的会话从断点续跑。",
 			resumed: "续跑消息只投给被中断的会话；子会话完成前的消息不投给父会话，完成通知会自然唤醒父会话。",
 			timedout: "重启确认只有在明确选择后才会执行；超时仅自动取消。超时时长可在优雅重启插件的设置卡里配置（1 到 120 分钟）。"
@@ -4032,7 +4062,9 @@ React.useEffect(function () {
 		var RestartPanel = React.memo(function RestartPanel(props) {
 			var p = props.p;
 			var banner = props.banner || {};
-			var phase = banner.phase || "none";
+			// 2026-12-08（重启卡选项线）：服务端为旧客户端写兼容别名到 `phase`，真实相位在 `panelPhase`。
+			// 新客户端一律按 panelPhase 渲染（缺省回退 phase ⇒ 兼容旧服务端）。
+			var phase = banner.panelPhase || banner.phase || "none";
 			var reason = typeof banner.reason === "string" && banner.reason ? banner.reason : "";
 			var remain = typeof banner.remainSec === "number" ? banner.remainSec : 0;
 			var busyState = React.useState(false);
@@ -4077,7 +4109,7 @@ React.useEffect(function () {
 			var stale = staleState[0];
 			var setStale = staleState[1];
 			React.useEffect(function () {
-				if (!(phase === "scheduled" || phase === "ready" || phase === "observing" || phase === "confirm" || phase === "draining")) {
+				if (!(phase === "scheduled" || phase === "ready" || phase === "observing" || phase === "confirm" || phase === "confirm-force" || phase === "draining")) {
 					setStale(false);
 					return undefined;
 				}
@@ -4106,10 +4138,14 @@ React.useEffect(function () {
 					else setErr((result.error && result.error.message) || "操作失败");
 				});
 			}
-			var canConfirm = phase === "ready" && !busy && !stale; // v0.9.7: 僵尸横幅不给按钮
-			// 2026-12-08 三选项确认卡：confirm 相位给出「取消 / 等待结束 / 立即重启」三按钮；draining 期间仍可取消
-			var canChoose = phase === "confirm" && !busy && !stale;
-			var canCancel = (phase === "scheduled" || phase === "ready" || phase === "observing" || phase === "confirm" || phase === "draining") && !busy && !stale;
+			// 2026-12-08 卡面按钮矩阵（计划 e 节；与 dsh-graceful-restart/lib/phases.js#actionAuth 同源）：
+			//   确认中（confirm / confirm-force）⇒ 取消 + 等待重启 + 立即重启；
+			//   等待中（scheduled/ready/observing）⇒ 取消 + 立即重启（force 已放开，不再「只有取消」）；
+			//   draining ⇒ 仅取消；其余相位无按钮。
+			var canConfirm = phase === "ready" && !busy && !stale; // v0.9.7 旧确认按钮（老服务端 ready 相位兼容）
+			var canWait = (phase === "confirm" || phase === "confirm-force") && !busy && !stale;
+			var canForce = (phase === "confirm" || phase === "confirm-force" || phase === "scheduled" || phase === "ready" || phase === "observing") && !busy && !stale;
+			var canCancel = (phase === "confirm" || phase === "confirm-force" || phase === "scheduled" || phase === "ready" || phase === "observing" || phase === "draining") && !busy && !stale;
 			// v0.9.5: observing 显示倒计时剩余秒 (accent 色); 服务端活动重置会发带 note 的
 			// replace (原因文案 + 重置倒计时)。倒计时到 0 不卡住 — 显示"正在检测环境…"
 			// 过渡态, 等服务端结果事件 (exiting → 定格重启中 / note → 原因 + 重新倒计时)
@@ -4121,11 +4157,13 @@ React.useEffect(function () {
 				statusText = RESTART_PHASE_TEXT.invalid; // v0.9.7: 僵尸横幅 (服务端已无对应排程)
 			} else if (phase === "invalid" && typeof (banner.statusNote || banner.note) === "string" && (banner.statusNote || banner.note)) {
 				statusText = (banner.statusNote || banner.note);
-			} else if ((phase === "observing" || phase === "confirm" || phase === "draining" || phase === "resumed" || phase === "timedout") && typeof (banner.statusNote || banner.note) === "string" && (banner.statusNote || banner.note)) {
+			} else if ((phase === "observing" || phase === "confirm" || phase === "confirm-force" || phase === "draining" || phase === "resumed" || phase === "timedout") && typeof (banner.statusNote || banner.note) === "string" && (banner.statusNote || banner.note)) {
 				statusText = (banner.statusNote || banner.note); // 服务端通知的原因/状态（活动重置、停稳计数、恢复结果）
 			} else if (countdownDone) {
 				statusText = "正在检测环境…"; // v0.9.5: 倒计时结束, 等服务端判定结果
 			}
+			// 2026-12-08（重启卡选项线）：历史卡面（0.3.1）statusNote 可能含 undefined/NaN ⇒ 渲染兜底标「—」。
+			if (typeof statusText === "string") statusText = statusText.replace(/undefined|NaN|\[object Object\]/gi, "—");
 			// 2026-12-08：三选项说明行（confirm/draining/resumed；缺省用本表；服务端若有 lines 正文则不再重复）
 			var phaseDesc = RESTART_PHASE_DESC[phase] || "";
 			if (phase === "observing" && countdown && countdown.sec > 0) {
@@ -4146,7 +4184,7 @@ React.useEffect(function () {
 					React.createElement(
 						"span",
 						{ style: { flex: "none", fontSize: 13, lineHeight: 1, animation: phase === "observing" || phase === "scheduled" || phase === "draining" ? "1.2s linear infinite dsh-status-spin" : undefined, display: "inline-block" } },
-						phase === "exiting" || phase === "resumed" ? "✅" : phase === "cancelled" || phase === "timedout" || phase === "invalid" ? "🛑" : phase === "error" ? "⚠️" : phase === "confirm" ? "⏸" : "⟳"
+						phase === "exiting" || phase === "resumed" ? "✅" : phase === "cancelled" || phase === "timedout" || phase === "invalid" ? "🛑" : phase === "error" ? "⚠️" : (phase === "confirm" || phase === "confirm-force") ? "⏸" : "⟳"
 					),
 					React.createElement(
 						"span",
@@ -4165,6 +4203,16 @@ React.useEffect(function () {
 							phaseDesc
 						)
 					: null,
+				/* 2026-12-08（重启卡选项线）客户端版本不一致提示：服务端 `notice/list` 的 `want.version` 回包
+				   `serverVersion` ≠ 本页 bundle 版本 ⇒ 页面跑的是旧客户端（缓存/未刷新）⇒ 明确提示重载。
+				   旧客户端（≤0.11.82）没有本段代码，由服务端兼容别名在卡面写「请刷新页面」兜底。 */
+				NB_SERVER_VER && NB_SERVER_VER !== NB_CLIENT_VER
+					? React.createElement(
+							"div",
+							{ style: { color: "#ef4444", fontSize: 12, marginTop: 4 }, "data-restart-ver-mismatch": NB_SERVER_VER },
+							"界面版本与服务器不一致（本页 " + NB_CLIENT_VER + " / 服务器 " + NB_SERVER_VER + "），可能缺少按钮或说明，请刷新页面（Ctrl+Shift+R）。"
+						)
+					: null,
 				reason
 					? React.createElement(
 							"div",
@@ -4175,19 +4223,39 @@ React.useEffect(function () {
 				React.createElement(
 					"div",
 					{ style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" } },
-					canChoose
+					/* 用户主动发起（正常重启待确认）：取消 / 确认（等待重启）/ 立即重启 */
+					(phase === "confirm" && canCancel)
 						? btn("取消", function () { act("cancel", "已取消重启排程"); }, false, "default")
 						: null,
-					canChoose
-						? btn("等待结束", function () { act("wait", "已选择等待结束：等所有会话与后台任务自然结束后重启…"); }, false, "default")
+					(phase === "confirm" && canWait)
+						? btn("确认（等待重启）", function () { act("wait", "已确认：等所有会话与后台任务自然结束后再重启…"); }, false, "primary")
 						: null,
-					canChoose
+					(phase === "confirm" && canForce)
+						? btn("立即重启", function () { act("force", "正在停稳：新请求停在请求边界，随后退出重启…"); }, false, "danger")
+						: null,
+					/* 直接发起强制重启待确认：取消 / 选择等待重启 / 确认（执行强制重启） */
+					(phase === "confirm-force" && canCancel)
+						? btn("取消", function () { act("cancel", "已取消重启排程"); }, false, "default")
+						: null,
+					(phase === "confirm-force" && canWait)
+						? btn("选择等待重启", function () { act("wait", "已改为等待重启：等所有会话与后台任务自然结束后再重启…"); }, false, "default")
+						: null,
+					(phase === "confirm-force" && canForce)
+						? btn("确认（执行强制重启）", function () { act("force", "正在停稳：新请求停在请求边界，随后退出重启…"); }, false, "danger")
+						: null,
+					/* 已排程/观察中：取消 / 立即重启（force 已放开，不再「只有取消」） */
+					((phase === "scheduled" || phase === "ready" || phase === "observing") && canCancel)
+						? btn("取消", function () { act("cancel", "已取消重启排程"); }, false, "default")
+						: null,
+					((phase === "scheduled" || phase === "ready" || phase === "observing") && canForce)
 						? btn("立即重启", function () { act("force", "正在停稳：新请求停在请求边界，随后退出重启…"); }, false, "primary")
 						: null,
+					/* 老服务端 ready 相位的旧确认按钮（兼容保留） */
 					canConfirm
 						? btn("确认重启", function () { act("confirm", "已确认，正在静默观察…"); }, false, "primary")
 						: null,
-					(canCancel && !canChoose)
+					/* 停稳执行中：仅取消（与现役一致） */
+					(phase === "draining" && canCancel)
 						? btn("取消", function () { act("cancel", "已取消重启排程"); }, false, "default")
 						: null,
 					msg
@@ -7403,6 +7471,16 @@ React.useEffect(function () {
 				? (Array.isArray(banner.items) && banner.items.length > 0 ? [] : (typeof banner.body === "string" && banner.body ? [banner.body] : []))
 				: (Array.isArray(banner.lines) ? banner.lines : []);
 			var stats = Array.isArray(banner.stats) ? banner.stats : [];
+			// 2026-12-08（重启卡选项线，计划 e 节）：历史卡面兜底 —— 0.3.1 生成的 restart 卡 stats 值可能含
+			// "undefined"（0.3.2 已从写入侧修掉）；客户端渲染不把 undefined/NaN/[object Object] 直接上屏，标「—」。
+			if (kind === "restart" && stats.length > 0) {
+				stats = stats.map(function (s) {
+					if (!s || typeof s !== "object") return s;
+					var sv = s.value == null ? "" : String(s.value);
+					if (!/undefined|NaN|\[object Object\]/i.test(sv)) return s;
+					return Object.assign({}, s, { value: sv.replace(/undefined|NaN|\[object Object\]/gi, "—") });
+				});
+			}
 			// ★ W10j 0.11.8：0.3.4-0.3.7 期新标签 ledger 卡显示兼容（display-only；0.3.8/≤0.3.3 旧格式与其它家族不触碰）
 			var ledgerCompat = null;
 			if (kind === "ledger" && stats.length > 0) {
@@ -7579,8 +7657,10 @@ React.useEffect(function () {
 				pushFact("时刻", foldClock);
 			} else if (kind === "restart") {
 				pushFact("原因", banner.reason);
-				var phaseMap = { scheduled: "已排程", observing: "静默观察", exiting: "退出中", done: "已完成", canceled: "已取消" };
-				if (banner.phase) pushFact("阶段", phaseMap[banner.phase] || banner.phase);
+				// 2026-12-08：折叠事实行按真实相位（panelPhase）显示；payload.phase 是旧客户端兼容别名，不能直接用。
+				var phaseMap = { confirm: "待确认", "confirm-force": "待确认强制", scheduled: "已排程", ready: "等待重启", observing: "静默观察", draining: "停稳中", exiting: "退出中", resumed: "已重启", cancelled: "已取消", timedout: "已超时", error: "出错", invalid: "已失效" };
+				var phaseView = banner.panelPhase || banner.phase;
+				if (phaseView) pushFact("阶段", phaseMap[phaseView] || phaseView);
 				if (typeof banner.remainSec === "number") pushFact("剩余", banner.remainSec + "s");
 				pushFact("时刻", foldClock);
 			} else if (kind === "notify") {
@@ -7811,6 +7891,9 @@ React.useEffect(function () {
 					"data-notice-anchor": String((banner && banner.__anchorSource) || (String((banner && banner.__routed) || "") === "turntail" ? "turn" : "seq")),
 					// v0.11.4: compat 两档 severity 共用 data-family="compat", 用 data-severity 区分家族色 (浅色主题着色)
 					"data-severity": kind === "compat" ? compatSeverity : undefined,
+					// 2026-12-08（重启卡选项线）：活跃重启卡标记（真实相位按 panelPhase；缺省回退 phase）。
+					//   供常驻 CSS 在「回合折叠」时保活 ⇒ 卡上的取消/确认/立即重启按钮始终可点。
+					"data-restart-active": (kind === "restart" && NOTICE_RESTART_ACTIVE_PHASES.indexOf(String((banner && (banner.panelPhase || banner.phase)) || "")) >= 0) ? "1" : undefined,
 					"data-collapsed": collapsed ? "true" : undefined,
 					// v0.11.11 段1/1.5：折叠壳统一高度标记（CSS 契约 docs/UI改动流程.md 第五节）
 					"data-notice-fold": collapsed ? "1" : undefined,

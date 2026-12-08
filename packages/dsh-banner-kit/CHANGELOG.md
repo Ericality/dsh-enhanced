@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-banner-kit 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.1.5] - 2026-12-08
+
+### 新增
+
+- 字段登记 `panelPhase`（L4c 可选键，string）：重启卡真实相位。旧客户端（notice-banner ≤0.11.82）不认识 confirm/confirm-force/draining/resumed，写入方（dsh-graceful-restart 0.4.0）把 `phase` 写旧客户端可读的兼容别名、真实相位写 `panelPhase`，新客户端按 `panelPhase` 渲染、缺省回退 `phase`；未登记时 emit 会以 `bad-entry:unregistered-key:panelPhase` 整卡拒收。仅登记可选键，旧卡/旧写入方零影响。
+
 ## [0.1.4] - 2026-12-07
 
 ### 新增

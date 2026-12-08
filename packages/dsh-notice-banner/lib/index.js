@@ -239,7 +239,7 @@ function normalizeDropped(raw) {
  * **绝不抛**（抛到宿主 = 500/崩树面）。
  * 每次调用**惰性**解析 `ctx.get("noticeState")`（禁 apply 期缓存服务引用）。
  */
-function makeNoticeListHandler(ctxRef, loggerRef, getCapability) {
+function makeNoticeListHandler(ctxRef, loggerRef, getCapability, getVersion) {
 	const degraded = (reason) => ({ entries: [], dropped: emptyDropped(), schemaVersion: NOTICE_SCHEMA_VERSION, degraded: true, reason });
 	return (payload) => {
 		let sid;
@@ -286,6 +286,15 @@ function makeNoticeListHandler(ctxRef, loggerRef, getCapability) {
 				const cap = typeof getCapability === "function" ? getCapability() : null;
 				if (typeof cap === "string" && cap) extra.capability = cap;
 			} catch { /* 能力态取不到 ⇒ 不追加（消费方按未知处理，不误报） */ }
+			// ★2026-12-08（重启卡选项线）：`want.version` ⇒ 回包追加 `serverVersion`（本包服务端版本）。
+			//   客户端拿它与自身 bundle 版本比对 ⇒ 不一致 = 页面跑的是旧客户端（缓存/未刷新）⇒ 重启卡面板提示刷新。
+			//   `want` 缺省 / 未请求 ⇒ 不追加（旧形状请求逐字保持旧四键返回，`#A209` 三）。
+			try {
+				if (want.version === true) {
+					const sv = typeof getVersion === "function" ? getVersion() : null;
+					if (typeof sv === "string" && sv) extra.serverVersion = sv;
+				}
+			} catch { /* 版本取不到 ⇒ 不追加（消费方按未知处理，不误报） */ }
 			try {
 				const idx = typeof state.readIndex === "function" ? state.readIndex(sessionId) : null;
 				if (idx && idx.ok === true && idx.index && typeof idx.index === "object") {
@@ -400,7 +409,7 @@ function makeHistoryHandler(ctxRef, loggerRef) {
  * 停手条件（三者任一）：① 注册成功；② 命中保留名（`reserved`，重试无意义）；③ 次数耗尽（`warn` **一次**）。
  * 定时器 `unref()` ⇒ 不吊住宿主进程；全程同步，**不产生 unhandledRejection**。
  */
-function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamState, getCapability) {
+function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamState, getCapability, getVersion) {
 	let attempt = 0;
 	let stopped = false;
 	let recheck = 0;
@@ -443,7 +452,7 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 		if (bus && typeof bus.registerEndpoint === "function") {
 			let res = null;
 			try {
-				res = bus.registerEndpoint(LIST_ENDPOINT, makeNoticeListHandler(ctxRef, loggerRef, getCapability));
+				res = bus.registerEndpoint(LIST_ENDPOINT, makeNoticeListHandler(ctxRef, loggerRef, getCapability, getVersion));
 			} catch (err) {
 				res = { ok: false, reason: `register-threw:${String(err?.message ?? err)}` };
 			}
@@ -742,7 +751,7 @@ export const apply = async (ctx) => {
 	let endpointReg = null;
 	try {
 		// ★#391：第 5 参 = 能力态 getter ⇒ notice/list 的 want 响应追加 capability（健康面判写入侧）
-		endpointReg = registerNoticeEndpoint(ctx, ctx?.logger ?? null, reportRegistryFailure, reportSeamState, function () { return capState; });
+		endpointReg = registerNoticeEndpoint(ctx, ctx?.logger ?? null, reportRegistryFailure, reportSeamState, function () { return capState; }, function () { return PLUGIN_VERSION; });
 	} catch (err) {
 		ctx.logger?.warn?.(`${PLUGIN_ID}: 端点注册异常 (已忽略): ${String(err?.message ?? err)}`);
 	}
