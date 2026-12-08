@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-graceful-restart",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "优雅重启：三选一（取消／等待结束／立即重启）；立即重启把所有会话停在请求边界，重启后按清单从断点续跑。",
   "type": "module",
   "main": "lib/index.js",

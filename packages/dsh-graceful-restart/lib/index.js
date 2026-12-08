@@ -8,6 +8,7 @@ const _cardIdOfSchedule = (scheduleId) => ((scheduleId === null || scheduleId ==
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { SETTINGS_DEFAULTS, SETTINGS_NUMBERS, SETTINGS_BOOLS, SETTINGS_STRINGS, SETTINGS_UI_DEFAULT, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND, cleanSettings, validateSettings } from "./settings.js";
+import { countRestartRows, restartStatsValues } from "./counts.js";
 import { pickAnchorFromIndex } from "./anchor.js";
 export { cleanSettings, validateSettings, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND } from "./settings.js";
 export { pickAnchorFromIndex } from "./anchor.js";
@@ -874,13 +875,13 @@ export const apply = (ctx) => {
 		try { await Promise.race([Promise.allSettled(cards), new Promise((r) => setTimeout(r, 1500))]); } catch { /* 卡失败不挡退出 */ }
 		// 6b) ★2026-12-08 用户口径：**最终状态在退出前写好**（恢复清单此时已知），开机不再依赖 sink 就绪去补卡；
 		//     开机只在「恢复异常」或本段发卡失败时补发/更正（见 recoverImmediate）。
-		const plannedStats = [
-			{ label: "已继续", value: `${rows.filter((x) => x.action === "continue").length} 个会话`, strong: true },
-			{ label: "静默等待", value: `${rows.filter((x) => x.action === "silent").length} 个父会话` }
-		];
+		// ⚠️ 2026-12-08 真机验收：emitResumedCards 需要计数对象 {continued, silent}，不是 stats 数组；
+		//   0.3.1 误传数组导致卡面「undefined 个会话/父会话」（0.3.2 修）。
+		const plannedCounts = countRestartRows(rows);
+		const plannedStats = restartStatsValues(plannedCounts);
 		let planned = { attempted: 0, ok: 0 };
 		try {
-			if (rows.length > 0) planned = await emitResumedCards(journal, rows, plannedStats, true);
+			if (rows.length > 0) planned = await emitResumedCards(journal, rows, plannedCounts, true);
 			else if (journal.notifySessionId) {
 				planned = { attempted: 1, ok: 0 };
 				const doneOk = await emitImmediateCard(journal.notifySessionId, "resumed", {
@@ -1424,7 +1425,7 @@ export const apply = (ctx) => {
 			if (ok) okCount++;
 			results.push({ sessionId: sid, depth: row.depth, action: row.action, via: "subagent-send", ok, messageId: messageId == null ? null : String(messageId), error: ok ? undefined : err });
 		}
-		const stats = { continued: rows.filter((r) => r.action !== "silent").length, silent: rows.filter((r) => r.action === "silent").length };
+		const stats = countRestartRows(rows);
 		if (rows.length === 0 && journal.notifySessionId && journal.cardPlanned !== true) {
 			// 全空闲立即重启且退出前未写最终卡（旧清单/发卡失败）：开机补发（stats 全 0；重试到 sink 就绪）
 			for (let attempt = 0; attempt < 6; attempt++) {

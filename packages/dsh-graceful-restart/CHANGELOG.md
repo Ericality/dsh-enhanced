@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-graceful-restart 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.3.2] - 2026-12-08
+
+### 修复
+- 立即重启写前卡面的会话计数显示 `undefined`：`emitResumedCards` 需要计数对象 `{continued, silent}`，0.3.1 在 fire 路径误传了 stats 数组，导致「已继续 undefined 个会话 / 静默等待 undefined 个父会话」及说明行同样 undefined。现抽 `lib/counts.js`（`countRestartRows` / `restartStatsValues`）供 fire、开机恢复与单测共用；回归单测 5 条（含空清单/非数组/缺字段容错），总 32/32。
+- 说明：本缺陷只影响卡面文案数字，不影响恢复清单、续跑与计数逻辑本身。
+
 ## [0.3.1] - 2026-12-08
 
 ### 修复
