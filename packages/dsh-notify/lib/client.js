@@ -54,6 +54,9 @@ window.__ModuleLoader__.load({
 			{ type: "task.done", label: "对话完成（回合结束汇总）", group: "DSH-任务", level: "active", hasProducer: true },
 			{ type: "task.asking", label: "需要你回应（agent 提问）", group: "DSH-任务", level: "active", hasProducer: true },
 			{ type: "task.interrupted", label: "回合被中断（重启后补推）", group: "DSH-任务", level: "active", hasProducer: true },
+			// 2026-12-08（通知中断状态 v0.12.0）：reason 分流新增两类型（服务端 NOTIFY_TYPES 同批逐字一致）
+			{ type: "task.aborted", label: "回合被中止（重启/手动打断等）", group: "DSH-任务", level: "active", hasProducer: true },
+			{ type: "task.failed", label: "回合出错（未正常结束）", group: "DSH-任务", level: "active", hasProducer: true },
 			// 2026-10-02（`#A424`）第 15 项：子 agent 会话的回合结束走本 type（与 task.done 同组同档，仅"选渠道"独立）
 			{ type: "subagent.done", label: "子 agent 完成（回合结束汇总）", group: "DSH-任务", level: "active", hasProducer: true },
 			{ type: "team.member.done", label: "智能体团队成员完成", group: "DSH-任务", level: "active", hasProducer: true },
@@ -73,6 +76,8 @@ window.__ModuleLoader__.load({
 			"task.done": "✅",
 			"task.asking": "⁉️",
 			"task.interrupted": "❌",
+			"task.aborted": "⏹",
+			"task.failed": "⚠️",
 			"subagent.done": "🤖",
 			"team.member.done": "👥",
 			"auth.login_failed": "🔒",
@@ -91,12 +96,14 @@ window.__ModuleLoader__.load({
 			"team.member.done": "Agent Teams 团队成员会话回合结束；默认不推送，需在此单独选渠道开启",
 			"task.done": "回合耗时 ≥ 阈值时推送完整问答（原来和下面两项共用一个 type）",
 			"task.asking": "agent 调用提问工具时立即推，不受阈值限制",
-			"task.interrupted": "容器重启致回合中断时补一条，含去重标记"
+			"task.interrupted": "容器重启致回合中断时补一条，含去重标记",
+			"task.aborted": "重启计划取消／手动打断／父子或会话释放时触发；默认不推送，需在此单独选渠道开启",
+			"task.failed": "回合出错／超限截断／被阻断时触发；默认跟随下方默认渠道，文案不再写「任务完成」"
 		};
 
 		/** 契约 §5 客户端分组（组内保持服务端顺序; hasProducer===false 一律进预留折叠区, 不在这里匹配）。 */
 		const GROUPS = [
-			{ title: "对话（回合级）", match: function (t) { return t === "task.done" || t === "task.asking" || t === "task.interrupted" || t === "subagent.done" || t === "team.member.done"; } },
+			{ title: "对话（回合级）", match: function (t) { return t === "task.done" || t === "task.asking" || t === "task.interrupted" || t === "task.aborted" || t === "task.failed" || t === "subagent.done" || t === "team.member.done"; } },
 			{ title: "登录安全（由 auth-proxy 发送）", match: function (t) { return t.indexOf("auth.") === 0; } },
 			{ title: "其它", match: function (t) { return t === "test"; } }
 		];
@@ -180,6 +187,7 @@ window.__ModuleLoader__.load({
 		/** 类型 → [emoji, status] 兜底（服务端 tplMeta.typeStatus 未回时用）。 */
 		const TYPE_STATUS_FALLBACK = {
 			"task.done": ["✅", "任务完成"], "task.asking": ["⁉️", "需要你回应"], "task.interrupted": ["❌", "回合被中断"],
+			"task.aborted": ["⏹", "回合已中止"], "task.failed": ["⚠️", "回合出错"],
 			"subagent.done": ["🤖", "子 agent 完成"], "test": ["🔔", "测试推送"], "cost.alert": ["💰", "费用提醒"],
 			"queue.dispatched": ["⛰", "队列派发"], "queue.cancelled": ["⛰", "队列取消"], "queue.failed": ["⛰", "队列失败"],
 			"auth.login_failed": ["🔒", "登录失败"], "auth.locked": ["🔒", "触发锁定"], "auth.unlocked": ["🔓", "锁定期满"],

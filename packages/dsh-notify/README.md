@@ -9,7 +9,7 @@ A notification hub that pushes DSH events to Bark devices and Synology Chat with
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-notify@0.11.14
+dsh plugin --profile web add @ericality/dsh-notify@0.12.0
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。重启后补推所需的对账库作为普通依赖随包安装，无需单独处理。

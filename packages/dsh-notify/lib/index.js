@@ -284,6 +284,12 @@ export const NOTIFY_TYPES = [
 	{ type: "task.done", label: "对话完成（回合结束汇总）", group: "DSH-任务", level: "active", hasProducer: true },
 	{ type: "task.asking", label: "需要你回应（agent 提问）", group: "DSH-任务", level: "active", hasProducer: true },
 	{ type: "task.interrupted", label: "回合被中断（重启后补推）", group: "DSH-任务", level: "active", hasProducer: true },
+	// 2026-12-08（通知中断状态 v0.12.0，用户口径方案甲）：turn/end 按 reason 分流后的两个新类型。
+	//   task.aborted = 取消类（重启计划取消／手动打断／父子或会话释放），**默认不推**（DEFAULT_OFF_TYPES）；
+	//   task.failed  = 出错类（error／max-tokens／blocked），默认跟随 routeDefault（沿用现有渠道，文案改对）。
+	//   生产者 = 本插件 turn/end（纯函数 turnEndNotifyPlan）；完成类三路径（task.done／subagent.done／team.member.done）逐字不变。
+	{ type: "task.aborted", label: "回合被中止（重启/手动打断等）", group: "DSH-任务", level: "active", hasProducer: true },
+	{ type: "task.failed", label: "回合出错（未正常结束）", group: "DSH-任务", level: "active", hasProducer: true },
 	// 2026-10-02 (`#A424`) 新增第 15 项：子 agent 会话的 `turn/end` 走本 type（独立可路由, 可单独选渠道/关闭）。
 	// `group`/`level` 与 `task.done` 同档（DSH-任务 / active）—— 只增"选渠道"这一维, 不新增文案分叉。
 	{ type: "subagent.done", label: "子 agent 完成（回合结束汇总）", group: "DSH-任务", level: "active", hasProducer: true },
@@ -2216,7 +2222,8 @@ export const SEG_KEYS = SEG_SPECS.map((s) => s.key);
 /** 默认值表（键 ⇒ `true`）。 */
 export const SEG_DEFAULTS = Object.fromEntries(SEG_SPECS.map((s) => [s.key, s.def]));
 /** ★生效面（`#A449` ⑥）：**只有「对话（回合级）」组四项**读设备分隔符；其余类型（含 `test`）恒走默认。 */
-export const PAYLOAD_TYPES = new Set(["task.done", "task.asking", "task.interrupted", "subagent.done", "team.member.done"]);
+/** 走「旧版组稿 + 按设备分隔符重排」的对话组类型（v0.7.0 三处推送；v0.12.0 增两个非完成类型）。 */
+export const PAYLOAD_TYPES = new Set(["task.done", "task.asking", "task.interrupted", "subagent.done", "team.member.done", "task.aborted", "task.failed"]);
 
 // ============================================================================
 // v0.11.0（2026-11-27 用户令）：「设备载荷」新增第 4 态「关闭」+ 示例内容重写 + 家族图标
@@ -2251,8 +2258,10 @@ function emptySeps() {
 }
 
 /** 2026-11-24（task-10）：**默认不推送**的可路由类型（用户口径：团队成员通知单独开关、默认关）。
- *  `resolveRouteIds` 对其实例化前**不落 routeDefault 兜底**；设置页显式写入 routes[type] 即按配置推送。 */
-export const DEFAULT_OFF_TYPES = new Set(["team.member.done"]);
+ *  `resolveRouteIds` 对其实例化前**不落 routeDefault 兜底**；设置页显式写入 routes[type] 即按配置推送。
+ *  2026-12-08（通知中断状态，用户口径方案甲）：加入 `task.aborted`（取消类回合默认静默，
+ *  与真实完成严格区分；想收时在设置页单独选渠道）。`task.failed`（出错类）不在此集合 ⇒ 跟随 routeDefault。 */
+export const DEFAULT_OFF_TYPES = new Set(["team.member.done", "task.aborted"]);
 
 /**
  * 2026-11-24（task-10）：turn/end 的 type 判定（纯函数；离线判据与在线发射同源）。
@@ -2265,6 +2274,92 @@ export const DEFAULT_OFF_TYPES = new Set(["team.member.done"]);
 export function doneTypeFor({ isChild = false, teamMember = null } = {}) {
 	if (isChild !== true) return "task.done";
 	return teamMember && teamMember.ok === true && teamMember.isMember === true ? "team.member.done" : "subagent.done";
+}
+
+// ============================================================================
+// 2026-12-08（通知中断状态 v0.12.0）：turn/end 按 reason 分流（纯函数；离线判据与在线发射同源）
+//   前因：被 hold 会话被 graceful-restart 计划性取消（reason=aborted/hook/planned）后，旧逻辑不读
+//   reason，只要 elapsed≥minTurnMs 且有渠道就发「✅ 任务完成」⇒ 误报。用户 2026-12-08 拍板：
+//   方案甲（新增 task.aborted 取消类默认不推 + task.failed 出错类默认沿用现有渠道）、文案一套、
+//   去重与横幅两项确认（口径见 docs/协作任务/通知中断状态/计划.md h 节）。
+//   宿主 TurnEndReason 枚举（0.2.2 线，docs/persistence-catalog.md）：
+//     completed / aborted(reason=TurnEndCancelCause: disposed|hook{reason}|legacy|parent|user)
+//     / blocked / error{error} / interrupted / forked / max-tokens。
+//   边界：缺 reason ⇒ missing ⇒ 仍走既有完成路径（fail-open，旧宿主兼容；不猜测为中断）。
+//   三路径不回归：task.done / subagent.done / team.member.done 的判定、阈值、标题正文逐字不变。
+// ============================================================================
+/** 分类结果 ⇒ 推送类型与状态文案（完成类由 doneTypeFor 按会话维度决定，不在此表）。 */
+export const TURN_END_OUTCOME_SPEC = {
+	"aborted-planned": { type: "task.aborted", status: "回合被中断（重启）", emoji: "🔁" },
+	"aborted-user": { type: "task.aborted", status: "回合已停止", emoji: "⏹" },
+	"aborted-other": { type: "task.aborted", status: "回合已中止", emoji: "⏹" },
+	"interrupted": { type: "task.interrupted", status: "回合被中断", emoji: "❌" },
+	"error": { type: "task.failed", status: "回合出错", emoji: "⚠️" },
+	"truncated": { type: "task.failed", status: "回合被截断", emoji: "✂️" },
+	"blocked": { type: "task.failed", status: "回合被阻断", emoji: "⛔" },
+	"forked": { type: "task.aborted", status: "回合已中止", emoji: "⏹" },
+	"unknown": { type: "task.aborted", status: "回合未完成（原因未知）", emoji: "❓" }
+};
+
+/** turn/end reason 规范化（不猜、不抛；兼容旧宿主字符串形态）。
+ *  @returns {{kind:string, causeKind:string, causeReason:string}} */
+export function normalizeTurnEndReason(raw) {
+	if (typeof raw === "string") return { kind: raw, causeKind: "", causeReason: "" };
+	if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+		const kind = typeof raw.kind === "string" ? raw.kind : "unknown";
+		const c = raw.reason && typeof raw.reason === "object" && !Array.isArray(raw.reason) ? raw.reason : null;
+		return {
+			kind,
+			causeKind: c && typeof c.kind === "string" ? c.kind : "",
+			causeReason: c && typeof c.reason === "string" ? c.reason : ""
+		};
+	}
+	return { kind: "missing", causeKind: "", causeReason: "" };
+}
+
+/** 结束原因文本（页脚「原因:」用；aborted 带 cause 细节，便于排障）。 */
+export function turnEndReasonText(raw) {
+	const n = normalizeTurnEndReason(raw);
+	if (n.kind === "missing") return "unknown";
+	if (n.kind !== "aborted") return n.kind;
+	const cause = n.causeKind || "unknown";
+	return n.causeReason ? `aborted/${cause}:${n.causeReason}` : `aborted/${cause}`;
+}
+
+/** reason ⇒ 分类结果（纯函数）。
+ *  @returns {{outcome:"done"|"aborted-planned"|"aborted-user"|"aborted-other"|"interrupted"|"error"|"truncated"|"blocked"|"forked"|"unknown", reasonText:string}} */
+export function classifyTurnEnd(raw) {
+	const n = normalizeTurnEndReason(raw);
+	let outcome;
+	switch (n.kind) {
+		case "missing":
+		case "completed": outcome = "done"; break; // 缺 reason ⇒ fail-open（旧宿主兼容）
+		case "aborted":
+			if (n.causeKind === "hook") outcome = /^dsh-graceful-restart\//.test(n.causeReason) ? "aborted-planned" : "aborted-other";
+			else if (n.causeKind === "user") outcome = "aborted-user";
+			else outcome = "aborted-other"; // disposed / parent / legacy / 缺 cause
+			break;
+		case "interrupted": outcome = "interrupted"; break;
+		case "error": outcome = "error"; break;
+		case "max-tokens": outcome = "truncated"; break;
+		case "blocked": outcome = "blocked"; break;
+		case "forked": outcome = "forked"; break;
+		default: outcome = "unknown";
+	}
+	return { outcome, reasonText: turnEndReasonText(raw) };
+}
+
+/** turn/end 通知计划（纯函数）：完成类走 doneTypeFor（三路径逐字不变）；非完成类按 TURN_END_OUTCOME_SPEC。
+ *  @returns {{outcome:string, reasonText:string, type:string, status:string, emoji:string}} */
+export function turnEndNotifyPlan({ reason, isChild = false, teamMember = null } = {}) {
+	const { outcome, reasonText } = classifyTurnEnd(reason);
+	if (outcome === "done") {
+		const type = doneTypeFor({ isChild, teamMember });
+		const [emoji, status] = TYPE_STATUS[type] ?? ["", ""];
+		return { outcome, reasonText, type, status, emoji };
+	}
+	const spec = TURN_END_OUTCOME_SPEC[outcome] ?? TURN_END_OUTCOME_SPEC.unknown;
+	return { outcome, reasonText, ...spec };
 }
 
 /** 团队判定降级诊断（取不到 ⇒ 回退 subagent.done；本读数经 snapshotHub 暴露，禁静默）。 */
@@ -2325,6 +2420,8 @@ const TYPE_STATUS = {
 	"task.done": ["✅", "任务完成"],
 	"task.asking": ["⁉️", "需要你回应"],
 	"task.interrupted": ["❌", "回合被中断"],
+	"task.aborted": ["⏹", "回合已中止"],
+	"task.failed": ["⚠️", "回合出错"],
 	"subagent.done": ["🤖", "子 agent 完成"],
 	"team.member.done": ["👥", "智能体团队成员完成"],
 	"test": ["🔔", "测试推送"],
@@ -3696,19 +3793,18 @@ export async function apply(ctx, config) {
 				debug(`turn/end: 团队判定取不到 (${teamSeamReason}) ⇒ 回退 subagent.done sid=${String(session.id ?? "").slice(0, 12)}`);
 			}
 		}
-		const doneType = doneTypeFor({ isChild, teamMember });
+		// 2026-12-08（通知中断状态 v0.12.0）：按 turn/end reason 分流（纯函数 turnEndNotifyPlan）——
+		//   只有 completed／缺 reason 走既有「任务完成」三路径；aborted 全原因走 task.aborted（默认不推）；
+		//   error／max-tokens／blocked 走 task.failed（默认沿用现有渠道）；interrupted 走 task.interrupted。
+		const plan = turnEndNotifyPlan({ reason: event.data?.reason, isChild, teamMember });
+		const doneType = plan.type;
 		const elapsed = Date.now() - start.startTs;
 		if (!hubHasChannel) return;
 		// v0.7.0 (§3): 门槛取 options.minTurnMs (设置卡可改, 立即生效); patch 配置只提供初值
 		const thresholdMs = currentOptions().minTurnMs;
-		debug(`turn/end: elapsed=${elapsed}ms threshold=${thresholdMs}ms hubHasChannel=${hubHasChannel}`);
+		debug(`turn/end: outcome=${plan.outcome} elapsed=${elapsed}ms threshold=${thresholdMs}ms hubHasChannel=${hubHasChannel}`);
 		const turn = event.data?.turn ?? start.turn;
-		const rawReason = event.data?.reason;
-		const reasonText = typeof rawReason === "string"
-			? rawReason
-			: rawReason && typeof rawReason === "object"
-				? (rawReason.kind ?? JSON.stringify(rawReason))
-				: "unknown";
+		const reasonText = plan.reasonText;
 		const sid = String(session.id ?? "");
 		const sidShort = sid.startsWith("session-") ? sid.slice(8, 16) : sid.slice(0, 8);
 		// v0.5.0: 外部推送用去 markdown 的完整问答; 横幅总结仍用原始文本
@@ -3716,6 +3812,30 @@ export async function apply(ctx, config) {
 		const rawA = lastAssistantAnswer(session);
 		if (elapsed < thresholdMs) return;
 		const summary = extractSummary(rawA);
+		if (plan.outcome !== "done") {
+			// 非完成回合：外部推送走 task.aborted／task.failed／task.interrupted；**不注入本地横幅**
+			// （用户 2026-12-08 确认：非完成回合横幅静默）。阈值与正文组稿与完成路径逐字同路。
+			const title = `${plan.emoji} ${plan.status} · ${titleOrShort(session, sidShort)}`;
+			const footer = `回合 #${turn} ${plan.status} (用时 ${fmtElapsed(elapsed)}) · 原因: ${reasonText} · 会话 ${sidShort}`;
+			const pages = composeSynologyPages(title, stripMarkdown(rawQ), stripMarkdown(rawA), footer);
+			const composeForDevice = (seps, segs) => composeSynologyPages(title, stripMarkdown(rawQ), stripMarkdown(rawA), footer, seps, segs);
+			debug(`turn/end: outcome=${plan.outcome} type=${plan.type} turn=${turn} sid=${sid.slice(0, 12)}`);
+			void (async () => {
+				try {
+					const res = await sendByType(plan.type, title, pages, composeForDevice, {
+						status: plan.status, emoji: plan.emoji,
+						session: titleOrShort(session, sidShort), sid: sidShort, turn,
+						elapsed: fmtElapsed(elapsed), elapsedMs: elapsed, reason: reasonText,
+						question: stripMarkdown(rawQ), answer: stripMarkdown(rawA), footer, summary
+					});
+					// 去重（用户 2026-12-08 确认）：live 分流与 reconcile 补推共用同一「会话:回合」键。
+					// 只有 interrupted 存在与 reconcile 补推重叠的可能（aborted/failed 的回合 reconcile 不会补推），
+					// ⇒ 仅在 interrupted 且确有设备命中路由（attempted>0）时落标记，避免去重文件无谓增长。
+					if (res?.results?.length && plan.outcome === "interrupted") await markPushed(`${sid}:${turn}`);
+				} catch (err) { debug(`turn/end: ${plan.type} 发送异常 ${String(err?.message ?? err)}`); }
+			})();
+			return;
+		}
 		const doneMeta = TYPE_STATUS[doneType] ?? ["", ""];
 		// 团队团队成员：标题用其自身文案（主会话/普通子 agent 的标题与改前逐字不变）
 		const title = doneType === "team.member.done"
