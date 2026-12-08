@@ -871,8 +871,32 @@ export const apply = (ctx) => {
 			anchorSeq: r.sessionId === journal.notifySessionId ? journal.anchorSeq : null,
 			commandId: r.sessionId === journal.notifySessionId ? journal.commandId : null
 		}));
-		const exit = ctx.get?.("appExit");
 		try { await Promise.race([Promise.allSettled(cards), new Promise((r) => setTimeout(r, 1500))]); } catch { /* 卡失败不挡退出 */ }
+		// 6b) ★2026-12-08 用户口径：**最终状态在退出前写好**（恢复清单此时已知），开机不再依赖 sink 就绪去补卡；
+		//     开机只在「恢复异常」或本段发卡失败时补发/更正（见 recoverImmediate）。
+		const plannedStats = [
+			{ label: "已继续", value: `${rows.filter((x) => x.action === "continue").length} 个会话`, strong: true },
+			{ label: "静默等待", value: `${rows.filter((x) => x.action === "silent").length} 个父会话` }
+		];
+		let planned = { attempted: 0, ok: 0 };
+		try {
+			if (rows.length > 0) planned = await emitResumedCards(journal, rows, plannedStats, true);
+			else if (journal.notifySessionId) {
+				planned = { attempted: 1, ok: 0 };
+				const doneOk = await emitImmediateCard(journal.notifySessionId, "resumed", {
+					scheduleId, title: "优雅重启 · 已重启",
+					statusNote: "已重启：重启时全部会话空闲，无需续跑",
+					reason: intent.reason ?? "",
+					stats: plannedStats,
+					anchorSeq: journal.anchorSeq ?? null, commandId: journal.commandId ?? null, replace: true
+				});
+				if (doneOk) planned.ok = 1;
+			}
+		} catch (err) { debug(`fire: planned card fail ${String(err?.message ?? err)}`); }
+		journal.cardPlanned = planned.attempted > 0 && planned.ok >= planned.attempted;
+		writeRestartJournal(journal);
+		debug(`fire: planned cards ok=${planned.ok}/${planned.attempted} cardPlanned=${journal.cardPlanned}`);
+		const exit = ctx.get?.("appExit");
 		debug("immediate: appExit(0) in 1s");
 		intent = null;
 		setTimeout(() => {
@@ -907,8 +931,8 @@ export const apply = (ctx) => {
 				if (Array.isArray(meta.stats)) payload.stats = meta.stats;
 				const r = await bk.emit({ ...payload, sessionId }, { replace: meta.replace === true, source: "dsh-graceful-restart" });
 				debug(`immediate card ${phase} sid=${String(sessionId).slice(0, 12)} ok=${r?.ok}`);
-				return r;
-			} catch (err) { debug(`immediate card fail: ${String(err?.message ?? err)}`); return null; }
+				return r?.ok === true;
+			} catch (err) { debug(`immediate card fail: ${String(err?.message ?? err)}`); return false; }
 		})();
 	}
 
@@ -1294,15 +1318,21 @@ export const apply = (ctx) => {
 	//   续跑消息只投给子会话；子会话真正完成时由宿主完成通知自然唤醒父会话。父自己的回合若被中断
 	//   （不是等子），仍按 continue 投续跑消息，否则父自己的任务会丢。
 	/** 恢复后把卡更新为 resumed（replace 同一 cardId；失败只 debug，不静默改流程）。 */
-	async function emitResumedCards(journal, rows, stats) {
+	async function emitResumedCards(journal, rows, stats, planned = false) {
+		let ok = 0; let attempted = 0;
 		for (const row of rows) {
+			attempted++;
 			try {
-				await emitImmediateCard(row.sessionId, "resumed", {
+				const cardOk = await emitImmediateCard(row.sessionId, "resumed", {
 					scheduleId: journal.scheduleId,
 					title: "优雅重启 · 已重启",
 					statusNote: row.action === "continue"
-						? `已从断点续跑（${stats.continued} 个会话续跑、${stats.silent} 个父会话静默等待子任务完成）`
-						: "父会话静默等待：子会话完成后由完成通知自然唤醒",
+						? (planned
+							? `已重启：重启后按恢复清单续跑（${stats.continued} 个会话；${stats.silent} 个父会话静默等待）`
+							: `已从断点续跑（${stats.continued} 个会话续跑、${stats.silent} 个父会话静默等待子任务完成）`)
+						: (planned
+							? "已重启：父会话静默等待（子会话完成后由完成通知自然唤醒）"
+							: "父会话静默等待：子会话完成后由完成通知自然唤醒"),
 					reason: journal.reason ?? "",
 					stats: [
 						{ label: "已继续", value: `${stats.continued} 个会话`, strong: true },
@@ -1312,8 +1342,35 @@ export const apply = (ctx) => {
 					commandId: row.sessionId === journal.notifySessionId ? journal.commandId : null,
 					replace: true
 				});
+				if (cardOk) ok++;
 			} catch (err) { debug(`resumed card fail ${row.sessionId}: ${String(err?.message ?? err)}`); }
 		}
+		return { attempted, ok };
+	}
+	/** 恢复有失败项时的开机更正卡（唯一必要的开机写入；重试由调用方做）。 */
+	async function emitFailureCards(journal, rows, stats, results) {
+		const fail = results.filter((r) => !r.ok).length;
+		const targets = rows.length > 0 ? rows : (journal.notifySessionId ? [{ sessionId: journal.notifySessionId, action: "continue" }] : []);
+		let ok = 0;
+		for (const row of targets) {
+			try {
+				const cardOk = await emitImmediateCard(row.sessionId, "resumed", {
+					scheduleId: journal.scheduleId,
+					title: "优雅重启 · 已重启（部分恢复失败）",
+					statusNote: `已重启，但恢复异常：${fail} 个会话未能续跑，详见日志`,
+					reason: journal.reason ?? "",
+					stats: [
+						{ label: "已继续", value: `${stats.continued} 个会话`, strong: true },
+						{ label: "失败", value: `${fail} 个会话` }
+					],
+					anchorSeq: row.sessionId === journal.notifySessionId ? journal.anchorSeq : null,
+					commandId: row.sessionId === journal.notifySessionId ? journal.commandId : null,
+					replace: true
+				});
+				if (cardOk) ok++;
+			} catch (err) { debug(`failure card fail ${row.sessionId}: ${String(err?.message ?? err)}`); }
+		}
+		return { attempted: targets.length, ok, mode: "failure" };
 	}
 	async function recoverImmediate(journal) {
 		const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1368,23 +1425,44 @@ export const apply = (ctx) => {
 			results.push({ sessionId: sid, depth: row.depth, action: row.action, via: "subagent-send", ok, messageId: messageId == null ? null : String(messageId), error: ok ? undefined : err });
 		}
 		const stats = { continued: rows.filter((r) => r.action !== "silent").length, silent: rows.filter((r) => r.action === "silent").length };
-		if (rows.length === 0 && journal.notifySessionId) {
-			// 全空闲立即重启：没有人被打断，只把卡收口（stats 全 0）
-			await emitImmediateCard(journal.notifySessionId, "resumed", {
-				scheduleId: journal.scheduleId, title: "优雅重启 · 已重启",
-				statusNote: "已重启：重启时全部会话空闲，无需续跑",
-				reason: journal.reason ?? "",
-				stats: [{ label: "已继续", value: "0 个会话" }, { label: "静默等待", value: "0 个父会话" }],
-				anchorSeq: journal.anchorSeq ?? null, commandId: journal.commandId ?? null, replace: true
-			});
+		if (rows.length === 0 && journal.notifySessionId && journal.cardPlanned !== true) {
+			// 全空闲立即重启且退出前未写最终卡（旧清单/发卡失败）：开机补发（stats 全 0；重试到 sink 就绪）
+			for (let attempt = 0; attempt < 6; attempt++) {
+				const doneOk = await emitImmediateCard(journal.notifySessionId, "resumed", {
+					scheduleId: journal.scheduleId, title: "优雅重启 · 已重启",
+					statusNote: "已重启：重启时全部会话空闲，无需续跑",
+					reason: journal.reason ?? "",
+					stats: [{ label: "已继续", value: "0 个会话" }, { label: "静默等待", value: "0 个父会话" }],
+					anchorSeq: journal.anchorSeq ?? null, commandId: journal.commandId ?? null, replace: true
+				});
+				if (doneOk) break;
+				await wait(3000);
+			}
 		}
-		writeLastContinue({ at: Date.now(), seq: ++resumeSeq, scheduleId: journal.scheduleId ?? null, results, text, summary: RESUME_SUMMARY, sourceKind: RESUME_SOURCE_KIND });
+		// 卡面状态：按用户 2026-12-08 口径，最终态在**退出前**已写好（journal.cardPlanned）。
+		// ⇒ 成功路径开机不再依赖 banner sink（这正是真机验收暴露的「已失效」根因）；
+		//    只有两种情形才在开机补发/更正：①退出前发卡失败（cardPlanned=false，旧清单亦同）；②恢复有失败项。
+		const failCount = results.filter((r) => !r.ok).length;
+		let cardResult = { attempted: 0, ok: 0, mode: journal.cardPlanned === true ? "none" : "boot" };
+		const needBootCard = journal.cardPlanned !== true || failCount > 0;
+		if (needBootCard) {
+			for (let attempt = 0; attempt < 6; attempt++) {
+				cardResult = failCount > 0
+					? await emitFailureCards(journal, rows, stats, results)
+					: { attempted: rows.length || 1, ok: (await emitResumedCards(journal, rows, stats, false)).ok, mode: "boot" };
+				if (cardResult.ok >= cardResult.attempted) break;
+				await wait(3000);
+			}
+		}
+		const cardsOk = journal.cardPlanned === true || cardResult.ok >= cardResult.attempted;
+		writeLastContinue({ at: Date.now(), seq: ++resumeSeq, scheduleId: journal.scheduleId ?? null, results, text, summary: RESUME_SUMMARY, sourceKind: RESUME_SOURCE_KIND, cardPlanned: journal.cardPlanned === true, resumedCardOk: cardsOk, resumedCardEmit: cardResult, restoreFailCount: failCount });
 		writeRestartJournal(null);
 		pendingImmediateScheduleId = null;
-		debug(`recover: done ok=${okCount}/${rows.length} results=${JSON.stringify(results).slice(0, 800)}`);
-		// 卡面收口：把「正在重启」更新为「已重启（N 个会话已续跑）」
-		await emitResumedCards(journal, rows, stats);
-		if (journal.scheduleId) ledgerSettle(journal.scheduleId);
+		debug(`recover: done ok=${okCount}/${rows.length} cards=${cardResult.ok}/${cardResult.attempted} results=${JSON.stringify(results).slice(0, 800)}`);
+		if (journal.scheduleId) {
+			if (cardsOk) ledgerSettle(journal.scheduleId);
+			else { selfScanAttempts = 0; selfScanTick(); } // 卡面未收口 ⇒ 交自扫如实标 invalid（有界重试）
+		}
 	}
 	/** 开机待恢复清单的排程号：自扫遇到同 scheduleId 的记账条目时跳过（避免恢复前把卡标成 invalid）。 */
 	let pendingImmediateScheduleId = null;

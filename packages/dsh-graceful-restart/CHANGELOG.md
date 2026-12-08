@@ -2,6 +2,14 @@
 
 本文件记录 @ericality/dsh-graceful-restart 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.3.1] - 2026-12-08
+
+### 修复
+- 立即重启的最终卡面**改为退出前写好**（用户 2026-12-08 口径）：恢复清单在 appExit 前已确定，退出流程现在直接发「已重启（续跑 N / 静默 M）」终态卡并回写 `journal.cardPlanned`；开机成功路径**不再依赖 banner-kit sink 就绪去补卡**（真机验收暴露的「已失效」根因即开机 2.5s sink 未就绪、单次 emit 失败丢卡）。
+- 开机只在两种情形写卡：①恢复有失败项 ⇒ 发「已重启（部分恢复失败）」更正卡（重试 6×3s）；②退出前发卡失败或旧版清单（无 `cardPlanned`）⇒ 补发终态卡（重试 6×3s）。补发/更正失败才交开机自扫如实标 invalid（不静默）。
+- 全空闲立即重启同样在退出前写好终态卡；last-continue.json 增 `cardPlanned`、`restoreFailCount` 与 `resumedCardOk/Emit` 读数。
+- 包描述同步新语义（三选一 + 断点续跑）。
+
 ## [0.3.0] - 2026-12-08
 
 ### 新增
