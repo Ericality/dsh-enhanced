@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.11.82";
+		var NB_CLIENT_VER = "0.11.83";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 
 		// =====================================================================
@@ -4006,15 +4006,26 @@ React.useEffect(function () {
 		 *  状态: scheduled(等待空闲) / ready(空闲待确认) / observing(静默观察中) / exiting(正在退出)
 		 *        / cancelled / timedout / error / invalid(重启前未执行已失效, v0.9.6) / none。 */
 		var RESTART_PHASE_TEXT = {
+			// 2026-12-08 新口径（三选项）：confirm/draining/resumed 为新增相位；旧相位保留（等待结束模式复用现役等空闲逻辑）
+			confirm: "请选择重启方式（未选择不会自动重启）",
+			draining: "正在停稳并重启…",
+			resumed: "已重启，正在从断点续跑",
 			scheduled: "等待所有会话/子agent空闲…",
 			ready: "环境已空闲，等待确认",
 			observing: "已确认，正在等待环境静默", // v0.9.2: 倒计时在面板内实时显示
 			exiting: "正在优雅重启…", // v0.9.2: 最终定格文案 (GUI 将断开约 10-30s 后自动恢复)
 			cancelled: "已取消",
-			timedout: "已超时自动取消（15 分钟未确认）",
+			timedout: "已超时自动取消（未选择；超时不会自动执行）",
 			error: "退出失败（appExit 不可用），请手动重启",
 			invalid: "已失效（容器已重启，排程作废）", // v0.9.6: 重启前未执行的排程
 			none: "无进行中的重启排程"
+		};
+		/** 2026-12-08 三选项确认卡：说明行（服务端可用 statusNote 覆盖；缺省用本表） */
+		var RESTART_PHASE_DESC = {
+			confirm: "取消＝放弃本次重启；等待结束＝等所有会话与后台任务自然结束再重启；立即重启＝打断活跃的阻塞等待与后台 bash 作业并保留状态，其余会话停在请求边界后重启。超时自动取消、不会自动执行；超时时长可在优雅重启插件设置里配置。",
+			draining: "新请求已停在请求边界；重启后按清单有序恢复，被中断的会话从断点续跑。",
+			resumed: "续跑消息只投给被中断的会话；子会话完成前的消息不投给父会话，完成通知会自然唤醒父会话。",
+			timedout: "重启确认只有在明确选择后才会执行；超时仅自动取消。超时时长可在优雅重启插件的设置卡里配置（1 到 120 分钟）。"
 		};
 		/** v0.9.2: 静默观察 10s 倒计时 — client 本地每秒递减 (banner.remainSec 是排程总剩余, 非观察剩余) */
 		var QUIET_WINDOW_SEC = 10;
@@ -4066,7 +4077,7 @@ React.useEffect(function () {
 			var stale = staleState[0];
 			var setStale = staleState[1];
 			React.useEffect(function () {
-				if (!(phase === "scheduled" || phase === "ready" || phase === "observing")) {
+				if (!(phase === "scheduled" || phase === "ready" || phase === "observing" || phase === "confirm" || phase === "draining")) {
 					setStale(false);
 					return undefined;
 				}
@@ -4096,7 +4107,9 @@ React.useEffect(function () {
 				});
 			}
 			var canConfirm = phase === "ready" && !busy && !stale; // v0.9.7: 僵尸横幅不给按钮
-			var canCancel = (phase === "scheduled" || phase === "ready" || phase === "observing") && !busy && !stale;
+			// 2026-12-08 三选项确认卡：confirm 相位给出「取消 / 等待结束 / 立即重启」三按钮；draining 期间仍可取消
+			var canChoose = phase === "confirm" && !busy && !stale;
+			var canCancel = (phase === "scheduled" || phase === "ready" || phase === "observing" || phase === "confirm" || phase === "draining") && !busy && !stale;
 			// v0.9.5: observing 显示倒计时剩余秒 (accent 色); 服务端活动重置会发带 note 的
 			// replace (原因文案 + 重置倒计时)。倒计时到 0 不卡住 — 显示"正在检测环境…"
 			// 过渡态, 等服务端结果事件 (exiting → 定格重启中 / note → 原因 + 重新倒计时)
@@ -4108,11 +4121,13 @@ React.useEffect(function () {
 				statusText = RESTART_PHASE_TEXT.invalid; // v0.9.7: 僵尸横幅 (服务端已无对应排程)
 			} else if (phase === "invalid" && typeof (banner.statusNote || banner.note) === "string" && (banner.statusNote || banner.note)) {
 				statusText = (banner.statusNote || banner.note);
-			} else if (phase === "observing" && typeof (banner.statusNote || banner.note) === "string" && (banner.statusNote || banner.note)) {
-				statusText = (banner.statusNote || banner.note); // 服务端通知的原因 (活动重置)
+			} else if ((phase === "observing" || phase === "confirm" || phase === "draining" || phase === "resumed" || phase === "timedout") && typeof (banner.statusNote || banner.note) === "string" && (banner.statusNote || banner.note)) {
+				statusText = (banner.statusNote || banner.note); // 服务端通知的原因/状态（活动重置、停稳计数、恢复结果）
 			} else if (countdownDone) {
 				statusText = "正在检测环境…"; // v0.9.5: 倒计时结束, 等服务端判定结果
 			}
+			// 2026-12-08：三选项说明行（confirm/draining/resumed；缺省用本表；服务端若有 lines 正文则不再重复）
+			var phaseDesc = RESTART_PHASE_DESC[phase] || "";
 			if (phase === "observing" && countdown && countdown.sec > 0) {
 				statusTail = React.createElement(
 					"span",
@@ -4130,8 +4145,8 @@ React.useEffect(function () {
 					{ style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 } },
 					React.createElement(
 						"span",
-						{ style: { flex: "none", fontSize: 13, lineHeight: 1, animation: phase === "observing" || phase === "scheduled" ? "1.2s linear infinite dsh-status-spin" : undefined, display: "inline-block" } },
-						phase === "exiting" ? "✅" : phase === "cancelled" || phase === "timedout" || phase === "invalid" ? "🛑" : phase === "error" ? "⚠️" : "⟳"
+						{ style: { flex: "none", fontSize: 13, lineHeight: 1, animation: phase === "observing" || phase === "scheduled" || phase === "draining" ? "1.2s linear infinite dsh-status-spin" : undefined, display: "inline-block" } },
+						phase === "exiting" || phase === "resumed" ? "✅" : phase === "cancelled" || phase === "timedout" || phase === "invalid" ? "🛑" : phase === "error" ? "⚠️" : phase === "confirm" ? "⏸" : "⟳"
 					),
 					React.createElement(
 						"span",
@@ -4143,6 +4158,13 @@ React.useEffect(function () {
 						? React.createElement("span", { style: { color: p.meta, fontSize: 11, flex: "none" } }, Math.ceil(remain / 60) + " 分钟内有效")
 						: null
 				),
+				phaseDesc
+					? React.createElement(
+							"div",
+							{ style: { color: p.meta, fontSize: 12, marginTop: 4 }, "data-restart-desc": phase },
+							phaseDesc
+						)
+					: null,
 				reason
 					? React.createElement(
 							"div",
@@ -4153,10 +4175,19 @@ React.useEffect(function () {
 				React.createElement(
 					"div",
 					{ style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" } },
+					canChoose
+						? btn("取消", function () { act("cancel", "已取消重启排程"); }, false, "default")
+						: null,
+					canChoose
+						? btn("等待结束", function () { act("wait", "已选择等待结束：等所有会话与后台任务自然结束后重启…"); }, false, "default")
+						: null,
+					canChoose
+						? btn("立即重启", function () { act("force", "正在停稳：新请求停在请求边界，随后退出重启…"); }, false, "primary")
+						: null,
 					canConfirm
 						? btn("确认重启", function () { act("confirm", "已确认，正在静默观察…"); }, false, "primary")
 						: null,
-					canCancel
+					(canCancel && !canChoose)
 						? btn("取消", function () { act("cancel", "已取消重启排程"); }, false, "default")
 						: null,
 					msg

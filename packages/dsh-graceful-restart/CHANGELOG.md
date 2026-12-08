@@ -2,6 +2,28 @@
 
 本文件记录 @ericality/dsh-graceful-restart 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.3.0] - 2026-12-08
+
+### 新增
+- 三选项确认卡（计划 l 节定稿口径）：用户 `/graceful-restart` 触发后只出「优雅重启 · 待确认」卡，卡上三按钮 **取消 / 等待结束 / 立即重启**；文本降级路径 `/graceful-restart confirm`（等待结束）、`/graceful-restart force`（立即重启，另注册 `graceful-restart-force` 命令）、`/graceful-restart cancel`。
+- **立即重启（请求边界闸门 + 断点续跑）**：`llm/stream` 钩子在模型请求真正发出前挂住（不调 next）；对「被拦子会话存在运行中且有在飞工具的祖先」（父等子/阻塞委派）宽限后打断该子树；后台 bash 作业（`ctx.jobs`）在进入停稳时打断并保留记录；其余会话正常 hold 在请求边界。收敛后 `subagents.drainDescendants` 让计划性子会话结算通知静默入父 inbox、按条删除非 completed 的计划性通知，再按会话 `agent.cancel(planned, keepInbox)` 干净取消、落 `plugin-data/graceful-restart/restart-journal.json`、逐受影响会话发「正在重启」卡后 appExit。
+- **有序恢复**：开机消费 journal——父会话只静默 `resolveAgent`（不注入消息、不产生回合）；续跑消息只投给被中断会话（根直投、子会话经根 `subagents.sendMessage`）；子会话真正完成时由宿主完成通知自然唤醒父。恢复结果写 `last-continue.json` 并在卡面改为「已重启（N 个会话已续跑）」。
+- 设置项 **断点续跑文案** `continuationText`（默认用户认可那句；清空保存=恢复默认；长度 1–2000）；续跑消息使用自有 `source.kind="restart-continuation"`（非用户气泡）。
+- 客户端 **通知条专用文案（甲-2）**：注册 `conversation.chat.node` 的 `turn-trigger` keyed 覆盖层（priority −1），仅对自有续跑来源与子会话 agent-message 续跑文案显示「服务重启 · 断点续跑」，其它来源逐字复刻宿主渲染；槽不可用/注册失败时降级为默认「收到执行请求」（丙），配置卡与 console 如实显示降级原因。
+- 模型工具 `graceful_restart` 新增可选 `mode`：默认 `immediate`（立即重启），`wait` 为等待结束；描述与调用前置（先问用户）不变。
+- 确认超时策略（2026-12-08 用户裁决）：确认卡未选择时**超时自动取消**（绝不自动执行）；超时时长可配置（设置项 `timeoutMin`，默认 15 分钟、范围 1–120），卡上显示剩余有效时间，超时卡面如实标注按配置的分钟数取消。
+- 设置卡新增续跑文案 textarea；`/graceful-restart` 输入提示与命令描述同步新口径。
+
+### 变更
+- 等待结束模式逐字复用现役「等全空闲 + 静默观察」逻辑，新增：等待结束也把后台 bash 作业计入忙（等其跑完）。
+- 「正在重启」卡沿用现役 restart 家族同族同色，只增标题/说明/相位；未新增卡字段（title/subtitle/lines/statusNote/stats 均为已登记键）。
+- `pickAnchorFromIndex` 与设置纯函数抽到 `lib/anchor.js` / `lib/settings.js`（供离线单测，行为不变）。
+
+### 已知边界
+- 子会话续跑经 `subagents.sendMessage` 投递时 source.kind 恒为 `agent-message`，专用文案按「正文等于当前续跑文案」识别；文案被普通 agent-message 原样复用时可能误显示。
+- 被取消回合保留一条「已停止」（计划 j 已接受）；确认卡未选择时的超时策略仍待用户定（当前不自动执行、超时取消）。
+- 本版为「待装机」：VM 场（0.2.2-rc.5 独立实例）端到端已验，生产安装与重启须逐次二次确认；发版另签。
+
 ## [0.2.12] - 2026-12-08
 
 ### 变更

@@ -15,9 +15,9 @@ window.__ModuleLoader__.load({
 		var CHANNEL = "graceful-restart/config";
 		var PKG = "@ericality/dsh-graceful-restart";
 
-		var FIELDS = [ { "key": "quietWindowSec", "type": "number", "label": "静默窗口（秒）", "hint": "所有会话空闲后连续静默多少秒才退出，范围 3 到 120。", "default": 10, "min": 3, "max": 120, "step": 1 }, { "key": "timeoutMin", "type": "number", "label": "等待超时（分钟）", "hint": "排程后多久未确认自动取消，范围 1 到 120。", "default": 15, "min": 1, "max": 120, "step": 1 }, { "key": "allowAgentTrigger", "type": "boolean", "label": "允许模型工具触发", "hint": "关闭后模型工具不能发起重启；用户 /graceful-restart 命令仍可用。", "default": true } ];
+		var FIELDS = [ { "key": "quietWindowSec", "type": "number", "label": "静默窗口（秒）", "hint": "所有会话空闲后连续静默多少秒才退出，范围 3 到 120。", "default": 10, "min": 3, "max": 120, "step": 1 }, { "key": "timeoutMin", "type": "number", "label": "确认/等待超时（分钟）", "hint": "重启请求发出后多久未选择（或等待结束超时）自动取消，不会自动执行；范围 1 到 120。", "default": 15, "min": 1, "max": 120, "step": 1 }, { "key": "allowAgentTrigger", "type": "boolean", "label": "允许模型工具触发", "hint": "关闭后模型工具不能发起重启；用户 /graceful-restart 命令仍可用。", "default": true }, { "key": "continuationText", "type": "text", "label": "断点续跑文案", "hint": "重启后注入给被中断会话的续跑指令（默认：服务已按计划重启，请从当前进度继续；先核对已完成步骤，不要重复有副作用的操作）。清空并保存可恢复默认。", "default": "服务已按计划重启，请从当前进度继续；先核对已完成步骤，不要重复有副作用的操作。" } ];
 
-		var dict = { "intro": "静默窗口、等待超时与模型工具开关。保存后下一次排程即按新配置执行；已排程中的重启不因改配置取消。", "save": "保存", "saving": "保存中…", "saved": "✓ 已保存", "reset": "恢复默认", "resetDone": "✓ 已恢复默认", "loadError": "读取失败，请刷新重试", "saveError": "保存失败", "loading": "读取中…", "ready": "改动后点保存生效；下一次命令或回合即按新配置执行。", "on": "开", "off": "关" };
+		var dict = { "intro": "静默窗口、确认/等待超时、模型工具开关与断点续跑文案。确认卡超时会自动取消（不会自动执行），超时时长即本页「确认/等待超时」。保存后下一次排程即按新配置执行；已排程中的重启不因改配置取消。", "save": "保存", "saving": "保存中…", "saved": "✓ 已保存", "reset": "恢复默认", "resetDone": "✓ 已恢复默认", "loadError": "读取失败，请刷新重试", "saveError": "保存失败", "loading": "读取中…", "ready": "改动后点保存生效；下一次命令或回合即按新配置执行。", "on": "开", "off": "关" };
 
 		var INJECTED_CSS = [
 			"/* @ui-kernel:settings:begin */",
@@ -192,6 +192,7 @@ window.__ModuleLoader__.load({
 			for (var i = 0; i < FIELDS.length; i++) {
 				var f = FIELDS[i];
 				if (f.type === "boolean") out[f.key] = typeof src[f.key] === "boolean" ? src[f.key] : f["default"];
+				else if (f.type === "text") out[f.key] = typeof src[f.key] === "string" && src[f.key] ? src[f.key] : f["default"];
 				else out[f.key] = typeof src[f.key] === "number" ? src[f.key] : f["default"];
 			}
 			return out;
@@ -210,6 +211,7 @@ window.__ModuleLoader__.load({
 			for (var i = 0; i < FIELDS.length; i++) {
 				var f = FIELDS[i];
 				if (f.type === "boolean") out[f.key] = draft[f.key] === true;
+				else if (f.type === "text") out[f.key] = typeof draft[f.key] === "string" ? draft[f.key] : String(draft[f.key] == null ? "" : draft[f.key]);
 				else out[f.key] = draft[f.key] === "" || draft[f.key] === undefined || draft[f.key] === null ? NaN : Number(draft[f.key]);
 			}
 			return out;
@@ -334,7 +336,10 @@ window.__ModuleLoader__.load({
 			}
 
 			var rows = FIELDS.map(function (f) {
-				var control = f.type === "boolean"
+				var isText = f.type === "text";
+				var control = isText
+					? null
+					: f.type === "boolean"
 					? React.createElement("span", { className: "cfg-switch-line", key: "ctl" }, [
 						React.createElement("button", {
 							key: "sw",
@@ -364,6 +369,17 @@ window.__ModuleLoader__.load({
 						React.createElement("span", { className: "cfg-label", key: "l" }, f.label),
 						control
 					]),
+					isText
+						? React.createElement("textarea", {
+							key: "ta",
+							className: "cfg-textarea",
+							"data-cfg-field": f.key,
+							rows: 3,
+							value: view[f.key],
+							disabled: busy,
+							onChange: function (e) { patch(f.key, e.target.value); }
+						})
+						: null,
 					React.createElement("p", { className: "cfg-hint", key: "p" }, f.hint)
 				]);
 			});
@@ -381,6 +397,8 @@ window.__ModuleLoader__.load({
 
 			return React.createElement("div", { className: "cfg-card", "data-cfg-root": PKG }, [
 				React.createElement("p", { className: "cfg-intro", key: "intro" }, t("intro")),
+				React.createElement("p", { className: "cfg-note", key: "trigger-overlay", "data-gr-trigger-overlay": triggerState.ok === true ? "on" : triggerState.ok === false ? "off" : "pending", "data-tone": triggerState.ok === false ? "warn" : undefined },
+					triggerState.ok === true ? "通知条专用文案：已启用（甲-2）——重启续跑消息显示「服务重启 · 断点续跑」" : triggerState.ok === false ? "通知条专用文案：已降级为默认「收到执行请求」（丙） · " + triggerState.reason : "通知条专用文案：等待宿主槽就位…"),
 				depNotice(),
 				React.createElement("div", { className: "cfg-fields", key: "fields" }, rows),
 				React.createElement("div", { className: "cfg-actions", key: "actions" }, [
@@ -561,6 +579,175 @@ window.__ModuleLoader__.load({
 			};
 		}
 		// ── 左栏常驻入口与统一页壳结束 ──
+		/* ==========================================================================================
+		 * 通知条专用文案（甲-2）：按 slots keyed cell 契约覆盖 conversation.chat.node 的 turn-trigger 渲染。
+		 * 2026-12-08 计划 p 节：甲-2 为主方案；丙（默认「收到执行请求」）为未适配/出错时的降级兜底，
+		 * 降级必须在插件配置卡与 console 如实显示（不静默）。段0 E2 只做了文档契约，运行期由探针3验证。
+		 * ========================================================================================== */
+		var TRIGGER_NS = "ui-graceful-restart-trigger";
+		var continuationTextCache = FIELDS[3] && FIELDS[3]["default"] ? FIELDS[3]["default"] : "";
+		var triggerState = { ok: null, reason: "pending" };
+		var TRIGGER_CSS = [
+			".gr-tt-root{min-width:0;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-turn-trigger-bg,var(--dsw-alias-markdown-code-block));transition:background-color 100ms ease}",
+			"@media (hover:hover){.gr-tt-root:hover{background:var(--dsw-alias-turn-trigger-bg-hover,var(--dsw-alias-interactive-bg-hover))}}",
+			".gr-tt-header{display:flex;align-items:center;gap:10px;width:100%;padding:12px 16px;border:0;background:none;color:var(--dsw-alias-label-tertiary);transition:color 100ms ease;font:inherit;text-align:left;cursor:pointer}",
+			"@media (hover:hover){.gr-tt-header:hover{color:var(--dsw-alias-label-secondary)}}",
+			".gr-tt-icon{display:inline-flex;flex:none;color:inherit}",
+			".gr-tt-continuation{display:flex;align-items:center;gap:6px;min-width:0;padding:2px 0;color:var(--dsw-alias-label-tertiary);font-size:var(--dsh-content-font-size-secondary,13px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));overflow-wrap:anywhere}",
+			".gr-tt-title{flex:1;min-width:0;overflow-wrap:anywhere;font-size:var(--dsh-content-font-size,14px)}",
+			".gr-tt-time{flex:none;margin-left:auto;color:inherit;font:var(--dsw-font-xxs-12)}",
+			".gr-tt-chev{flex:none;color:inherit}",
+			".gr-tt-open{transform:rotate(180deg)}",
+			".gr-tt-body{padding:0 16px 12px 40px}",
+			".gr-tt-explain{margin:8px 0;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12)}",
+			".gr-tt-content{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--dsw-font-xxs-12)}",
+			".gr-tt-restart .gr-tt-header{color:var(--dsw-alias-label-secondary)}",
+			".gr-tt-restart .gr-tt-title{color:var(--dsw-alias-label-primary);font-weight:600}",
+			".gr-tt-badge{flex:none;font-size:10.5px;font-weight:700;padding:0 7px;border-radius:8px;line-height:16px;color:#14102e;background:#db88ff}"
+		].join("");
+		function injectTriggerCss() {
+			try {
+				if (!document.getElementById("dsh-gr-trigger-css")) {
+					var st = document.createElement("style");
+					st.id = "dsh-gr-trigger-css";
+					st.textContent = TRIGGER_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式失败不影响功能 */ }
+		}
+		function triggerTextOf(data) {
+			try {
+				var parts = [];
+				var content = data && data.content;
+				if (Array.isArray(content)) for (var i = 0; i < content.length; i++) { var b = content[i]; if (b && b.type === "text" && typeof b.text === "string") parts.push(b.text); }
+				if (!parts.length && typeof content === "string") parts.push(content);
+				return parts.join("\n");
+			} catch (e) { return ""; }
+		}
+		/** 是否为「重启续跑」来源：自有 source.kind，或子会话经 agent-message 投递的续跑正文（与设置文案对撞）。 */
+		function isRestartContinuation(data) {
+			try {
+				var source = data && data.source ? data.source : {};
+				var kind = String(source.kind || "");
+				if (kind === "restart-continuation") return true;
+				if (kind === "agent-message" && continuationTextCache) {
+					return triggerTextOf(data).indexOf(continuationTextCache) >= 0;
+				}
+				return false;
+			} catch (e) { return false; }
+		}
+		var triggerPrim = null;
+		try { triggerPrim = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { triggerPrim = null; }
+		function triggerIcon(name) {
+			var map = { continue: "IconPlayOutlineRegular", request: "IconContextInjectionOutlineRegular", goal: "IconGoalOutlineRegular", agent: "IconPaperPlaneOutlineRegular", team: "IconAgentPresetOutlineRegular", subagent: "IconUsersOutlineRegular", webhook: "IconGlobeOutlineRegular", github: "IconBranchOutlineRegular", schedule: "IconClockOutlineRegular", job: "IconQueueOutlineRegular", plugin: "IconCordisPluginOutlineRegular" };
+			var compName = map[name] || map.request;
+			if (triggerPrim && triggerPrim[compName]) return React.createElement(triggerPrim[compName], { size: 14 });
+			return React.createElement("span", { style: { fontSize: 12, lineHeight: 1 } }, name === "continue" ? "↻" : "•");
+		}
+		var TRIGGER_CHEV = (function () {
+			if (triggerPrim && triggerPrim.IconChevronDownOutlineRegular) return triggerPrim.IconChevronDownOutlineRegular;
+			return function () { return React.createElement("span", { style: { fontSize: 10 } }, "▾"); };
+		})();
+		function triggerDetails(kind, source, data) {
+			if (isRestartContinuation(data)) return { title: "t.restart", icon: "continue", restart: true };
+			switch (kind) {
+			case "retry":
+				if (!triggerTextOf(data)) return { title: "t.continuation", icon: "continue", compact: true };
+				return { title: "t.request", icon: "request" };
+			case "goal": return { title: "t.goal", icon: "goal" };
+			case "agent-message": return { title: "t.agent", icon: "agent" };
+			case "team-message": return { title: "t.team", icon: "team" };
+			case "subagent-settled": {
+				var r = String(source.stopReason || "");
+				var key = r === "completed" ? "t.subagent.completed" : r === "aborted" ? "t.subagent.aborted" : r === "error" ? "t.subagent.error" : r === "max-tokens" ? "t.subagent.maxTokens" : r === "refusal" ? "t.subagent.refusal" : r ? "t.subagent.unknown" : "t.subagent";
+				return { title: key, icon: "subagent" };
+			}
+			case "webhook": return { title: source.provider === "github" ? "t.github" : "t.webhook", icon: source.provider === "github" ? "webhook" : "webhook" };
+			case "schedule": return { title: "t.schedule", icon: "schedule" };
+			case "tool-jobs": return { title: "t.job", icon: "job" };
+			case "cordis-host-runner": return { title: "t.plugin", icon: "plugin" };
+			default: return { title: "t.request", icon: "request" };
+			}
+		}
+		/** keyed 覆盖层：对其它来源逐字复刻宿主触发条（保证不破坏既有渲染），只对续跑来源换成专用文案。 */
+		function TurnTriggerOverlay(props) {
+			var t = props.t || function (k) { return k; };
+			var node = props.node || {};
+			var data = node.data || {};
+			var source = data.source || {};
+			var details = triggerDetails(String(source.kind || ""), source, data);
+			var openState = React.useState(false);
+			var open = openState[0], setOpen = openState[1];
+			if (details.compact) {
+				return React.createElement("div", { className: "gr-tt-continuation", "data-gr-trigger": "compact" },
+					React.createElement("span", { className: "gr-tt-icon" }, triggerIcon(details.icon)),
+					React.createElement("span", null, t(details.title)));
+			}
+			var date = new Date(typeof data.time === "number" ? data.time : Date.now());
+			var hh = String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+			var bodyId = "gr-tt-body-" + String(node.key || Math.random());
+			return React.createElement("section", { className: "gr-tt-root" + (details.restart ? " gr-tt-restart" : ""), "data-turn-trigger": "", "data-gr-trigger": details.restart ? "restart" : "native" },
+				React.createElement("button", { className: "gr-tt-header", type: "button", "aria-expanded": open, "aria-controls": bodyId, onClick: function () { setOpen(!open); } },
+					React.createElement("span", { className: "gr-tt-icon" }, triggerIcon(details.icon)),
+					React.createElement("span", { className: "gr-tt-title" }, t(details.title)),
+					details.restart ? React.createElement("span", { className: "gr-tt-badge" }, "断点续跑") : null,
+					React.createElement("time", { className: "gr-tt-time", dateTime: date.toISOString() }, hh),
+					React.createElement(TRIGGER_CHEV, { size: 12, className: open ? "gr-tt-open" : "gr-tt-chev" })),
+				open ? React.createElement("div", { id: bodyId, className: "gr-tt-body" },
+					React.createElement("p", { className: "gr-tt-explain" }, t("t.explanation")),
+					React.createElement("div", { className: "gr-tt-content" }, triggerTextOf(data))) : null);
+		}
+		/** 注册覆盖层；失败/未适配 ⇒ 如实置降级态（丙），配置卡与 console 可查。 */
+		function registerTriggerOverlay(ctx, controller) {
+			injectTriggerCss();
+			try {
+				var snap = controller.store.getSnapshot && controller.store.getSnapshot();
+				if (snap && snap.settings && typeof snap.settings.continuationText === "string" && snap.settings.continuationText) continuationTextCache = snap.settings.continuationText;
+				if (controller.store.subscribe) controller.store.subscribe(function () {
+					try { var s2 = controller.store.getSnapshot(); if (s2 && s2.settings && typeof s2.settings.continuationText === "string" && s2.settings.continuationText) continuationTextCache = s2.settings.continuationText; } catch (e2) { /* ignore */ }
+				});
+			} catch (e0) { /* 配置缓存失败 ⇒ 仍可用自有 source.kind 判定 */ }
+			try {
+				if (!ctx.slots || typeof ctx.slots.inject !== "function") { triggerState = { ok: false, reason: "slots 不可用（宿主未提供 slots 服务）" }; return; }
+				ctx.slots.inject("conversation.chat.node", function () {
+					try {
+						var disposer = ctx.slots.register({ name: "conversation.chat.node", key: "turn-trigger", locale: TRIGGER_NS, priority: -1 }, TurnTriggerOverlay);
+						triggerState = { ok: true, reason: "" };
+						return disposer;
+					} catch (eReg) {
+						triggerState = { ok: false, reason: "注册失败：" + String((eReg && eReg.message) || eReg) };
+						try { console.warn("[dsh-graceful-restart] 通知条专用文案降级为默认（丙）: " + triggerState.reason); } catch (e1) { /* ignore */ }
+						return function () {};
+					}
+				});
+			} catch (e) {
+				triggerState = { ok: false, reason: "注入失败：" + String((e && e.message) || e) };
+				try { console.warn("[dsh-graceful-restart] 通知条专用文案降级为默认（丙）: " + triggerState.reason); } catch (e1) { /* ignore */ }
+			}
+		}
+		var TRIGGER_DICT = {
+			zh: {
+				"t.restart": "服务重启 · 断点续跑", "t.request": "收到执行请求", "t.goal": "继续执行目标",
+				"t.agent": "收到任务消息", "t.team": "收到团队消息", "t.subagent": "子任务状态更新",
+				"t.subagent.completed": "子智能体已完成任务", "t.subagent.aborted": "子智能体任务已停止",
+				"t.subagent.error": "子智能体执行失败", "t.subagent.maxTokens": "子智能体已达 token 上限",
+				"t.subagent.refusal": "子智能体拒绝执行", "t.subagent.unknown": "子智能体异常结束",
+				"github": "收到 GitHub 事件", "t.webhook": "收到外部事件", "t.schedule": "自动化任务",
+				"t.job": "后台任务状态更新", "t.plugin": "插件状态更新",
+				"t.explanation": "这条通知触发了本轮回复。", "t.continuation": "已继续执行"
+			},
+			en: {
+				"t.restart": "Service restarted · resumed", "t.request": "Execution requested", "t.goal": "Continuing goal",
+				"t.agent": "Task message received", "t.team": "Team message received", "t.subagent": "Subtask status updated",
+				"t.subagent.completed": "Subagent run completed", "t.subagent.aborted": "Subagent run stopped",
+				"t.subagent.error": "Subagent run failed", "t.subagent.maxTokens": "Subagent reached the token limit",
+				"t.subagent.refusal": "Subagent declined the task", "t.subagent.unknown": "Subagent run ended unexpectedly",
+				"github": "GitHub event received", "t.webhook": "External event received", "t.schedule": "Scheduled task",
+				"t.job": "Background task status", "t.plugin": "Plugin status update",
+				"t.explanation": "This notice started this reply.", "t.continuation": "Resumed"
+			}
+		};
+
 		// ---------- 注册 ----------
 		var inject = ["slots", "locale", "connection", "layout"];
 
@@ -569,7 +756,9 @@ window.__ModuleLoader__.load({
 			injectPageCss();
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: dict, en: dict }); }, "ui-graceful-restart: config card dictionaries");
 			ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-graceful-restart: panel dictionaries");
+			ctx.effect(function () { return ctx.locale.register(TRIGGER_NS, TRIGGER_DICT); }, "ui-graceful-restart: trigger overlay dictionaries");
 			var controller = createController(ctx.get("connection"));
+			registerTriggerOverlay(ctx, controller);
 			var tPage = function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } };
 			var cardInjected = function () {
 				return {

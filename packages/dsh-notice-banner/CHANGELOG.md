@@ -2,6 +2,17 @@
 
 本文件记录 @ericality/dsh-notice-banner 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.83] - 2026-12-08
+
+### 新增
+- restart 卡内嵌面板新增「优雅重启三选项」相位（配套 dsh-graceful-restart 0.3.0）：`confirm` 相位显示 **取消 / 等待结束 / 立即重启** 三按钮与说明行；`draining` 相位显示停稳状态并允许取消；`resumed` 相位显示恢复结果（已继续/静默等待计数）。说明行随相位由客户端渲染，缺省文案内建；旧相位（scheduled/ready/observing/exiting/cancelled/timedout/error/invalid）行为逐字保留。
+- 僵尸横幅自愈核对扩展到 `confirm`/`draining` 活跃相位。
+- 客户端版本常量 NB_CLIENT_VER 同步 0.11.83。
+- restart 卡超时相位文案与说明：超时自动取消、不自动执行；超时时长由服务端设置（设置卡「确认/等待超时」）决定并在卡上显示剩余有效时间。
+
+### 边界
+- 只增渲染分支，不改既有相位语义与按钮行为；其余家族渲染路径未动。
+
 ## [0.11.82] - 2026-12-08
 
 ### 变更
