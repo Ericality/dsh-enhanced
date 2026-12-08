@@ -9,7 +9,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.16.5
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.17.0
 dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.83   # 可选：横幅渲染器
 ```
 
@@ -33,7 +33,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.83   # 可选：�
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.8 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.13 |
 | `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.11 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派 | 0.16.5 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派 | 0.17.0 |
 
 ## 共享库
 

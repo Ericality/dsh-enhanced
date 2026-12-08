@@ -2,6 +2,41 @@
 
 本文件记录 @ericality/dsh-taskqueue 的版本变更。版本记录依据公开 registry 发布时间、私有分发安装包与仓库记录，格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.17.0] - 2026-12-08
+
+### 新增
+
+- 判据运行器（任务队列机械判据 段 2）：新增 `lib/gates.js` 公共判据运行器与 `ctx.provide("taskqueueGates")` 服务。队列只跑 `scripts/gates/registry.json` 登记的白名单判据；运行前校验判据 sha256 与夹具清单哈希，运行前后复验判据文件哈希（被改即判红）；判据接口 exit 0/1 + JSON（`{ok,gate,interface,counts,failed,artifacts}`），子进程强制超时；首次使用前跑 L1 正控（基线必须红、正控必须绿），失败即停用并告警；每次运行写审计 JSONL（`$DSH_HOME/logs/taskqueue/gates-audit.jsonl`）。登记表路径由 `DSH_TASKQUEUE_GATE_REGISTRY` 指定，未配置时运行器 inert（既有派发路径零行为变化）。
+- 公共判据首批：`scripts/gates/memory-card-gate.mjs`（B 级，计划期新写；记忆卡片机械验收，`--upto n` 链式）＋ `scripts/gates/registry.json` 登记表（哈希、级别、owner、协议、基线/正控命令、夹具清单哈希）＋ `scripts/gates/gates-selftest.mjs` 登记表自检工具。
+
+### 修复
+
+- 尾部重命名提示开关对全局/类型级结尾文案失效（2026-12-08 用户报障与口径修正）：`renameHintPolicy` 原实现按「结尾文案是否与内置默认文本逐字节相同」判断默认提示，存量设置里的旧文案（「如果当前是第一轮会话…」）或仅空白/换行差异（生产为单换行 65 字符 vs 代码默认 66 字符）被误判为「手动改写的自定义文案」而直接放行 —— 开关设为 `newSessionFirst` 后，agent 自挂重启（`when="restart"`）的续接派发仍追加末尾重命名提示。现改为：开关统一控制**全局/类型级**结尾文案（`off` 一律不追加；`newSessionFirst` 仅本次派发新建会话时追加），只有**任务级显式覆写**（`task.template.suffix`，创建任务时手动改写）优先于开关、照常派发；设置卡开关说明文案（中/英）同步更新。
+
+## [0.16.8] - 2026-12-07
+
+### 修复
+
+- 用户主动产生的队列卡标记 `queueOrigin`（任务 #400 批，用户裁定）：RPC `add`（面板/对话拦截入队，含待办）、命令面 `/queue list|cancel|edit|run-now` 卡标 `"user"`；面板「立即派发」回执卡标 `"dispatch"`。配合 notice-banner 0.11.70：这类卡落**当前回合尾**并豁免折叠，不再被命令行内部折叠容器吞掉；agent 工具调用产生的卡不加标记（维持可折叠）。
+
+## [0.16.7] - 2026-12-07
+
+### 新增
+
+- 末尾重命名提示策略（任务 #400）：新增设置项 `renameHintPolicy`——`off`（默认，派发消息不追加默认「请用 session_rename 重命名会话」提示）｜`newSessionFirst`（仅当本次派发新建了会话、且是该会话第一条派发时追加）。任务级/类型级/全局显式改写的结尾文案不受策略影响，照常派发。设置卡新增开关（`data-tq="rename-hint-switch"`），`/queue config.set` 接受该字段。
+- 派发时间圆盘（任务 #400）：新建/编辑弹层的时间改用「月历 + 时/分滚轮」选择器（`data-tq="at-input"` 按钮 → 月历 → 点日期后自动进入时间滚轮 → 点分钟即回填），不再要求手动输入 `datetime-local`；值仍为 `YYYY-MM-DD HH:mm`。
+- 无下发条件任务（待办，任务 #400）：`/queue` RPC `add`/`edit` 与模型工具 `queue_add` 支持 `trigger="none"` / `draft=true`。待办任务不占序列号（id 用负数草稿号）、不自动派发；面板可编辑为有条件下发或立即派发，此时才赋正式序列号（撤号时改回草稿号，序列号空洞不回填）。面板行内显示「待办 · 未设条件」。
+
+### 修复
+
+- 队列横幅偶发整卡消失（任务 #400；实证 E-GATE-ANCHOR #397）：发射前用会话日志复核入队/派发卡的 `anchorSeq`，锚点行尚未 flush（紧跟自身 tool/call 发射的常见情形）时不再传未决锚——闸门第③步会对解析不到的显式锚整卡拒收；置空后走 poskey-defer 放行，只降位置精度、不再整卡消失。读不到日志时保持原值，不改既有行为。
+
+## [0.16.6] - 2026-12-07
+
+### 修复
+
+- 队列横幅偶发整卡消失（任务 #400；实证 E-GATE-ANCHOR #397）：发射前用会话日志复核入队/派发卡的 `anchorSeq`，锚点行尚未 flush（紧跟自身 tool/call 发射的常见情形）时不再传未决锚——闸门第③步会对解析不到的显式锚整卡拒收；置空后走 poskey-defer 放行，只降位置精度、不再整卡消失。读不到日志时保持原值，不改既有行为。
+
 ## [0.16.5] - 2026-12-07
 
 ### 修复

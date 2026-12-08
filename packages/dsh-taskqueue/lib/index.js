@@ -1,10 +1,14 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { readFile, writeFile, rename, stat, chown, chmod, mkdir, appendFile } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join as joinPath } from "node:path";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { defineTool } from "@deepseek-ai/dsh-tools";
+import { verifyRegistry, runControls, runGate, manifestSha, sha256File } from "./gates.js";
+import { isMechanized, STATUS as MECH_STATUS, HEALTH as MECH_HEALTH, onClaim, readyToEvaluate, manifestGate, decideOutcome, applyGateRun, acceptPatch, revokeAcceptedPatch, healthOf, retryMaxOf, retryCountOf, releaseOf, gateArgsOf, MECH_STATUS_TEXT } from "./mech.js";
+import { validatePlanSpec, makeTasksFromPlan, dispatchGate, invalidateDownstream, planSummary } from "./plan.js";
+import { decideSignOutcome, awaySuppresses } from "./mech.js";
 
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/taskqueue/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
@@ -181,11 +185,11 @@ const REDISPATCH_GRACE_MS = 2 * 60 * 1000; // ⚠️ 已废弃(E): 旧"丢消息
 // 自动路径**只处理 pending**; dispatched 若无 claim 只会被观测/熔断为 failed, **永不自动重发**。
 // 2026-09-09 事故链: 无终态 + "丢消息重发"校验在 0.1.2 resume 语义下把已执行任务误判为丢失
 //   → 每 ~3 分钟无限重发历史任务。本段即针对该链的 fail-safe 改造。
-const SCHEMA_VERSION = 3;                 // 状态表版本(含终态字段; 落盘后可用于确认新代码已装载)
+const SCHEMA_VERSION = 4;                 // 状态表版本(v4: 机械化完成判定字段; 落盘后可用于确认新代码已装载)
 const TASK_FAIL_BREAKER = 3;              // 同任务连续 N 次无 claim/派发异常 → failed(停发该任务)
 const TICK_FAIL_BREAKER = 5;              // tick 全局连续异常 ≥N 次 → 自动派发路径整体停用
 const CLAIM_TIMEOUT_MS = 10 * 60 * 1000;  // 派发后多久仍无 claim 且不在 inbox → 记一次"未确认"
-const TERMINAL_STATUS = new Set(["done", "failed", "cancelled"]);
+const TERMINAL_STATUS = new Set(["done", "failed", "cancelled", "accepted"]); // accepted: 机械化完成的终态 (可被产物漂移撤销, 撤销走显式 patch)
 // 派发消息末尾的固定提示 (v0.3.2): 除用户输入的任务内容外, 追加一段指令,
 // 要求 agent 在第一次回答时根据当前对话内容用 session_rename 工具把本会话
 // 标题重命名为贴切的任务标题 —— 派发窗口在侧边栏的标题贴合实际任务。
@@ -212,6 +216,15 @@ const DISPATCH_TEMPLATE_DEFAULTS = Object.freeze({
 });
 /** v0.16.0: 模板层级的三类触发 (任务级 > 类型模板 > 全局默认, 字段级回落)。 */
 const DISPATCH_TEMPLATE_TYPES = ["offpeak", "at", "restart"];
+/** v0.16.7（任务 #400）：尾部重命名提示策略 —— 控制「全局/类型级结尾文案」（默认即要求 agent 首次回答时 session_rename 的重命名提示）是否派发。
+ *  · "off"（默认）：不追加（用户 2026-12-07 口径：默认不派发）；
+ *  · "newSessionFirst"：仅当**本次派发新建了会话**（new_once 首次 / new_each 每次）时追加，其余（会话自建、对话中入队、复用会话）不追加。
+ *  2026-12-08 用户现读口径修正：开关**管全局/类型级的结尾文案**（不再按"是否等于默认文本"做字节比较，旧文案/空白差异不再误判为自定义而绕过开关）；
+ *  只有**任务级显式改写**（创建任务时手动覆写的 task.template.suffix）优先级高于开关，照常派发。 */
+export const RENAME_HINT_POLICIES = Object.freeze(["off", "newSessionFirst"]);
+export const RENAME_HINT_POLICY_DEFAULT = "off";
+/** v0.16.7（任务 #400）：「无下发条件」任务（待办）—— 不占序列号、不自动派发，只能立即派发或待指定条件下发。 */
+export const TRIGGER_NONE = "none";
 /** v0.16.0: 会话目标三态 (旧 "new" 读作 new_once)。 */
 const TARGET_MODE_VALUES = ["new_once", "new_each", "session"];
 /** v0.16.0: 派发档位取值 (留空 = 跟随模型默认)。 */
@@ -300,7 +313,9 @@ export function normalizeDispatchSettings(raw) {
 		prefix: typeof src.prefix === "string" ? src.prefix : DISPATCH_TEMPLATE_DEFAULTS.prefix,
 		suffix: typeof src.suffix === "string" ? src.suffix : DISPATCH_TEMPLATE_DEFAULTS.suffix,
 		templates: { offpeak: normType(tpl.offpeak), at: normType(tpl.at), restart: normType(tpl.restart) },
-		model: normalizeModelObject(src.model)
+		model: normalizeModelObject(src.model),
+		// v0.16.7（任务 #400）：尾部重命名提示策略（缺键/非法值 ⇒ off = 默认不派发，与用户口径一致）
+		renameHintPolicy: RENAME_HINT_POLICIES.includes(src.renameHintPolicy) ? src.renameHintPolicy : RENAME_HINT_POLICY_DEFAULT
 	};
 }
 /** v0.16.0：整份配置校验 —— 全局默认 + 三类模板各自的**组合后**模板都按 validateDispatchTemplates 同口径校验。 */
@@ -322,6 +337,8 @@ export function validateDispatchSettings(raw) {
 		const m = validateModelPayload(s.model);
 		if (m.error) errors.push(`全局派发默认模型：${m.error}`);
 	}
+	// v0.16.7（任务 #400）：尾部提示策略取值校验（normalize 已归一，这里给 config.set 显式报错）
+	if (!RENAME_HINT_POLICIES.includes(s.renameHintPolicy)) errors.push(`renameHintPolicy 必须是 ${RENAME_HINT_POLICIES.join(" / ")} 之一`);
 	return { ok: errors.length === 0, errors, warnings: [...new Set(warnings)], normalized: s };
 }
 /** 批四：读取配置（缺失=默认可继续；解析/校验失败 ⇒ 默认 + ok:false，由派发方记 diag 后继续）。 */
@@ -438,6 +455,25 @@ export function resolveDispatchTemplates(task, settings) {
 	const p = pick("prefix");
 	const sf = pick("suffix");
 	return { type, prefix: p.value, suffix: sf.value, prefixSource: p.source, suffixSource: sf.source };
+}
+/** v0.16.7（任务 #400）+ 2026-12-08 口径修正：尾部提示策略落地（纯函数）—— 决定一条派发消息是否追加结尾文案。
+ *  优先级（用户 2026-12-08 现读口径）：任务级显式 suffix（task.template.suffix 非空，= 创建任务时手动覆写）> 开关。
+ *  开关管的是**全局/类型级**结尾文案（默认即重命名提示）是否派发：
+ *   · "off" ⇒ 一律不追加；"newSessionFirst" ⇒ 仅本次派发新建了会话时追加。
+ *   · 结尾文案为空 ⇒ 本来就不追加（dropped=false，不算策略丢弃）。
+ *  注：不再与 DISPATCH_TRAILING_HINT 做字节比较 —— 旧默认文案、仅空白/换行差异的存量配置（如生产 65 字符单换行版本）
+ *  都属于「全局默认结尾文案」，必须受开关控制；此前字节比较把它们误判成"手动改写"而直接放行，导致开关对自续/重启后派发失效。
+ *  返回 { suffix, dropped, source }；dropped=true 表示因策略丢弃（供 diag/面板自查）。 */
+export function resolveDispatchSuffix(resolved, settings, task, freshSession = false) {
+	const suffix = typeof resolved?.suffix === "string" ? resolved.suffix : "";
+	const s = normalizeDispatchSettings(settings);
+	const policy = RENAME_HINT_POLICIES.includes(s.renameHintPolicy) ? s.renameHintPolicy : RENAME_HINT_POLICY_DEFAULT;
+	const taskSuffixExplicit = !!(task && task.template && typeof task.template.suffix === "string" && task.template.suffix !== "");
+	if (taskSuffixExplicit) return { suffix, dropped: false, source: "task" };
+	if (suffix === "") return { suffix: "", dropped: false, source: "empty" };
+	if (policy === "off") return { suffix: "", dropped: true, source: "policy-off" };
+	if (freshSession === true) return { suffix, dropped: false, source: "policy-new-session" };
+	return { suffix: "", dropped: true, source: "policy-not-new-session" };
 }
 /** v0.16.0：派发模型优先级 —— task.model > settings.model(全局派发默认) > task.modelInherited(入队继承) > 宿主默认。 */
 export function resolveEffectiveModel(task, settings, hostDefault) {
@@ -842,6 +878,11 @@ async function writeDispatchSettings(patch) {
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "prefix")) nextRaw.prefix = patch.prefix;
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "suffix")) nextRaw.suffix = patch.suffix;
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "model")) nextRaw.model = patch.model;
+		// v0.16.7（任务 #400）：尾部重命名提示策略（off / newSessionFirst）
+		if (patch && Object.prototype.hasOwnProperty.call(patch, "renameHintPolicy")) {
+			if (!RENAME_HINT_POLICIES.includes(patch.renameHintPolicy)) return { ok: false, error: { code: "bad-request", message: `renameHintPolicy 必须是 ${RENAME_HINT_POLICIES.join(" / ")} 之一` } };
+			nextRaw.renameHintPolicy = patch.renameHintPolicy;
+		}
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "templates") && patch.templates && typeof patch.templates === "object") {
 			for (const type of DISPATCH_TEMPLATE_TYPES) {
 				if (!Object.prototype.hasOwnProperty.call(patch.templates, type)) continue;
@@ -1019,7 +1060,9 @@ function queueTaskLines(tasks, opt = {}) {
 	const out = tasks.slice(0, limit).map((t) => {
 		const stateText =
 			t.status === "pending"
-				? t.trigger === "restart"
+				? t.trigger === TRIGGER_NONE
+					? "待办·未设下发条件"
+					: t.trigger === "restart"
 					? "待发·重启后"
 					: t.scheduledAt
 						? `待发·定时 ${beijingNowString(new Date(t.scheduledAt)).slice(5, 16)}`
@@ -1029,7 +1072,8 @@ function queueTaskLines(tasks, opt = {}) {
 					: String(t.status ?? "未知");
 		const content = oneLine(t.content);
 		const sess = t.sessionId ? ` · 会话 ${shortSession(t.sessionId)}` : "";
-		return `- #${t.id} [${stateText}] ${content.slice(0, 40)}${content.length > 40 ? "…" : ""}${sess}`;
+		const idText = Number.isInteger(t.id) && t.id < 0 ? "待办" : `#${t.id}`;
+		return `- ${idText} [${stateText}] ${content.slice(0, 40)}${content.length > 40 ? "…" : ""}${sess}`;
 	});
 	if (tasks.length > limit) out.push(`…另有 ${tasks.length - limit} 个未列出（完整列表见「任务队列」页）`);
 	return out;
@@ -1068,13 +1112,15 @@ function normalizePanelTarget(payload) {
 	return normalizeTargetPayload(payload.target);
 }
 
-/** 归一 trigger 载荷; 返回 { trigger: null|"offpeak"|"at"|"restart", at: null|ISO, error } */
+/** 归一 trigger 载荷; 返回 { trigger: null|"offpeak"|"at"|"restart"|"none", at: null|ISO, error }
+ *  v0.16.7（任务 #400）：新增 "none" = 不设下发条件（待办，不占序列号、不自动派发）。 */
 function normalizePanelTrigger(payload) {
 	if (!payload || !Object.prototype.hasOwnProperty.call(payload, "trigger")) return { trigger: null, at: null, error: null };
 	const trg = payload.trigger;
-	if (trg !== "offpeak" && trg !== "at" && trg !== "restart") {
-		return { trigger: null, at: null, error: "trigger 必须是 offpeak / at / restart" };
+	if (trg !== "offpeak" && trg !== "at" && trg !== "restart" && trg !== TRIGGER_NONE) {
+		return { trigger: null, at: null, error: "trigger 必须是 offpeak / at / restart / none（none = 暂不下发待办）" };
 	}
+	if (trg === TRIGGER_NONE) return { trigger: TRIGGER_NONE, at: null, error: null };
 	if (trg === "at") {
 		const at = parseAt(typeof payload.at === "string" ? payload.at.trim() : "");
 		if (!at) return { trigger: null, at: null, error: "指定时间需为未来的 YYYY-MM-DD HH:mm" };
@@ -1284,7 +1330,7 @@ export async function apply(ctx, config) {
 				//   旧表把**命令面**端点（target/pause/help/debug/forcepeak）错列进来、却漏了面板实际调用的
 				//   runnow/editstart/editend（旧表写 "run-now" 而 handler 是 "runnow" ⇒ 面板「立即派发」与
 				//   编辑锁在 0.2.2 Fetch 面下 404/未知端点）。现表 = RPC handler 全集（含 run-now 兼容别名）。
-				const EPS = ["list", "edit", "cancel", "runnow", "run-now", "editstart", "editend", "mode.get", "mode.set", "mode.pause", "mode.exempt", "mode.pauseExempt", "mode.debug", "diag", "diag.get", "config.get", "config.set", "add", "ui.get", "ui.set"];
+				const EPS = ["list", "edit", "cancel", "runnow", "run-now", "editstart", "editend", "mode.get", "mode.set", "mode.pause", "mode.exempt", "mode.pauseExempt", "mode.debug", "diag", "diag.get", "config.get", "config.set", "add", "ui.get", "ui.set", "plan.import", "plan.list", "plan.get", "plan.sign", "away.get", "away.set"];
 				const face = seams.channelFace(ctx, channel, EPS, handler);
 				if (face?.ok) { rpcRegistered.add(channel); return { ok: true, via: "fetch", routes: face.routes }; }
 			}
@@ -1386,7 +1432,18 @@ export async function apply(ctx, config) {
 			//   派生式含 `sid`：store 分片本就按会话隔离 ⇒ 与旧键（`source|kind|ident|rev`，不含 `sid`）**逐值等价**。
 			// ★批12 段B（2026-10-17）：`turn` 由字面量 `null` 改为**可合法取到的归属回合**（仅工具面：与 `anchorSeq` 同一次 tool/call）；
 			//   取不到 ⇒ 如实 `null`（命令面/熔断/派发等无自身行者**不猜**，按兜底走可见面）。
-			const _anchorFor = (typeof clean.anchorSeq === "number" ? clean.anchorSeq : null);
+			const _anchorRaw = (typeof clean.anchorSeq === "number" ? clean.anchorSeq : null);
+			// ★任务 #400（2026-12-07）：**未决锚不传** —— notice-banner 写入闸门第③步要求「显式 anchorSeq 必须解析到真实行」，
+			//   而入队卡紧跟自己那次 tool/call 发射时该行常尚未 flush ⇒ 整卡被 `gate-anchor-mismatch` 拒收（实证 #397，
+			//   oplog seq=65）。这里在发射前用会话日志复核锚点是否已可见：不可见 ⇒ 置 null（只带 ctxKey ⇒ poskey-defer 放行，
+			//   只降位置精度、不整卡消失）。读不到日志（null）⇒ 保持原值，不改既有行为。
+			let _anchorFor = _anchorRaw;
+			if (_anchorFor != null) {
+				try {
+					const _anchorEvents = readSessionEvents(session);
+					if (Array.isArray(_anchorEvents) && !_anchorEvents.some((e) => e && e.seq === _anchorFor)) _anchorFor = null;
+				} catch { /* 复核失败 ⇒ 保持原值（宁可错落位置，不改变既有语义） */ }
+			}
 			const _turnFor = (typeof clean.turn === "number" ? clean.turn : turnForSeq(session, _anchorFor));
 			// ★A95（用户裁定）：队列卡是**会话级状态**（该会话排着待执行任务）⇒ 声明 anchorLevel=SESSION，
 			//   不再依赖"族名豁免"；未声明或其它非行级卡仍按 row 严格判（无行 ⇒ 异常）。
@@ -1558,9 +1615,26 @@ async function ensureDispatchSession(state, task, settings) {
 	void appendDiag({ event: "dispatch.deferred-session", taskId: task.id, sessionId: shortSession(task.sessionId), targetMode: mode, serial: task.sessionSerial });
 	return created;
 }
-/** v0.16.0: 下一条任务 id (同 0.15.1 取法)。 */
+/** 是否待办（无下发条件）：trigger=none 或 id 为负数草稿号（尚未赋正式序列号）。 */
+function isDraftTask(task) {
+	return !!task && (task.trigger === TRIGGER_NONE || (Number.isInteger(task.id) && task.id < 0));
+}
+/** v0.16.0: 下一条任务 id (同 0.15.1 取法)。v0.16.7：只统计正序列号（待办草稿号为负数，不占号；历史空洞不回填）。 */
 function nextTaskId(state) {
-	return state.tasks.length ? Math.max(...state.tasks.map((t) => t.id)) + 1 : 1;
+	const ids = (state.tasks || []).map((t) => t.id).filter((id) => Number.isInteger(id) && id > 0);
+	return ids.length ? Math.max(...ids) + 1 : 1;
+}
+/** v0.16.7：下一条草稿号（负数，--1、--2…），待办任务创建时使用。 */
+function nextDraftId(state) {
+	const neg = (state.tasks || []).map((t) => t.id).filter((id) => Number.isInteger(id) && id < 0);
+	return neg.length ? Math.min(...neg) - 1 : -1;
+}
+/** v0.16.7：待办任务正式下发前赋号（编辑为有条件下发 / 立即派发时调用；已有正号不动）。 */
+function assignTaskSerial(state, task) {
+	if (!task) return null;
+	if (!Number.isInteger(task.id) || task.id < 0) task.id = nextTaskId(state);
+	delete task.trigger_none;
+	return task.id;
 }
 /**
  * v0.16.0: 派发成功后克隆下一条 pending 任务（内容/目标/模型/模板/重复参数/seriesId 全带）。
@@ -1731,7 +1805,7 @@ async function renameQueueSessionForCancel(task) {
 	// 产生真实 turn/start → 侧边栏可见、离开不消失、不会被 connectWorkspace 当
 	// 新会话复用。确认 turn 只回一句"已创建, 等待派发", 不执行任何操作。
 	// config.ownSession=true 时保留 v0.3.0 行为: 排队即新建专属会话。
-	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null, repeat = null, deferToOffpeak = false, model = null, template = null, targetMode = null }) {
+	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null, repeat = null, deferToOffpeak = false, model = null, template = null, targetMode = null, draft = false, userInitiated = false }) {
 		const explicit = explicitSessionId ?? null;
 		// v0.8.4: 只给 sessionId 的调用方 (高峰期客户端拦截 RPC add) 内部反查 live agent ——
 		// 否则拿不到 session ⇒ blank 判定(转正) 与队列横幅都会静默丢失
@@ -1759,6 +1833,8 @@ async function renameQueueSessionForCancel(task) {
 			...(at ? { scheduledAt: at } : {}),
 			// v0.6.0: when="restart" → 容器重启后派发 (trigger 字段, 不入 scheduledAt)
 			...(when === "restart" ? { trigger: "restart" } : {}),
+			// v0.16.7（任务 #400）：无下发条件（待办）—— trigger=none、不占序列号（id 为负数草稿号）、不自动派发
+			...(draft === true ? { trigger: TRIGGER_NONE } : {}),
 			// v0.16.0: 三态目标 / 重复 / 推迟 / 模型 / 模板（全部 additive，缺省键不写 ⇒ 旧行为字节不变）
 			...(targetMode ? { targetMode } : {}),
 			// v0.16.0 裁决（2026-12-05 仲裁）：推迟开关对**任意 trigger=at** 生效（单次与重复都算）；
@@ -1776,11 +1852,13 @@ async function renameQueueSessionForCancel(task) {
 			...(template ? { template: { ...template } } : {}),
 			...(inheritedModel ? { modelInherited: inheritedModel } : {})
 		};
-		const whenText = at
-			? `于 ${beijingNowString(new Date(at))}${repeatSpec ? ` 起${repeatSummary(repeatSpec)}${deferToOffpeak === true ? "（推迟到低谷）" : ""}` : ""}`
-			: when === "restart"
-				? "容器重启后"
-				: "等低谷时段自动执行";
+		const whenText = draft === true
+			? "未设下发条件（待办）"
+			: at
+				? `于 ${beijingNowString(new Date(at))}${repeatSpec ? ` 起${repeatSummary(repeatSpec)}${deferToOffpeak === true ? "（推迟到低谷）" : ""}` : ""}`
+				: when === "restart"
+					? "容器重启后"
+					: "等低谷时段自动执行";
 		let engaged = false; // v0.8.4: 是否因本任务触发 blank 会话转正 (确认 turn)
 		if (cfg.ownSession && !panelTarget) {
 			// 专属会话模式 (默认关闭): 排队时新建独立会话
@@ -1847,7 +1925,9 @@ async function renameQueueSessionForCancel(task) {
 		appendQueueBanner(session, {
 			openPanel: true,
 			taskId: id,
-			title: `任务 #${id} 已入队`,
+			// 用户主动（RPC add：面板/对话拦截入队）⇒ 落当前回合尾并豁免折叠；agent 工具调用不加（过程卡可折叠）
+			...(userInitiated ? { queueOrigin: "user" } : {}),
+			title: draft === true ? "待办已加入任务队列" : `任务 #${id} 已入队`,
 			uniq: true,
 			anchorSeq: anchorSeqFor(session),
 			lines: [`执行: ${whenText}`, `内容: ${oneLine(content).slice(0, 40)}${oneLine(content).length > 40 ? "…" : ""}`]
@@ -2072,9 +2152,15 @@ async function renameQueueSessionForCancel(task) {
 				let hit = 0;
 				for (const t of state.tasks) {
 					if (t.status !== "dispatched" || t.messageId !== msgId) continue;
+					if (isMechanized(t)) {
+						// 段 3: 机械化任务 claim 只置 running (完成由判据+预授权/签收置位)
+						const r = onClaim(t, { turn: payload?.turn ?? null });
+						if (r.changed) { Object.assign(t, r.patch); hit++; }
+						continue;
+					}
 					if (setTerminal(t, "done", { doneTurn: payload?.turn ?? null, failCount: 0, unconfirmedCount: 0 })) hit++;
 				}
-				if (hit) ctx.logger?.info?.(`dsh-taskqueue: claim 确认 ${hit} 个任务 → done (messageId=${String(msgId).slice(0, 8)}${payload?.turn != null ? `, turn=${payload.turn}` : ""})`);
+				if (hit) ctx.logger?.info?.(`dsh-taskqueue: claim 确认 ${hit} 个任务 → ${hit && state.tasks.some((x) => x.status === "running") ? "running/done" : "done"} (messageId=${String(msgId).slice(0, 8)}${payload?.turn != null ? `, turn=${payload.turn}` : ""})`);
 				return hit;
 			});
 		} catch (err) {
@@ -2161,8 +2247,169 @@ async function renameQueueSessionForCancel(task) {
 		}
 	}, () => { /* 迁移异常不影响主流程 */ });
 
+	// ================= F: 判据运行器 (v0.17.0 段 2) =================
+	// 静态判据登记表路径由 DSH_TASKQUEUE_GATE_REGISTRY 指定; 未配置 ⇒ inert, 零行为变化 (R6 独立性)。
+	// 启动校验登记表/判据/夹具哈希; 首次使用前跑 L1 正控 (基线必须红、正控必须绿); 任一不过 ⇒ 判据停用并告警 (不静默)。
+	// 判据被改 (运行前后哈希不一致/与登记表不符) ⇒ 本次运行判红; 白名单外的 gateId 一律拒绝。
+	const GATE_AUDIT_FILE = joinPath(LOG_DIR, "gates-audit.jsonl");
+	let gateRuntime = { status: "inert", reason: "no-registry-configured", registryPath: null, verifiedAt: null, controlsAt: null };
+	async function ensureGateRuntime() {
+		const registryPath = process.env.DSH_TASKQUEUE_GATE_REGISTRY || gateRuntime.registryPath || null;
+		if (!registryPath) {
+			if (gateRuntime.status !== "inert") gateRuntime = { status: "inert", reason: "no-registry-configured", registryPath: null, verifiedAt: null, controlsAt: null };
+			return gateRuntime;
+		}
+		if (gateRuntime.status === "ok" || gateRuntime.status === "failed") return gateRuntime;
+		const v = verifyRegistry(registryPath, { checkFixtures: true });
+		if (!v.ok) {
+			gateRuntime = { status: "failed", reason: "registry-invalid", registryPath, errors: v.errors.slice(0, 8), verifiedAt: new Date().toISOString(), controlsAt: null };
+			ctx.logger?.warn?.(`dsh-taskqueue: [gates] 判据登记表校验失败 ⇒ 判据停用: ${v.errors.slice(0, 3).join("; ")}`);
+			void appendDiag({ event: "gates.registry-invalid", registryPath, errors: v.errors.slice(0, 6) });
+			return gateRuntime;
+		}
+		const controls = await runControls(registryPath, { auditPath: GATE_AUDIT_FILE });
+		if (!controls.ok) {
+			const errs = (controls.reasons ?? []).concat((controls.gates ?? []).filter((g) => !g.ok).map((g) => `${g.gateId}:baseline=${g.baseline?.ok},positive=${g.positive?.ok}`));
+			gateRuntime = { status: "failed", reason: "l1-controls-failed", registryPath, errors: errs.slice(0, 8), verifiedAt: new Date().toISOString(), controlsAt: new Date().toISOString() };
+			ctx.logger?.warn?.(`dsh-taskqueue: [gates] L1 正控失败 ⇒ 判据停用: ${errs.slice(0, 3).join("; ")}`);
+			void appendDiag({ event: "gates.controls-failed", registryPath, errors: errs.slice(0, 6) });
+			return gateRuntime;
+		}
+		gateRuntime = { status: "ok", reason: null, registryPath, gates: v.gates.map((g) => ({ id: g.id, level: g.level, sha256: g.sha256Actual, fixturesOk: g.fixturesOk })), verifiedAt: new Date().toISOString(), controlsAt: new Date().toISOString() };
+		ctx.logger?.info?.(`dsh-taskqueue: [gates] 判据运行器就绪 (${v.gates.length} 条白名单, 基线红/正控绿)`);
+		void appendDiag({ event: "gates.ready", registryPath, gates: gateRuntime.gates.map((g) => g.id) });
+		return gateRuntime;
+	}
+	const gateApi = {
+		version: 1,
+		status: () => ({ ...gateRuntime }),
+		ensureReady: () => ensureGateRuntime(),
+		run: async (gateId, opts = {}) => {
+			const rt = await ensureGateRuntime();
+			if (rt.status !== "ok") return { ok: false, reason: rt.status === "inert" ? "gates-inert" : rt.reason, errors: rt.errors ?? null };
+			return runGate(rt.registryPath, { ...opts, gateId, auditPath: GATE_AUDIT_FILE });
+		},
+		controls: async () => {
+			const rt = await ensureGateRuntime();
+			if (rt.status !== "ok") return { ok: false, reason: rt.status === "inert" ? "gates-inert" : rt.reason };
+			return runControls(rt.registryPath, { auditPath: GATE_AUDIT_FILE });
+		},
+		auditPath: GATE_AUDIT_FILE,
+	};
+	try {
+		if (typeof ctx.provide === "function") ctx.provide("taskqueueGates", gateApi);
+	} catch (err) {
+		ctx.logger?.warn?.(`dsh-taskqueue: [gates] taskqueueGates 服务注册失败: ${String(err?.message ?? err)}`);
+	}
+	// 启动即校验 (不阻塞 boot; 失败只停用判据, 不影响既有派发路径)
+	void ensureGateRuntime().catch((err) => { ctx.logger?.warn?.(`dsh-taskqueue: [gates] 启动校验异常: ${String(err?.message ?? err)}`); });
+
+	// ================= G: 完成判定状态机 (v0.17.0 段 3) =================
+	// claim 只置 running, accepted 由判据+预授权/签收置位; 判据只在会话静默期且工作区清单哈希变化时跑;
+	// 跑前后清单哈希一致才采纳; 判据红按 retry.max 回喂, 用尽停住告警 (不自动判失败)。
+	const MECH_SILENCE_MS = 5000;
+	/** 工作区清单哈希: 按任务声明的 manifestPaths 逐项取 (目录清单/文件哈希); 变更即触发判据。 */
+	function computeGateManifest(paths) {
+		if (!Array.isArray(paths) || paths.length === 0) return null;
+		const parts = [];
+		for (const p of paths) {
+			if (typeof p !== "string" || !p) { parts.push("?:"); continue; }
+			try {
+				const st = statSync(p);
+				if (st.isDirectory()) parts.push(`${p}:${manifestSha(p) ?? "dir-empty"}`);
+				else parts.push(`${p}:${sha256File(p)}`);
+			} catch { parts.push(`${p}:missing`); }
+		}
+		return createHash("sha256").update(parts.join("|")).digest("hex");
+	}
+
+	// ================= H: 计划与依赖编排 (v0.17.0 段 4) =================
+	// 计划导入记录 planHash/判据哈希/产物基线; 下游依赖上游 accepted 且产物哈希与钉住值一致才派发;
+	// 写面互斥、同会话在飞 1 条、全局并发槽位上限; 上游被撤销时下游失效 (不就地改上游)。
+	const PLANS_FILE = joinPath(PLUGIN_DATA, "plans.json");
+	let plansCache = { version: 1, plans: {} };
+	let plansReady = false;
+	let plansChain = Promise.resolve();
+	async function loadPlans() {
+		if (plansReady) return plansCache;
+		try {
+			const raw = await readFile(PLANS_FILE, "utf8");
+			const j = JSON.parse(raw);
+			if (j && typeof j === "object" && j.plans) plansCache = j;
+		} catch { plansCache = { version: 1, plans: {} }; }
+		plansReady = true;
+		return plansCache;
+	}
+	function mutatePlans(fn) {
+		const run = plansChain.then(async () => {
+			const cur = await loadPlans();
+			const next = await fn(cur);
+			plansCache = next ?? cur;
+			try {
+				await ensurePluginDataDir();
+				const tmp = `${PLANS_FILE}.tmp`;
+				await writeFile(tmp, JSON.stringify(plansCache, null, 2), "utf8");
+				try { await chmod(tmp, 0o600); } catch { /* ignore */ }
+				await rename(tmp, PLANS_FILE);
+			} catch (err) { ctx.logger?.warn?.(`dsh-taskqueue: [plans] 写盘失败: ${String(err?.message ?? err)}`); }
+			return plansCache;
+		});
+		plansChain = run.then(() => {}, () => {});
+		return run;
+	}
+	function planOf(planId) { return plansCache?.plans?.[planId] ?? null; }
+	/** 上游各阶段当前产物清单哈希 (与计划钉住值对比用)。 */
+	function upstreamHashesFor(task, state) {
+		const out = {};
+		const plan = task?.planId ? planOf(task.planId) : null;
+		for (const d of Array.isArray(task?.dependsOn) ? task.dependsOn : []) {
+			const st = plan?.stageState?.[String(d)] ?? (plan?.stages && !Array.isArray(plan.stages) ? plan.stages[String(d)] : null);
+			const upTask = st?.taskId != null ? (state?.tasks ?? []).find((x) => x.id === st.taskId) : null;
+			out[d] = upTask ? computeGateManifest(upTask.gate?.manifestPaths) : null;
+		}
+		return out;
+	}
+	function planDispatchCheck(state, t) {
+		if (!t?.planId) return { ok: true, reason: "no-plan" };
+		const plan = planOf(t.planId);
+		if (!plan) return { ok: false, reason: "plan-missing" };
+		return dispatchGate(t, { plan, planState: plan, tasks: state.tasks, currentUpstreamHashes: upstreamHashesFor(t, state) });
+	}
+	void loadPlans();
+
+	// ================= I: away 开关与签收 (v0.17.0 段 5) =================
+	// away 用显式开关 (不用活动推断): 开 => 零派发/零重试/零重复通知; 判据评估与人工签收不唤醒会话。
+	// 签收: release=sign 的阶段判据通过后置 waiting_human 并发签到横幅; plan.sign 记签收/拒签, 拒签回喂原会话。
+	const AWAY_FILE = joinPath(PLUGIN_DATA, "away.json");
+	let awayState = { on: false, since: null, by: null, note: null };
+	let awayReady = false;
+	let awayChain = Promise.resolve();
+	async function loadAway() {
+		if (awayReady) return awayState;
+		try { const j = JSON.parse(await readFile(AWAY_FILE, "utf8")); if (j && typeof j === "object") awayState = { on: j.on === true, since: j.since ?? null, by: j.by ?? null, note: j.note ?? null }; } catch { /* default off */ }
+		awayReady = true;
+		return awayState;
+	}
+	function mutateAway(fn) {
+		const run = awayChain.then(async () => {
+			await loadAway();
+			awayState = fn(awayState) ?? awayState;
+			try { await ensurePluginDataDir(); const tmp = `${AWAY_FILE}.tmp`; await writeFile(tmp, JSON.stringify(awayState, null, 2), "utf8"); try { await chmod(tmp, 0o600); } catch { /* ignore */ } await rename(tmp, AWAY_FILE); } catch (err) { ctx.logger?.warn?.(`dsh-taskqueue: [away] 写盘失败: ${String(err?.message ?? err)}`); }
+			return awayState;
+		});
+		awayChain = run.then(() => {}, () => {});
+		return run;
+	}
+	void loadAway();
+
 	async function dispatchTask(state, task, agent, opts = {}) {
 		const force = opts.force === true;
+		// v0.16.7（任务 #400）：待办（无下发条件）任务只允许人工「立即派发」⇒ 派发前赋正式序列号（不占号直到此刻）。
+		if (isDraftTask(task)) {
+			if (!force) return false; // 自动路径绝不派发待办
+			assignTaskSerial(state, task);
+			void appendDiag({ event: "dispatch.draft-assigned", taskId: task.id, via: "runnow" });
+		}
 		// E 硬门闩: 自动路径只允许 pending; 历史/终态任务必须人工 force 显式重排 (防任何未来 bug 造成重放)
 		if (task.status !== "pending" && !force) {
 			ctx.logger?.warn?.(`dsh-taskqueue: 拒绝隐式重发任务 #${task.id} (status=${task.status}); 历史任务只能人工 /queue run-now ${task.id} --force`);
@@ -2200,7 +2447,11 @@ async function renameQueueSessionForCancel(task) {
 		await applyDispatchModel(agent, task, dispatchSettingsRes.settings);
 		// v0.16.0: 头尾模板层级 —— 任务级 > 类型模板 > 全局默认（字段级回落）
 		const tplResolved = resolveDispatchTemplates(task, dispatchSettingsRes.settings);
-		const dispatchText = renderDispatchMessage(task, { prefix: tplResolved.prefix, suffix: tplResolved.suffix });
+		// v0.16.7（任务 #400）：尾部重命名提示策略 —— 默认 off（不追加）；newSessionFirst 仅「本次派发新建会话」时追加。
+		//   任务级/类型级/全局显式改写的 suffix 不受影响（用户口径：手动覆写照常派发）。
+		const suffixResolved = resolveDispatchSuffix(tplResolved, dispatchSettingsRes.settings, task, opts.freshSession === true);
+		if (suffixResolved.dropped === true) void appendDiag({ event: "dispatch.rename-hint-dropped", taskId: task.id, source: suffixResolved.source });
+		const dispatchText = renderDispatchMessage(task, { prefix: tplResolved.prefix, suffix: suffixResolved.suffix });
 		const message = createUserMessage({
 			// 批四：正文 = 可配置开头模板（默认 `[任务队列] 【自动调度任务 #{id}】 {content}`）+ 可配置结尾模板
 			//   （默认 = 批前 DISPATCH_TRAILING_HINT：要求 agent 首次回答用 session_rename 改标题；空结尾=不追加）。
@@ -2538,9 +2789,26 @@ async function renameQueueSessionForCancel(task) {
 			}
 			// 时间到达条件（blocked 判定在下面逐任务做，不在这里）；--at 只看时间（b.1: 指定时间任务不受等待规则影响）
 			// v0.16.0: 指定时间 + 重复 + deferToOffpeak ⇒ 高峰时**不派发**，保留发生点等低谷（不阻塞其它任务）。
-			const due = (autoDisabled || !gate.ok) ? [] : state.tasks.filter((t) => t.status === "pending"
+			// 段 4: 依赖门 pre-pass —— 上游产物哈希与钉住值不符 => 下游标 stale 停链告警 (不派发)
+			for (const t of state.tasks) {
+				if (t.status !== "pending" || !t.planId || isDraftTask(t) || t.planInvalidated === true) continue;
+				const chk = planDispatchCheck(state, t);
+				if (!chk.ok && chk.reason === "upstream-hash-mismatch") {
+					t.planInvalidated = true;
+					t.staleReason = "upstream-hash-mismatch";
+					t.staleAt = new Date().toISOString();
+					t.health = MECH_HEALTH.STALLED;
+					changed = true;
+					appendDiag({ event: "plan.stale-chain", taskId: t.id, planId: t.planId, dep: chk.details?.dep ?? null });
+					alertTask(t, `任务 #${t.id} 上游产物哈希与计划钉住值不符 ⇒ 已停链(不派发)，等待人工处理`, { title: `任务 #${t.id} 依赖失效` });
+				}
+			}
+			if (awayState.on) { ctx.logger?.info?.("dsh-taskqueue: [away] 开关打开 ⇒ 本轮零派发/零重试/零通知"); }
+			const due = (autoDisabled || !gate.ok || awayState.on) ? [] : state.tasks.filter((t) => t.status === "pending"
 				&& t.cancelRequested !== true
+				&& t.trigger !== TRIGGER_NONE
 				&& !isTaskLocked(state, t)
+				&& (t.planId ? planDispatchCheck(state, t).ok : true)
 				&& (t.trigger === "restart"
 					? (t.armed === true)
 					: (t.scheduledAt ? (now >= Date.parse(t.scheduledAt)
@@ -2561,9 +2829,11 @@ async function renameQueueSessionForCancel(task) {
 					}
 					// ①b 面板新建会话任务: 入队不建会话, 首次到点派发时才创建 (随后按真实落点复核)
 					//     v0.16.0: 三态 —— new_once 首次建后复用; new_each 每次派发前清掉上一次并新建。
+					// v0.16.7（任务 #400）：本次派发是否新建了会话（尾部重命名提示策略 newSessionFirst 的判定输入）
+					let freshSession = false;
 					if (task.targetMode === "new" || task.targetMode === "new_once" || task.targetMode === "new_each") {
 						const created = await ensureDispatchSession(state, task, dispatchSettings);
-						if (created) changed = true;
+						if (created) { changed = true; freshSession = true; }
 					}
 					const agent = await findTargetAgent(state, task, dispatchSettings);
 					if (!agent) continue; // 该任务无可用会话, 下次再试 (armed 保留, 下轮可派发时继续找)
@@ -2575,7 +2845,7 @@ async function renameQueueSessionForCancel(task) {
 					}
 					// ③ 真正尝试派发即消费"重启已就绪"标记 (每次重启只尝试一次)
 					if (task.trigger === "restart" && task.armed === true) { delete task.armed; delete task.armedAt; changed = true; }
-					const sent = await dispatchTask(state, task, agent, { settings: dispatchSettings });
+					const sent = await dispatchTask(state, task, agent, { settings: dispatchSettings, freshSession });
 					if (sent) changed = true;
 				} catch (err) {
 					// E 熔断: 派发异常 → 任务失败计数 + 全局连续异常计数(按异常次数累加); 达限即停发
@@ -2617,6 +2887,11 @@ async function renameQueueSessionForCancel(task) {
 				const agent = sid ? ctx.agents.get?.(sid) : null;
 				if (!agent) continue; // 会话不在线: 无证据, 状态不动 (等人工或下次在线)
 				if (isMessageClaimed(task, agent)) {
+					if (isMechanized(task)) {
+						const r2 = onClaim(task, { turn: null });
+						if (r2.changed) { Object.assign(task, r2.patch); changed = true; ctx.logger?.info?.(`dsh-taskqueue: 任务 #${task.id} 观测到 claim 证据 → running (机械化)`); }
+						continue;
+					}
 					if (setTerminal(task, "done", { failCount: 0, unconfirmedCount: 0 })) {
 						changed = true;
 						ctx.logger?.info?.(`dsh-taskqueue: 任务 #${task.id} 观测到 claim 证据 → done`);
@@ -2633,9 +2908,174 @@ async function renameQueueSessionForCancel(task) {
 					if (setTerminal(task, "failed", { failReason: `派发后连续 ${task.unconfirmedCount} 轮无 claim 且不在 inbox (未执行/凭据失败等)` })) pendingAlerts.push(task);
 				}
 			}
+			// 2b) 段 3: 机械化任务判定 (只在 tick 内做; 派发/回喂/告警之外不产生唤醒)
+			for (const task of state.tasks) {
+				if (!isMechanized(task)) continue;
+				try {
+					if (task.status === "accepted") {
+						// 接受后产物漂移: 重跑判据并撤销 accepted (b.3); 下游失效由段 4 依赖检查处理
+						const cur = computeGateManifest(task.gate?.manifestPaths);
+						if (cur && task.acceptedManifestHash && cur !== task.acceptedManifestHash) {
+							const run = await gateApi.run(task.gate.id, { args: gateArgsOf(task), cwd: task.gate.cwd ?? task.cwd ?? process.cwd(), timeoutMs: task.gate.timeoutMs });
+							const patch = revokeAcceptedPatch(task, { reason: "artifact-drift-after-accept" });
+							if (patch) {
+								Object.assign(task, patch);
+								Object.assign(task, applyGateRun(task, run, { manifestHash: cur }));
+								task.needsResign = true;
+								changed = true;
+								appendDiag({ event: "mech.accepted-revoked", taskId: task.id, gateOk: run.ok === true, manifest: cur.slice(0, 12) });
+								ctx.logger?.warn?.(`dsh-taskqueue: 任务 #${task.id} 验收后产物漂移 ⇒ 撤销 accepted (重跑判据 ${run.ok ? "PASS" : "FAIL"}), 需重新验收`);
+								alertTask(task, `任务 #${task.id} 验收后产物被改动 ⇒ 已撤销验收，等待重新判据/签收`, { title: `任务 #${task.id} 验收已撤销` });
+								if (task.planId) {
+									const plan = planOf(task.planId);
+									const inv = invalidateDownstream(plan, task.planId, state.tasks, Number(task.stage), { reason: "upstream-revoked-after-drift" });
+									for (const did of inv.revokedTaskIds) {
+										const dt = state.tasks.find((x) => x.id === did);
+										if (!dt) continue;
+										const rp = revokeAcceptedPatch(dt, { reason: "upstream-invalidated" });
+										if (rp) { Object.assign(dt, rp); dt.needsResign = true; changed = true; }
+									}
+									if (inv.invalidatedTasks.length) {
+										changed = true;
+										appendDiag({ event: "plan.downstream-invalidated", planId: task.planId, fromStage: task.stage, invalidated: inv.invalidatedTasks });
+									}
+									void mutatePlans((pc) => {
+										const p = pc.plans?.[task.planId];
+										if (!p) return pc;
+										return { ...pc, plans: { ...pc.plans, [task.planId]: { ...p, stageState: inv.planState.stageState ?? inv.planState.stages } } };
+									});
+								}
+							}
+						}
+						continue;
+					}
+					if (task.status === "waiting_human") {
+						// 人工签收后: 判据记录仍绿且产物未漂移 => accepted; 产物漂移 => 撤销签收回到 running 重新判据
+						if (task.sign?.accepted === true && task.lastGate?.ok === true) {
+							const curSig = computeGateManifest(task.gate?.manifestPaths);
+							if (curSig && task.lastGate.manifestHash && curSig === task.lastGate.manifestHash) {
+								const patch = acceptPatch(task, { artifactHash: curSig, gateSha256: task.lastGate.gateSha256, acceptedBy: "sign" });
+								if (patch) {
+									Object.assign(task, patch);
+									task.acceptedManifestHash = curSig;
+									delete task.needsResign;
+									changed = true;
+									appendDiag({ event: "mech.accepted", taskId: task.id, planId: task.planId, stage: task.stage ?? null, gateChecks: task.lastGate.checks ?? null, artifactHash: curSig.slice(0, 16), by: "sign" });
+									if (!awaySuppresses(awayState, "notify")) alertTask(task, `任务 #${task.id} 已签收 ⇒ accepted`, { title: `任务 #${task.id} 已签收` });
+									if (task.planId) {
+										const upHash = curSig;
+										void mutatePlans((pc) => { const p = pc.plans?.[task.planId]; if (!p) return pc; const stages = { ...(p.stageState ?? (Array.isArray(p.stages) ? {} : p.stages) ?? {}) }; stages[String(task.stage)] = { ...(stages[String(task.stage)] ?? {}), acceptedAt: task.acceptedAt, acceptedBy: "sign", taskId: task.id, artifactHashes: upHash, acceptedManifestHash: upHash }; return { ...pc, plans: { ...pc.plans, [task.planId]: { ...p, stageState: stages } } }; });
+									}
+								}
+							} else if (curSig && task.lastGate.manifestHash && curSig !== task.lastGate.manifestHash) {
+								task.sign = { accepted: false, invalidatedByDrift: true, at: new Date().toISOString() };
+								task.status = MECH_STATUS.RUNNING;
+								task.needsResign = true;
+								task.health = MECH_HEALTH.STALLED;
+								changed = true;
+								appendDiag({ event: "mech.sign-invalidated-drift", taskId: task.id });
+								if (!awaySuppresses(awayState, "notify")) alertTask(task, `任务 #${task.id} 签收后产物漂移 ⇒ 签收失效，重新判据`, { title: `任务 #${task.id} 签收失效` });
+							}
+						}
+						continue;
+					}
+					if (task.status !== "running") continue;
+					const h = healthOf(task, now);
+					if (task.health !== h) { task.health = h; changed = true; }
+					const sid = task.sessionId;
+					const agent = sid ? ctx.agents.get?.(sid) : null;
+					if (!agent) { task.lastWaitReason = "session-offline"; continue; }
+					const entries = readSessionEvents(agent.session);
+					if (entries === null) { task.lastWaitReason = "session-log-unreadable"; continue; }
+					const ready = readyToEvaluate(task, entries, { now, silenceMs: MECH_SILENCE_MS });
+					if (!ready.ready) { task.lastWaitReason = ready.reason; continue; }
+					const manifestPaths = task.gate?.manifestPaths;
+					const cur = computeGateManifest(manifestPaths);
+					const gateGate = manifestGate(task, cur);
+					if (!gateGate.run) { task.lastWaitReason = gateGate.reason; continue; }
+					const rt = await gateApi.ensureReady();
+					if (rt.status !== "ok") {
+						if (task.health !== MECH_HEALTH.STALLED) { task.health = MECH_HEALTH.STALLED; changed = true; }
+						task.lastWaitReason = `gates-${rt.status}`;
+						alertTask(task, `任务 #${task.id} 判据运行器不可用(${rt.status === "inert" ? "未配置登记表" : rt.reason}) ⇒ 已停住，等待人工处理`, { title: `任务 #${task.id} 已停住` });
+						continue;
+					}
+					const before = cur;
+					const run = await gateApi.run(task.gate.id, { args: gateArgsOf(task), cwd: task.gate.cwd ?? task.cwd ?? process.cwd(), timeoutMs: task.gate.timeoutMs });
+					const after = computeGateManifest(manifestPaths);
+					if (before !== null && after !== null && before !== after) {
+						// 跑前后清单不一致: 本轮结果不采纳 (b.3)
+						task.lastWaitReason = "manifest-changed-during-gate";
+						changed = true;
+						continue;
+					}
+					const release = releaseOf(task);
+					const preauthOk = release === "auto" ? true : release === "pre" ? (task.preauth?.ok === true && task.preauth?.planHash === task.planHash) : false;
+					const decision = decideOutcome(task, run, { preauthOk, manifestBefore: before, manifestAfter: after, hasSignRecord: task.sign?.accepted === true, now: new Date().toISOString() });
+					Object.assign(task, applyGateRun(task, run, { manifestHash: after }));
+					changed = true;
+					appendDiag({ event: "mech.gate-run", taskId: task.id, planId: task.planId, stage: task.stage ?? null, ok: run.ok === true, action: decision.action, checks: run.result?.counts?.checks ?? null, failed: run.result?.counts?.failed ?? null });
+					if (decision.action === "accept") {
+						const patch = acceptPatch(task, { artifactHash: after, gateSha256: run.gateSha256, acceptedBy: decision.patch?.acceptedBy ?? "preauth" });
+						if (patch) {
+							Object.assign(task, patch);
+							task.acceptedManifestHash = after;
+							task.acceptedPlanHash = task.planHash ?? null;
+							delete task.needsResign;
+							if (task.planId) {
+								const upHash = after ?? computeGateManifest(task.gate?.manifestPaths);
+								void mutatePlans((pc) => {
+									const p = pc.plans?.[task.planId];
+									if (!p) return pc;
+									const stages = { ...(p.stageState ?? (Array.isArray(p.stages) ? {} : p.stages) ?? {}) };
+									stages[String(task.stage)] = { ...(stages[String(task.stage)] ?? {}), acceptedAt: task.acceptedAt, acceptedBy: task.acceptedBy, taskId: task.id, artifactHashes: upHash, acceptedManifestHash: upHash };
+									return { ...pc, plans: { ...pc.plans, [task.planId]: { ...p, stageState: stages } } };
+								});
+							}
+							appendDiag({ event: "mech.accepted", taskId: task.id, planId: task.planId, stage: task.stage ?? null, gateChecks: run.result?.counts?.checks ?? null, artifactHash: after ? after.slice(0, 16) : null });
+							ctx.logger?.info?.(`dsh-taskqueue: 任务 #${task.id} 机械判据通过 ⇒ accepted (by=${task.acceptedBy})`);
+						}
+					} else if (decision.action === "sign") {
+						if (task.status !== MECH_STATUS.WAITING_HUMAN) {
+							task.status = MECH_STATUS.WAITING_HUMAN;
+							task.waitingSince = task.waitingSince ?? decision.patch?.waitingSince ?? new Date().toISOString();
+							task.health = MECH_HEALTH.WAITING;
+							changed = true;
+							appendDiag({ event: "mech.waiting-sign", taskId: task.id, gateChecks: run.result?.counts?.checks ?? null });
+							if (!awaySuppresses(awayState, "notify")) alertTask(task, `任务 #${task.id} 判据已通过，等待签收 (release=sign)。签收/拒签经 RPC plan.sign 或面板签收卡；拒签请填理由。`, { title: `任务 #${task.id} 待签收` });
+						}
+					} else if (decision.action === "retry") {
+						const max = retryMaxOf(task);
+						const count = retryCountOf(task);
+						task.retry = { max, count: count + 1, lastAt: new Date().toISOString() };
+						task.health = MECH_HEALTH.OK;
+						const failedIds = (run.result?.failed ?? []).map((f) => f?.id).filter(Boolean).slice(0, 6).join(", ");
+						try {
+							const msg = createUserMessage({ content: [{ type: "text", text: `[完成判定] 任务 #${task.id} 机械判据未通过${failedIds ? `（${failedIds}）` : ""}。请按失败项继续修正产物后结束回合；不要提问、不要修改判据。` }], source: { kind: "user" } });
+							agent.followup(msg);
+							appendDiag({ event: "mech.retry-feedback", taskId: task.id, retry: task.retry.count, max, failedIds });
+							alertTask(task, `任务 #${task.id} 判据未过 ⇒ 已回喂原会话重做 (${task.retry.count}/${max})`, { title: `任务 #${task.id} 重做中` });
+						} catch (err) {
+							task.lastFeedbackError = String(err?.message ?? err);
+							ctx.logger?.warn?.(`dsh-taskqueue: 任务 #${task.id} 判据失败回喂异常: ${task.lastFeedbackError}`);
+						}
+					} else if (decision.action === "stall") {
+						task.health = MECH_HEALTH.STALLED;
+						task.lastWaitReason = (decision.reasons ?? []).join("; ");
+						changed = true;
+						appendDiag({ event: "mech.stalled", taskId: task.id, reasons: (decision.reasons ?? []).slice(0, 6), checks: run.result?.counts?.checks ?? null, failed: run.result?.counts?.failed ?? null });
+						alertTask(task, `任务 #${task.id} 判据连续未过且重试次数用尽 ⇒ 已停住(不自动判失败)，等待人工处理`, { title: `任务 #${task.id} 已停住` });
+					}
+				} catch (err) {
+					task.lastMechError = String(err?.message ?? err);
+					changed = true;
+					appendDiag({ event: "mech.error", taskId: task.id, error: task.lastMechError.slice(0, 160) });
+					ctx.logger?.warn?.(`dsh-taskqueue: 任务 #${task.id} 机械化判定异常: ${task.lastMechError}`);
+				}
+			}
 			// E 熔断: 某轮零异常 → 全局连续异常计数清零 (累计在 catch 内按异常次数进行)
 			if (!tickHadError) tickFailStreak = 0;
-			for (const t of pendingAlerts) alertTask(t, `任务 #${t.id} 已熔断为 failed: ${t.failReason ?? "未知原因"} (不重发; 需重跑请人工 /queue run-now ${t.id} --force)`);
+			for (const t of pendingAlerts) { if (awaySuppresses(awayState, "notify")) continue; alertTask(t, `任务 #${t.id} 已熔断为 failed: ${t.failReason ?? "未知原因"} (不重发; 需重跑请人工 /queue run-now ${t.id} --force)`); }
 			if (changed) await writeState(state);
 		});
 	}
@@ -3083,6 +3523,8 @@ async function renameQueueSessionForCancel(task) {
 					//   并自带不变量校验（`invariant.js:24`）⇒ **与 `command/done.data.commandId` 逐字同值**。
 					//   ⚠️ **仍不传 `anchorSeq`**（不推宿主 seq，`计划.md:30` 不变）。
 					commandId: (typeof invocation?.commandId === "string" && invocation.commandId) ? invocation.commandId : null,
+					// 用户主动命令（/queue …）⇒ 落当前回合尾并豁免折叠（任务 #400 批，用户裁定）
+					queueOrigin: "user",
 					// #A247 三 已裁（C）：命令面（/queue …）在事件流里只发 command/run + command/done、**不发 tool/call**（320 会话实测 name=="queue" 的 tool/call = 0）⇒ 缓存拿不到其自身 seq；naive 传 anchorSeqFor 会错锚到上一次队列工具调用 ⇒ 暂不传（待裁项）
 					openPanel: true,
 					title: `任务队列 · 排队中 ${queueN} 个`,
@@ -3111,6 +3553,8 @@ async function renameQueueSessionForCancel(task) {
 					//   并自带不变量校验（`invariant.js:24`）⇒ **与 `command/done.data.commandId` 逐字同值**。
 					//   ⚠️ **仍不传 `anchorSeq`**（不推宿主 seq，`计划.md:30` 不变）。
 					commandId: (typeof invocation?.commandId === "string" && invocation.commandId) ? invocation.commandId : null,
+					// 用户主动命令（/queue …）⇒ 落当前回合尾并豁免折叠（任务 #400 批，用户裁定）
+					queueOrigin: "user",
 						// #A247 三 已裁（C）：命令面（/queue …）在事件流里只发 command/run + command/done、**不发 tool/call**（320 会话实测 name=="queue" 的 tool/call = 0）⇒ 缓存拿不到其自身 seq；naive 传 anchorSeqFor 会错锚到上一次队列工具调用 ⇒ 暂不传（待裁项）
 						taskId: id,
 						title: `任务 #${id} 已取消`,
@@ -3134,6 +3578,8 @@ async function renameQueueSessionForCancel(task) {
 					//   并自带不变量校验（`invariant.js:24`）⇒ **与 `command/done.data.commandId` 逐字同值**。
 					//   ⚠️ **仍不传 `anchorSeq`**（不推宿主 seq，`计划.md:30` 不变）。
 					commandId: (typeof invocation?.commandId === "string" && invocation.commandId) ? invocation.commandId : null,
+					// 用户主动命令（/queue …）⇒ 落当前回合尾并豁免折叠（任务 #400 批，用户裁定）
+					queueOrigin: "user",
 						// #A247 三 已裁（C）：命令面（/queue …）在事件流里只发 command/run + command/done、**不发 tool/call**（320 会话实测 name=="queue" 的 tool/call = 0）⇒ 缓存拿不到其自身 seq；naive 传 anchorSeqFor 会错锚到上一次队列工具调用 ⇒ 暂不传（待裁项）
 						taskId: t.id,
 						title: `任务 #${t.id} 内容已更新`,
@@ -3163,6 +3609,8 @@ async function renameQueueSessionForCancel(task) {
 					//   并自带不变量校验（`invariant.js:24`）⇒ **与 `command/done.data.commandId` 逐字同值**。
 					//   ⚠️ **仍不传 `anchorSeq`**（不推宿主 seq，`计划.md:30` 不变）。
 					commandId: (typeof invocation?.commandId === "string" && invocation.commandId) ? invocation.commandId : null,
+					// 用户主动命令（/queue …）⇒ 落当前回合尾并豁免折叠（任务 #400 批，用户裁定）
+					queueOrigin: "user",
 						// #A247 三 已裁（C）：命令面（/queue …）在事件流里只发 command/run + command/done、**不发 tool/call**（320 会话实测 name=="queue" 的 tool/call = 0）⇒ 缓存拿不到其自身 seq；naive 传 anchorSeqFor 会错锚到上一次队列工具调用 ⇒ 暂不传（待裁项）
 						taskId: id,
 						title: `任务 #${id} 已派发`,
@@ -3269,11 +3717,12 @@ async function renameQueueSessionForCancel(task) {
 	// ---------- 模型工具 (不依赖客户端斜杠命令, 自然语言即可调用) ----------
 	ctx.tools.register(defineTool({
 		name: "queue_add",
-		description: "把任务加入低谷时段任务队列(任务绑定当前会话执行): 默认等官方低谷价时段(动态解析官方页)自动派发到当前会话执行, 也可用 at 指定时间(北京时区 HH:mm 或 YYYY-MM-DD HH:mm), 或用 when=\"restart\" 指定容器重启后(且在低谷时段)自动派发",
+		description: "把任务加入低谷时段任务队列(任务绑定当前会话执行): 默认等官方低谷价时段(动态解析官方页)自动派发到当前会话执行, 也可用 at 指定时间(北京时区 HH:mm 或 YYYY-MM-DD HH:mm), 或用 when=\"restart\" 指定容器重启后(且在低谷时段)自动派发; draft=true 则只加为待办(不设下发条件、不占序列号、不自动派发, 之后可指定条件或立即派发)",
 		parameters: {
 			content: { type: "string", required: true, description: "任务内容" },
 			at: { type: "string", description: "可选指定时间: HH:mm 或 YYYY-MM-DD HH:mm (北京时区)" },
-			when: { type: "string", description: "可选发送时机: restart=容器重启后自动派发 (v0.8.5 起同样遵循错峰: 重启发生在高峰时等到低谷再执行; 每次重启尝试一次, 失败等下次重启; 默认缺省=等低谷时段自动派发)" }
+			when: { type: "string", description: "可选发送时机: restart=容器重启后自动派发 (v0.8.5 起同样遵循错峰: 重启发生在高峰时等到低谷再执行; 每次重启尝试一次, 失败等下次重启; 默认缺省=等低谷时段自动派发)" },
+			draft: { type: "boolean", description: "v0.16.7: true=只作为待办加入（不设下发条件、不占序列号、一直不自动派发；可之后指定下发条件或立即派发）" }
 		},
 		output: {
 			schema: {
@@ -3287,14 +3736,17 @@ async function renameQueueSessionForCancel(task) {
 			render: (_args, value) => [{ type: "text", text: value.text }]
 		},
 		execute: async (args, exec) => {
+			const draft = args.draft === true;
 			const at = args.at ? parseAt(args.at) : null;
 			if (args.at && !at) throw new Error("at 时间格式无效 (HH:mm 或 YYYY-MM-DD HH:mm, 且需为未来)");
 			if (args.when && args.when !== "restart") throw new Error("when 仅支持 restart (容器重启后派发)");
+			if (draft && (args.at || args.when)) throw new Error("draft=true 表示暂不下发，不能同时指定 at / when（可之后编辑任务指定条件）");
 			return await mutateState(async (state) => {
-				const id = state.tasks.length ? Math.max(...state.tasks.map((t) => t.id)) + 1 : 1;
+				// v0.16.7（任务 #400）：待办用负数草稿号（不占序列号）；有条件下发用正式序列号
+				const id = draft ? nextDraftId(state) : nextTaskId(state);
 				// v0.3.1: 任务绑当前会话; blank 会话走极简确认 turn 转正
-				const r = await enqueueTask({ state, id, content: args.content, at, when: args.when, agent: exec?.agent });
-				return { id: r.id, text: `任务 #${r.id} 已入队` };
+				const r = await enqueueTask({ state, id, content: args.content, at, when: args.when, agent: exec?.agent, draft });
+				return { id: r.id, text: draft ? `已加入待办（未设下发条件；可用队列面板指定条件或立即派发）` : `任务 #${r.id} 已入队` };
 			});
 		},
 		presentCall: (args) => ({ card: "generic", title: "加入任务队列", kind: "other", rawInput: args })
@@ -3422,13 +3874,15 @@ async function renameQueueSessionForCancel(task) {
 				if (isTaskLocked(state, t)) throw new Error(`任务 #${args.id} 正在编辑中, 暂不能派发 (保存或取消编辑后再试)`);
 				const settingsNow = (await readDispatchSettings()).settings;
 				const tmode = normalizeTargetMode(t);
+				// v0.16.7（任务 #400）：人工「立即派发」新建会话同样算「新建会话第一条派发」（尾部提示策略输入）
+				let freshSession = false;
 				if (tmode !== "session" && (tmode === "new_each" || !t.sessionId)) {
-					try { await ensureDispatchSession(state, t, settingsNow); }
+					try { const created = await ensureDispatchSession(state, t, settingsNow); freshSession = !!created; }
 					catch (err) { throw new Error(`创建任务会话失败: ${String(err?.message ?? err)}`); }
 				}
 				const agent = await findTargetAgent(state, t, settingsNow);
 				if (!agent) return { text: `任务 #${t.id} 绑定会话已离线且无兜底会话, 保持排队` };
-				await dispatchTask(state, t, agent, { force: true, settings: settingsNow, seriesAdvance: !wasTerminal });
+				await dispatchTask(state, t, agent, { force: true, settings: settingsNow, seriesAdvance: !wasTerminal, freshSession });
 				// v0.4.2: 派发反馈注入横幅卡片 (完整内容)
 				appendQueueBanner(exec?.agent?.session, {
 					anchorSeq: anchorSeqFor(exec?.agent?.session),
@@ -3474,7 +3928,7 @@ async function renameQueueSessionForCancel(task) {
 					id: t.id,
 					content: t.content,
 					status: t.status,
-					statusText: STATUS_TEXT[t.status] ?? t.status,
+					statusText: STATUS_TEXT[t.status] ?? MECH_STATUS_TEXT[t.status] ?? t.status,
 					queuedSending: isQueuedSending(t), // v0.5.0: 已派发且消息仍在收件箱排队 (可撤回)
 					createdAt: t.createdAt,
 					scheduledAt: t.scheduledAt ?? null,
@@ -3512,7 +3966,17 @@ async function renameQueueSessionForCancel(task) {
 						: (t.scheduledAt
 							? `定于 ${beijingNowString(new Date(t.scheduledAt)).slice(5, 16)}${t.repeat ? ` · ${repeatSummary(t.repeat)}` : ""}${t.repeat && t.deferToOffpeak === true ? " · 推迟到低谷" : ""}`
 							: (isDispatchBlocked({ mode: modeNow, peakEff: peak, sessionId: t.sessionId ?? state.targetSessionId }) ? "等低谷" : "立即派发")),
-					locked: isTaskLocked(state, t) // v0.4.3: 编辑锁标记 (客户端显示"编辑中")
+					locked: isTaskLocked(state, t), // v0.4.3: 编辑锁标记 (客户端显示"编辑中")
+					// v0.17.0 段 3: 机械化完成判定只读面 (additive; 旧消费方忽略)
+					health: isMechanized(t) ? healthOf(t) : (t.health ?? null),
+					planId: t.planId ?? null,
+					stage: t.stage ?? null,
+					release: t.release ?? null,
+					retry: isMechanized(t) ? { max: retryMaxOf(t), count: retryCountOf(t) } : null,
+					acceptedAt: t.acceptedAt ?? null,
+					acceptedBy: t.acceptedBy ?? null,
+					lastGate: t.lastGate ?? null,
+					gateRunCount: Number.isInteger(t.gateRunCount) ? t.gateRunCount : null
 				}));
 				return { ok: true, value: {
 					tasks,
@@ -3524,6 +3988,91 @@ async function renameQueueSessionForCancel(task) {
 					peakSource: peakSourceText(modeNow, windowSource),
 					debug: modeNow.debug
 				} };
+			}
+			case "away.get": {
+				await loadAway();
+				return { ok: true, value: { ...awayState } };
+			}
+			case "away.set": {
+				if (typeof payload?.on !== "boolean") return { ok: false, error: { code: "bad-request", message: "需要 on(布尔)" } };
+				const out = await mutateAway((cur) => ({ on: payload.on, since: payload.on ? (cur.on ? cur.since : new Date().toISOString()) : null, by: typeof payload.by === "string" ? payload.by : "rpc", note: typeof payload.note === "string" ? payload.note : null }));
+				appendDiag({ event: "away.set", on: out.on, by: out.by, note: out.note });
+				ctx.logger?.info?.(`dsh-taskqueue: [away] ${out.on ? "打开" : "关闭"} (by=${out.by})`);
+				return { ok: true, value: { ...out } };
+			}
+			case "plan.sign": {
+				const planId = payload?.planId;
+				const decision = payload?.decision === "reject" ? "reject" : "accept";
+				const reason = typeof payload?.reason === "string" ? payload.reason : "";
+				const by = typeof payload?.by === "string" ? payload.by : "human";
+				const plan = planId ? planOf(planId) : null;
+				if (!plan) return { ok: false, error: { code: "not-found", message: "planId 不存在" } };
+				const state = await readState();
+				const targets = state.tasks.filter((t) => t.planId === planId && t.status === MECH_STATUS.WAITING_HUMAN);
+				if (!targets.length) return { ok: false, error: { code: "no-pending-sign", message: "该计划没有待签收任务" } };
+				let signed = 0, rejected = 0;
+				const follows = [];
+				await mutateState((st) => {
+					for (const t of st.tasks) {
+						if (t.planId !== planId || t.status !== MECH_STATUS.WAITING_HUMAN) continue;
+						const d = decideSignOutcome(t, { decision, reason, by });
+						if (!d.ok) continue;
+						Object.assign(t, d.patch);
+						if (d.action === "signed") signed++;
+						else { rejected++; follows.push(t); }
+					}
+					return signed + rejected;
+				});
+				for (const t of follows) {
+					const agent = t.sessionId ? ctx.agents.get?.(t.sessionId) : null;
+					if (!agent) continue;
+					try { agent.followup(createUserMessage({ content: [{ type: "text", text: `[签收] 任务 #${t.id} 被拒签${reason ? `：${reason}` : ""}。请按拒签理由继续修正产物后结束回合；不要提问、不要修改判据。` }], source: { kind: "user" } })); } catch { /* ignore */ }
+				}
+				void mutatePlans((pc) => {
+					const p = pc.plans?.[planId];
+					if (!p) return pc;
+					const signs = Array.isArray(p.signs) ? p.signs.slice(-19) : [];
+					signs.push({ at: new Date().toISOString(), decision, reason, by, signed, rejected });
+					return { ...pc, plans: { ...pc.plans, [planId]: { ...p, signs, signedAt: decision === "accept" ? new Date().toISOString() : p.signedAt ?? null } } };
+				});
+				appendDiag({ event: "plan.sign", planId, decision, signed, rejected, by });
+				ctx.logger?.info?.(`dsh-taskqueue: [sign] 计划 ${planId} ${decision === "accept" ? "签收" : "拒签"} (signed=${signed}, rejected=${rejected})`);
+				return { ok: true, value: { planId, decision, signed, rejected } };
+			}
+			case "plan.import": {
+				const rt = await gateApi.ensureReady();
+				if (rt.status !== "ok") return { ok: false, error: { code: "gates-unavailable", message: `判据运行器不可用 (${rt.status}${rt.reason ? ": " + rt.reason : ""})` } };
+				const gateIds = new Set((rt.gates ?? []).map((g) => g.id));
+				const v = validatePlanSpec(payload?.plan, { gateIds });
+				if (!v.ok) return { ok: false, error: { code: "bad-plan", message: v.errors.join("; ") } };
+				const pc = await loadPlans();
+				const existing = pc.plans?.[v.spec.planId];
+				if (existing && existing.planHash !== v.planHash) return { ok: false, error: { code: "plan-conflict", message: "同 planId 已导入且 planHash 不同; 修改计划请换 planId" } };
+				const created = [];
+				await mutateState((state) => {
+					const tasksNew = makeTasksFromPlan(v.spec, { now: new Date().toISOString(), nextId: nextTaskId(state) });
+					for (const t of tasksNew) {
+						t.planHash = v.planHash;
+						t.preauth = { ok: t.release !== "sign", planHash: v.planHash, at: new Date().toISOString(), by: "plan-import" };
+					}
+					state.tasks.push(...tasksNew);
+					created.push(...tasksNew.map((t) => t.id));
+					return tasksNew.length;
+				});
+				await mutatePlans((cur) => ({ ...cur, plans: { ...cur.plans, [v.spec.planId]: { ...v.spec, planHash: v.planHash, importedAt: new Date().toISOString(), gateHashes: Object.fromEntries((rt.gates ?? []).map((g) => [g.id, g.sha256])), stageState: {} } } }));
+				appendDiag({ event: "plan.imported", planId: v.spec.planId, planHash: v.planHash, taskIds: created });
+				ctx.logger?.info?.(`dsh-taskqueue: [plans] 计划 ${v.spec.planId} 已导入 (${created.length} 阶段, planHash=${v.planHash.slice(0, 12)})`);
+				return { ok: true, value: { planId: v.spec.planId, planHash: v.planHash, taskIds: created } };
+			}
+			case "plan.list": {
+				const pc = await loadPlans();
+				return { ok: true, value: { plans: Object.values(pc.plans ?? {}).map((p) => planSummary(p, p)) } };
+			}
+			case "plan.get": {
+				const planId = payload?.planId;
+				const p = planId ? planOf(planId) : null;
+				if (!p) return { ok: false, error: { code: "not-found", message: "planId 不存在" } };
+				return { ok: true, value: planSummary(p, p) };
 			}
 			case "edit": {
 				const id = payload?.id;
@@ -3574,9 +4123,20 @@ async function renameQueueSessionForCancel(task) {
 					if (!t) return { ok: false, error: { code: "not-found", message: `未找到排队中的任务 #${id}` } };
 					if (hasContent) t.content = content;
 					if (hasTrigger) {
+						// v0.16.7（任务 #400）：待办（trigger=none）与有条件下发互转 —— 转正赋正式序列号；转待办撤号改草稿号。
+						const wasDraft = isDraftTask(t);
 						if (trigRes.trigger === "at") { t.scheduledAt = trigRes.at; delete t.trigger; }
 						else if (trigRes.trigger === "restart") { t.trigger = "restart"; delete t.scheduledAt; }
+						else if (trigRes.trigger === TRIGGER_NONE) {
+							delete t.scheduledAt; delete t.trigger;
+							t.trigger = TRIGGER_NONE;
+							if (Number.isInteger(t.id) && t.id > 0) t.id = nextDraftId(state); // 撤号（序列号空洞不回填）
+						}
 						else { delete t.trigger; delete t.scheduledAt; }
+						if (wasDraft && trigRes.trigger !== TRIGGER_NONE && trigRes.trigger !== null) {
+							delete t.trigger;
+							assignTaskSerial(state, t); // 待办指定下发条件 ⇒ 此刻才赋正式序列号
+						}
 						// 换触发方式 ⇒ 重复与推迟只对指定时间有意义，一并清掉（如实不残留死字段）
 						if (trigRes.trigger !== "at") { delete t.repeat; delete t.occurrence; delete t.skipped; delete t.seriesId; delete t.seriesTotal; delete t.seriesBaseAt; delete t.deferToOffpeak; }
 					}
@@ -3636,6 +4196,7 @@ async function renameQueueSessionForCancel(task) {
 					return { ok: true, value: {
 						id: t.id, content: t.content,
 						trigger: t.trigger ?? null, scheduledAt: t.scheduledAt ?? null,
+						draft: isDraftTask(t),
 						targetMode: normalizeTargetMode(t), sessionId: t.sessionId ?? null,
 						repeat: t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,
 						deferToOffpeak: t.deferToOffpeak === true,
@@ -3670,22 +4231,27 @@ async function renameQueueSessionForCancel(task) {
 					}
 					const settingsNow = (await readDispatchSettings()).settings;
 					const tmode = normalizeTargetMode(t);
+					// v0.16.7（任务 #400）：人工「立即派发」新建会话同样算「新建会话第一条派发」（尾部提示策略输入）
+					let freshSession = false;
 					if (tmode !== "session" && (tmode === "new_each" || !t.sessionId)) {
-						try { await ensureDispatchSession(state, t, settingsNow); }
+						try { const created = await ensureDispatchSession(state, t, settingsNow); freshSession = !!created; }
 						catch (err) { return { ok: false, error: { code: "session-create-failed", message: `创建任务会话失败: ${String(err?.message ?? err)}` } }; }
 					}
 					const agent = await findTargetAgent(state, t, settingsNow);
 					if (!agent) return { ok: false, error: { code: "unavailable", message: "任务绑定会话已离线且无兜底会话, 稍后再试" } };
 					// v0.16.0: 人工「立即派发」照常推进重复序列（历史/终态任务 force 重排不推进，避免复活已结束的序列）
-					await dispatchTask(state, t, agent, { force: true, settings: settingsNow, seriesAdvance: !wasTerminal });
+					await dispatchTask(state, t, agent, { force: true, settings: settingsNow, seriesAdvance: !wasTerminal, freshSession });
+					// v0.16.7（任务 #400）：待办任务派发时已赋正式序列号 ⇒ 卡片/回执按**赋号后的真实 id**
+					const realId = Number.isInteger(t.id) ? t.id : id;
 					// 段Q（#A117 §3 口径表 v3）：**面板按钮「立即派发」⇒ 独立卡**（唯一例外）。
 					appendQueueBanner(agent?.session, {
-						taskId: id,
-						title: `任务 #${id} 已派发`,
+						taskId: realId,
+						queueOrigin: "dispatch",
+						title: `任务 #${realId} 已派发`,
 						lines: [`内容: ${t.content}`, `派发到: ${shortSession(agent.id)}`],
 						uniq: true
 					});
-					return { ok: true, value: { id, text: `任务 #${id} 已立即派发到 ${shortSession(agent.id)}` } };
+					return { ok: true, value: { id: realId, text: `任务 #${realId} 已立即派发到 ${shortSession(agent.id)}` } };
 				});
 			}
 			case "editstart": {
@@ -3834,7 +4400,11 @@ async function renameQueueSessionForCancel(task) {
 					hostDefault: hostSel,
 					efforts: MODEL_EFFORTS,
 					modelSource: r.settings.model ? "file" : "host",
-					legacySchema: r.legacySchema ?? null
+					legacySchema: r.legacySchema ?? null,
+					// v0.16.7（任务 #400）：尾部重命名提示策略（off 默认 / newSessionFirst 仅新建会话第一条）
+					renameHintPolicy: r.settings.renameHintPolicy,
+					renameHintPolicies: RENAME_HINT_POLICIES,
+					renameHintPolicyDefault: RENAME_HINT_POLICY_DEFAULT
 				} };
 			}
 			case "config.set": {
@@ -3853,10 +4423,17 @@ async function renameQueueSessionForCancel(task) {
 					if (m.error) return { ok: false, error: { code: "bad-request", message: m.error } };
 					patch.model = m.model;
 				}
-				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "需要 prefix / suffix / templates / model 至少一项" } };
+				// v0.16.7（任务 #400）：尾部重命名提示策略
+				if (payload && Object.prototype.hasOwnProperty.call(payload, "renameHintPolicy")) {
+					if (!RENAME_HINT_POLICIES.includes(payload.renameHintPolicy)) {
+						return { ok: false, error: { code: "bad-request", message: `renameHintPolicy 必须是 ${RENAME_HINT_POLICIES.join(" / ")} 之一` } };
+					}
+					patch.renameHintPolicy = payload.renameHintPolicy;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "需要 prefix / suffix / templates / model / renameHintPolicy 至少一项" } };
 				const r = await writeDispatchSettings(patch);
 				if (!r.ok) return { ok: false, error: r.error };
-				void appendDiag({ event: "dispatch.settings-set", fields: Object.keys(patch), prefixLen: r.settings.prefix.length, suffixLen: r.settings.suffix.length, warnings: (r.warnings ?? []).length });
+				void appendDiag({ event: "dispatch.settings-set", fields: Object.keys(patch), prefixLen: r.settings.prefix.length, suffixLen: r.settings.suffix.length, renameHintPolicy: r.settings.renameHintPolicy, warnings: (r.warnings ?? []).length });
 				return { ok: true, value: {
 					settings: r.settings,
 					defaults: { ...DISPATCH_TEMPLATE_DEFAULTS },
@@ -3902,11 +4479,16 @@ async function renameQueueSessionForCancel(task) {
 					return { ok: false, error: { code: "bad-request", message: "deferToOffpeak 只对 trigger=at（指定时间）开放" } };
 				}
 				return await mutateState(async (state) => {
-					const id = nextTaskId(state);
+					// v0.16.7（任务 #400）：trigger=none ⇒ 待办（不占序列号；id 用负数草稿号，直到人工派发/指定条件才赋号）
+					const draft = trigRes.trigger === TRIGGER_NONE;
+					if (draft && (repeatRes.repeat || (hasDefer && payload.deferToOffpeak === true))) {
+						return { ok: false, error: { code: "bad-request", message: "待办任务（trigger=none）不能带 repeat / deferToOffpeak（先指定下发条件）" } };
+					}
+					const id = draft ? nextDraftId(state) : nextTaskId(state);
 					// 绑客户端传来的会话: 先查 live agent (有则走完整入队含转正/横幅), 无则仅绑会话 id
 					const agent = sessionId ? ctx.agents?.get?.(sessionId) ?? null : null;
 					const r = await enqueueTask({
-						state, id, content, at, when, agent, sessionId,
+						state, id, content, at, when, agent, sessionId, draft, userInitiated: true,
 						panelTarget: targetRes.target ? targetRes.target.mode : null,
 						targetMode: targetRes.target ? targetRes.target.mode : null,
 						repeat: repeatRes.repeat,
@@ -3936,6 +4518,7 @@ async function renameQueueSessionForCancel(task) {
 					// v0.8.4: 回传 engaged (blank 会话已发转正确认 turn) —— 客户端诊断用, 也可远程确证防串台机制生效
 					return { ok: true, value: {
 						id: r.id, when: r.when, engaged: r.engaged === true,
+						draft: draft === true,
 						targetMode: t ? normalizeTargetMode(t) : null,
 						repeat: t && t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,
 						deferToOffpeak: t ? t.deferToOffpeak === true : false,

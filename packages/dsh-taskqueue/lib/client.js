@@ -117,8 +117,22 @@ window.__ModuleLoader__.load({
 			tplSave: "保存文案",
 			tplReset: "恢复默认",
 			tplSaved: "✓ 文案已保存（下次派发生效）",
+			// ★任务 #400 批：补进主 NS 词典 —— 插件配置卡（cardT=NS）此前缺这些键，设置面板直显原始键名（用户截图）。
+			tplTypeTitle: "分类模板",
+			tplTypeHint: "留空 = 该字段回落到全局默认；三类模板只覆盖各自触发方式。",
+			"tplType.offpeak": "等低谷", "tplType.at": "指定时间", "tplType.restart": "重启后",
 			tplLoadFailed: "文案读取失败",
 			tplSaveFailed: "文案保存失败",
+			// v0.16.7（任务 #400）：尾部重命名提示策略
+			atPickerPlaceholder: "选择派发时间",
+			atPickerPickDate: "点日期后自动选择时间（不用手动输入）",
+			atPickerConfirm: "确定",
+			atPickerCancel: "取消",
+			renameHintTitle: "末尾重命名提示",
+			renameHintOn: "开（仅新建会话的第一条派发）",
+			renameHintOff: "关（默认，不追加）",
+			renameHintAria: "末尾重命名提示开关：开 = 只有新建会话的第一条派发在末尾追加重命名提示；关（默认）= 任何派发都不追加",
+			renameHintHint: "默认关：派发消息不追加全局结尾文案（默认即「请用 session_rename 重命名会话」提示）。开启后仅当任务新建了会话、且是该会话的第一条派发时追加；绑定已有会话、对话中入队的任务不追加。全局/类型级结尾文案统一受本开关控制；只有创建任务时手动覆写的任务级结尾文案优先级更高、照常派发。",
 			// ★批4 ②（`#A294` 用户裁「可以常显 放到设置里面」）：时段口径行**常显** —— 健康时也显示，
 			//   受限/未知时点名受限项 ＋「当前保守按高峰处理」（禁静默、禁"报 OK 而功能坏"）。
 			tierOk: "时段口径：正常 · %s",
@@ -190,8 +204,20 @@ window.__ModuleLoader__.load({
 			tplSave: "Save text",
 			tplReset: "Restore defaults",
 			tplSaved: "✓ Saved (applies on next dispatch)",
+			tplTypeTitle: "Per-type templates",
+			tplTypeHint: "Empty = fall back to the global default; each type template only overrides its own trigger.",
+			"tplType.offpeak": "Off-peak", "tplType.at": "Specific time", "tplType.restart": "After restart",
 			tplLoadFailed: "Failed to load text",
 			tplSaveFailed: "Failed to save text",
+			atPickerPlaceholder: "Pick a dispatch time",
+			atPickerPickDate: "Pick a date, then the hour/minute wheels open automatically",
+			atPickerConfirm: "OK",
+			atPickerCancel: "Cancel",
+			renameHintTitle: "Trailing rename hint",
+			renameHintOn: "On (first dispatch of a new session only)",
+			renameHintOff: "Off (default, append nothing)",
+			renameHintAria: "Trailing rename-hint switch: on = append the rename hint only to the first dispatch of a newly created session; off (default) = never append",
+			renameHintHint: "Off by default: dispatched messages do not append the global suffix (by default the \"use session_rename to rename this session\" hint). When on, it is appended only when the task created the session and this is that session\'s first dispatch. Tasks bound to existing sessions and tasks queued during a conversation are not affected. Global/type-level suffixes are governed by this switch; only a per-task suffix override (written when the task is created) takes precedence and is always dispatched.",
 			tierOk: "Hours: normal · %s",
 			tierDegraded: "Hours unknown; treated as peak for now (limited: %s)",
 			tierMissing: "Hours unknown; treated as peak for now (cost-tier not loaded: %s)",
@@ -876,6 +902,8 @@ window.__ModuleLoader__.load({
 			var [tpl, setTpl] = React.useState({ loaded: false, busy: false, prefix: "", suffix: "", defaults: null, limits: null, error: "", warnings: [], flash: false,
 				// v0.16.0: 三类模板 + 全局派发默认模型（null = 跟随宿主）
 				templates: { offpeak: { prefix: "", suffix: "" }, at: { prefix: "", suffix: "" }, restart: { prefix: "", suffix: "" } },
+				// v0.16.7（任务 #400）：尾部重命名提示策略（off 默认 / newSessionFirst 仅新建会话第一条）
+				renameHintPolicy: "off", renameHintBusy: false, renameHintFlash: false, renameHintError: "",
 				model: null, hostDefault: null, efforts: [], modelSource: "host", modelBusy: false, modelFlash: false, modelError: "" });
 			// v0.16.1: 全局派发默认模型的目录（与会话内模型菜单同源）
 			var catState = React.useState({ status: "idle", value: null, error: null });
@@ -910,6 +938,7 @@ window.__ModuleLoader__.load({
 								limits: res.value.limits || null,
 								templates: { offpeak: normType(tmpl.offpeak), at: normType(tmpl.at), restart: normType(tmpl.restart) },
 								model: mdl,
+								renameHintPolicy: s.renameHintPolicy === "newSessionFirst" ? "newSessionFirst" : "off",
 								hostDefault: res.value.hostDefault || null,
 								efforts: Array.isArray(res.value.efforts) ? res.value.efforts : ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
 								modelSource: res.value.modelSource || (mdl ? "file" : "host"),
@@ -976,6 +1005,20 @@ window.__ModuleLoader__.load({
 						setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: false, modelError: t("tplSaveFailed") + ": " + String((res && res.error && res.error.message) || "unknown") }); });
 					}
 				}, function (err) { setTpl(function (prev) { return Object.assign({}, prev, { modelBusy: false, modelError: t("tplSaveFailed") + ": " + String((err && err.message) || err) }); }); });
+			}
+			/** v0.16.7（任务 #400）：尾部重命名提示策略开关 —— 立即保存（off 默认 / newSessionFirst 仅新建会话第一条）。 */
+			function toggleRenameHint() {
+				if (tpl.renameHintBusy || tpl.renameHintPolicy === undefined || typeof props.setDispatchConfig !== "function") return;
+				var next = tpl.renameHintPolicy === "newSessionFirst" ? "off" : "newSessionFirst";
+				setTpl(function (prev) { return Object.assign({}, prev, { renameHintBusy: true, renameHintError: "", renameHintFlash: false }); });
+				props.setDispatchConfig({ renameHintPolicy: next }).then(function (res) {
+					if (res && res.ok && res.value) {
+						var sv = (res.value && res.value.settings) || {};
+						setTpl(function (prev) { return Object.assign({}, prev, { renameHintBusy: false, renameHintFlash: true, renameHintPolicy: sv.renameHintPolicy === "newSessionFirst" ? "newSessionFirst" : "off" }); });
+					} else {
+						setTpl(function (prev) { return Object.assign({}, prev, { renameHintBusy: false, renameHintError: t("tplSaveFailed") + ": " + String((res && res.error && res.error.message) || "unknown") }); });
+					}
+				}, function (err) { setTpl(function (prev) { return Object.assign({}, prev, { renameHintBusy: false, renameHintError: t("tplSaveFailed") + ": " + String((err && err.message) || err) }); }); });
 			}
 			function saveTpl() {
 				if (tpl.busy || typeof props.setDispatchConfig !== "function") return;
@@ -1200,6 +1243,27 @@ window.__ModuleLoader__.load({
 						React.createElement("div", { className: "dsh-tq-tpl-actions", key: "type-actions" }, [
 							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "tpl-save", disabled: tpl.busy || !tpl.loaded, onClick: saveTpl, key: "save" }, t("tplSave"))
 						])
+					]),
+					// v0.16.7（任务 #400）: 末尾重命名提示策略（默认关；开 = 仅新建会话的第一条派发追加）
+					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "rename-hint", key: "rename-hint" }, [
+						React.createElement("b", { key: "rh-t", style: { fontSize: "13px", fontWeight: 500 } }, t("renameHintTitle")),
+						React.createElement("div", { className: "dsh-tq-mode-row", key: "rh-row" }, [
+							React.createElement("b", null, (tpl.renameHintPolicy === "newSessionFirst" ? t("renameHintOn") : t("renameHintOff"))),
+							React.createElement("button", {
+								type: "button",
+								className: "dsh-tq-switch",
+								"data-tq": "rename-hint-switch",
+								role: "switch",
+								"aria-checked": tpl.renameHintPolicy === "newSessionFirst" ? "true" : "false",
+								"aria-label": t("renameHintAria"),
+								"data-on": tpl.renameHintPolicy === "newSessionFirst" ? "true" : "false",
+								disabled: tpl.renameHintBusy === true || tpl.loaded !== true,
+								onClick: toggleRenameHint
+							})
+						]),
+						React.createElement("p", { className: "dsh-tq-hint", key: "rh-h" }, t("renameHintHint")),
+						tpl.renameHintFlash ? React.createElement("p", { className: "dsh-tq-hint", "data-tq": "rename-hint-flash", key: "rh-ok" }, t("saved")) : null,
+						tpl.renameHintError ? React.createElement("p", { className: "dsh-tq-tpl-msg", "data-tq": "rename-hint-error", "data-state": "err", key: "rh-err" }, tpl.renameHintError) : null
 					]),
 					// v0.16.0: 全局派发默认模型（默认跟随宿主新会话默认，可固定，可一键恢复跟随）
 					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "dispatch-model", key: "dispatch-model" }, [
@@ -1449,7 +1513,7 @@ window.__ModuleLoader__.load({
 			"tasks.edit": "编辑", "tasks.cancel": "取消", "tasks.run": "立即派发", "tasks.save": "保存", "tasks.cancelEdit": "取消编辑",
 			"tasks.cond": "运行条件", "tasks.target": "目标会话", "tasks.created": "创建", "tasks.contentLabel": "任务内容",
 			"tasks.editHint": "保存后按新条件重新排队（只对排队中的任务开放）",
-			"tasks.cond.offpeak": "等低谷自动派发", "tasks.cond.at": "指定时间", "tasks.cond.restart": "容器重启后",
+			"tasks.cond.offpeak": "等低谷自动派发", "tasks.cond.at": "指定时间", "tasks.cond.restart": "容器重启后", "tasks.cond.none": "暂不下发（待办）",
 			"tasks.newSession": "新建会话", "tasks.pickSession": "复用已有会话", "tasks.pendingCreated": "待创建（到点派发时建）",
 			"tasks.ownedSession": "队列会话", "tasks.waiting": "排队中", "tasks.offpeak": "等低谷", "tasks.sentQueue": "已派发 · 排队发送中",
 			"new.title": "新建任务", "new.contentPlaceholder": "到点后作为一条用户消息派发给目标会话…",
@@ -1505,7 +1569,7 @@ window.__ModuleLoader__.load({
 			"tasks.edit": "Edit", "tasks.cancel": "Cancel", "tasks.run": "Run now", "tasks.save": "Save", "tasks.cancelEdit": "Discard",
 			"tasks.cond": "Condition", "tasks.target": "Target", "tasks.created": "Created", "tasks.contentLabel": "Task content",
 			"tasks.editHint": "Saving re-queues the task with the new condition (pending tasks only)",
-			"tasks.cond.offpeak": "Next off-peak", "tasks.cond.at": "Specific time", "tasks.cond.restart": "After container restart",
+			"tasks.cond.offpeak": "Next off-peak", "tasks.cond.at": "Specific time", "tasks.cond.restart": "After container restart", "tasks.cond.none": "No condition (todo)",
 			"tasks.newSession": "New session", "tasks.pickSession": "Existing session", "tasks.pendingCreated": "to be created at dispatch",
 			"tasks.ownedSession": "queue session", "tasks.waiting": "Queued", "tasks.offpeak": "off-peak", "tasks.sentQueue": "Dispatched · in inbox",
 			"new.title": "New task", "new.contentPlaceholder": "Delivered as a user message when due…",
@@ -1594,6 +1658,27 @@ PP_CSS += [
 			".dsh-tq-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}",
 			".dsh-tq-pbtn{box-sizing:border-box;height:30px;padding:0 12px;border-radius:8px;border:1px solid color-mix(in srgb,light-dark(#007b98,#09a1c5) 55%,transparent);background:color-mix(in srgb,light-dark(#007b98,#09a1c5) 16%,transparent);color:light-dark(#00657d,#8fe3f2);font:inherit;font-size:12.5px;cursor:pointer}",
 			".dsh-tq-input{box-sizing:border-box;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:var(--dsw-alias-bg-module-platform,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:12.5px;min-width:0}",
+			// v0.16.7（任务 #400）：派发时间圆盘选择器（月历 + 时/分滚轮）
+			".dsh-tq-dtp{position:relative;display:inline-flex;min-width:0}",
+			".dsh-tq-dtp-btn{cursor:pointer;text-align:left;min-width:158px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			".dsh-tq-dtp-pop{box-sizing:border-box;width:292px;max-width:calc(100vw - 16px);padding:10px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:var(--dsw-alias-bg-module-platform,#fff);box-shadow:0 8px 28px rgba(0,0,0,.18);color:var(--dsw-alias-label-primary,#0f1115);font-size:13px}",
+			".dsh-tq-dtp-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}",
+			".dsh-tq-dtp-nav{appearance:none;border:0;background:transparent;color:inherit;font-size:18px;line-height:1;width:30px;height:30px;border-radius:8px;cursor:pointer}",
+			".dsh-tq-dtp-nav:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06))}",
+			".dsh-tq-dtp-nav.ghost{visibility:hidden}",
+			".dsh-tq-dtp-title{font-weight:600;font-variant-numeric:tabular-nums}",
+			".dsh-tq-dtp-week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;color:var(--dsw-alias-label-tertiary,#6b7280);font-size:11px;text-align:center;margin-bottom:2px}",
+			".dsh-tq-dtp-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}",
+			".dsh-tq-dtp-cell{appearance:none;border:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums;height:30px;border-radius:8px;cursor:pointer}",
+			".dsh-tq-dtp-cell:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06))}",
+			".dsh-tq-dtp-cell.empty{pointer-events:none}",
+			".dsh-tq-dtp-cell.sel{background:var(--dsh-tq-accent,#4f46e5);color:#fff}",
+			".dsh-tq-dtp-wheels{display:flex;gap:6px;height:196px}",
+			".dsh-tq-dtp-col{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding:2px;border-radius:10px;background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}",
+			".dsh-tq-dtp-time-item{appearance:none;border:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums;flex:none;height:30px;border-radius:8px;cursor:pointer;text-align:center}",
+			".dsh-tq-dtp-time-item:hover{background:var(--dsw-alias-interactive-bg-hover-solid,rgba(0,0,0,.08))}",
+			".dsh-tq-dtp-time-item.sel{background:var(--dsh-tq-accent,#4f46e5);color:#fff}",
+			".dsh-tq-dtp-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}",
 			".dsh-tq-search{flex:1 1 180px;max-width:300px}",
 			".dsh-tq-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}",
 			".dsh-tq-chip{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:transparent;color:var(--dsw-alias-label-secondary,#61666b);border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}",
@@ -1728,6 +1813,7 @@ PP_CSS += [
 		}
 		function tqTagOf(task) {
 			if (task.status === "pending") {
+				if (task.trigger === "none" || (typeof task.id === "number" && task.id < 0)) return { tone: "draft", text: "待办 · 未设条件" };
 				if (task.trigger === "restart") return { tone: "restart", text: task.whenText === "重启后 · 待派发" ? "待派发 · 重启后" : "等待容器重启" };
 				if (task.scheduledAt) return { tone: "time", text: "等待指定时间" };
 				return { tone: "wait", text: "排队中 · 等低谷" };
@@ -1760,6 +1846,7 @@ PP_CSS += [
 			return text;
 		}
 		function tqCondText(task, t) {
+			if (task.trigger === "none" || (typeof task.id === "number" && task.id < 0)) return "未设下发条件（待办）";
 			if (task.trigger === "restart") return "容器重启后";
 			if (task.scheduledAt) {
 				var text = "指定时间 · " + tqTime(task.scheduledAt);
@@ -1949,13 +2036,95 @@ PP_CSS += [
 		}
 
 		// v0.16.0: 任务表单（新建/编辑共用）—— 三态目标 / 重复 / 推迟 / 模型 / 模板
+		// ═════════════════════════════════════════════════════════════════════════
+		// v0.16.7（任务 #400）：派发时间「圆盘」选择器
+		//   用户口径：设置派发时间时要有时间圆盘，点完日期后自动进入时间选择，不要手动输入时间。
+		//   交互：按钮显示当前值 → 点开弹出「月历」；点日期 ⇒ 自动切到「时/分滚轮」；
+		//   点分钟即确认回填（也可点「确定」）；Esc/点外关闭。值格式 `YYYY-MM-DDTHH:mm`（同 datetime-local）。
+		// ═════════════════════════════════════════════════════════════════════════
+		function tqAtParts(value) {
+			var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(value || ""));
+			if (!m) return null;
+			return { y: Number(m[1]), mon: Number(m[2]) - 1, day: Number(m[3]), hh: Number(m[4]), mm: Number(m[5]) };
+		}
+		function tqPad2n(n) { return (n < 10 ? "0" : "") + n; }
+		function tqAtFmt(p) { return p.y + "-" + tqPad2n(p.mon + 1) + "-" + tqPad2n(p.day) + "T" + tqPad2n(p.hh) + ":" + tqPad2n(p.mm); }
+		function tqAtText(value) { var p = tqAtParts(value); return p ? (p.y + "-" + tqPad2n(p.mon + 1) + "-" + tqPad2n(p.day) + " " + tqPad2n(p.hh) + ":" + tqPad2n(p.mm)) : ""; }
+		function tqAtDefaultParts() {
+			var d = new Date(Date.now() + 60 * 60 * 1000);
+			d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+			return { y: d.getFullYear(), mon: d.getMonth(), day: d.getDate(), hh: d.getHours(), mm: d.getMinutes() };
+		}
+		/** v0.16.7：圆盘选择器的状态（纯数据；由 TaskQueuePanel 的 ui 持有，避免嵌套组件 hooks 依赖） */
+		function tqAtPickerState(value) {
+			var p = tqAtParts(value) || tqAtDefaultParts();
+			return { open: false, mode: "date", draft: p, view: { y: p.y, mon: p.mon } };
+		}
+		function tqAtDaysInMonth(y, mon) { return new Date(y, mon + 1, 0).getDate(); }
+		function tqAtFirstWeekday(y, mon) { return new Date(y, mon, 1).getDay(); }
+		/** v0.16.7：渲染「圆盘」选择器（**纯函数**，返回元素树；状态由调用方持有 —— 离线 harness 也能真渲染）。
+		 *  pk = tqAtPickerState(...)；act = { open, month, day, hour, minute, back, cancel, confirm } 回调。 */
+		function tqAtPickerView(pk, value, t, act) {
+			var draft = pk.draft;
+			var tree = [];
+			if (pk.mode === "date") {
+				var dim = tqAtDaysInMonth(pk.view.y, pk.view.mon);
+				var startWd = tqAtFirstWeekday(pk.view.y, pk.view.mon);
+				var cells = [];
+				for (var i = 0; i < startWd; i++) cells.push(h("span", { key: "sp" + i, className: "dsh-tq-dtp-cell empty" }));
+				for (var day = 1; day <= dim; day++) {
+					(function (dayNum) {
+						var sel = draft.y === pk.view.y && draft.mon === pk.view.mon && draft.day === dayNum;
+						cells.push(h("button", { key: "d" + dayNum, type: "button", className: "dsh-tq-dtp-cell" + (sel ? " sel" : ""), "data-tq": "at-day-" + dayNum, onClick: function () { act.day(dayNum); } }, String(dayNum)));
+					})(day);
+				}
+				tree = [
+					h("div", { className: "dsh-tq-dtp-head", key: "hd" }, [
+						h("button", { key: "p", type: "button", className: "dsh-tq-dtp-nav", "data-tq": "at-prev-month", onClick: function () { act.month(-1); } }, "‹"),
+						h("span", { key: "tt", className: "dsh-tq-dtp-title" }, pk.view.y + " 年 " + tqPad2n(pk.view.mon + 1) + " 月"),
+						h("button", { key: "n", type: "button", className: "dsh-tq-dtp-nav", "data-tq": "at-next-month", onClick: function () { act.month(1); } }, "›")
+					]),
+					h("div", { className: "dsh-tq-dtp-week", key: "wk" }, ["日", "一", "二", "三", "四", "五", "六"].map(function (w, wi) { return h("span", { key: "w" + wi }, w); })),
+					h("div", { className: "dsh-tq-dtp-grid", key: "gd", "data-tq": "at-calendar" }, cells),
+					h("p", { className: "dsh-tq-hint", key: "hint" }, t ? t("atPickerPickDate") : "点日期后自动选择时间")
+				];
+			} else {
+				var hours = [], mins = [];
+				for (var hh = 0; hh < 24; hh++) {
+					(function (hv) { hours.push(h("button", { key: "h" + hv, type: "button", className: "dsh-tq-dtp-time-item" + (draft.hh === hv ? " sel" : ""), "data-tq": "at-hour-" + hv, onClick: function () { act.hour(hv); } }, tqPad2n(hv) + ":")); })(hh);
+				}
+				for (var mm = 0; mm < 60; mm++) {
+					(function (mv) { mins.push(h("button", { key: "m" + mv, type: "button", className: "dsh-tq-dtp-time-item" + (draft.mm === mv ? " sel" : ""), "data-tq": "at-minute-" + mv, onClick: function () { act.minute(mv); } }, ":" + tqPad2n(mv))); })(mm);
+				}
+				tree = [
+					h("div", { className: "dsh-tq-dtp-head", key: "hd2" }, [
+						h("button", { key: "b", type: "button", className: "dsh-tq-dtp-nav", "data-tq": "at-back-date", onClick: function () { act.back(); } }, "‹"),
+						h("span", { key: "tt2", className: "dsh-tq-dtp-title" }, tqPad2n(draft.mon + 1) + "-" + tqPad2n(draft.day) + " " + tqPad2n(draft.hh) + ":" + tqPad2n(draft.mm)),
+						h("button", { key: "c", type: "button", className: "dsh-tq-dtp-nav ghost", "data-tq": "at-cancel", onClick: function () { act.cancel(); } }, "×")
+					]),
+					h("div", { className: "dsh-tq-dtp-wheels", key: "wh", "data-tq": "at-wheel" }, [
+						h("div", { key: "hcol", className: "dsh-tq-dtp-col", "data-tq": "at-hour-col" }, hours),
+						h("div", { key: "mcol", className: "dsh-tq-dtp-col", "data-tq": "at-minute-col" }, mins)
+					]),
+					h("div", { className: "dsh-tq-dtp-actions", key: "ac" }, [
+						h("button", { key: "ok", type: "button", className: "dsh-tq-pbtn", "data-tq": "at-confirm", onClick: function () { act.confirm(); } }, t ? t("atPickerConfirm") : "确定"),
+						h("button", { key: "c2", type: "button", className: "dsh-tq-act", "data-tq": "at-cancel2", onClick: function () { act.cancel(); } }, t ? t("atPickerCancel") : "取消")
+					])
+				];
+			}
+			return h("div", { className: "dsh-tq-dtp", "data-tq": "at-picker" }, [
+				h("button", { key: "btn", type: "button", className: "dsh-tq-input dsh-tq-dtp-btn", "data-tq": "at-input", "aria-haspopup": "dialog", "aria-expanded": pk.open ? "true" : "false", onClick: function () { act.open(); } }, tqAtText(value) || (t ? t("atPickerPlaceholder") : "选择派发时间")),
+				pk.open ? h("div", { key: "pop", className: "dsh-tq-dtp-pop", role: "dialog", "data-tq": "at-picker-pop", "data-tq-mode": pk.mode, style: { position: "fixed", left: "12px", top: "80px", zIndex: 1200 } }, tree) : null
+			]);
+		}
 		function tqTaskForm(task) {
 			var rep = tqRepeatParts(task && task.repeat);
 			var tpl = (task && task.template) || {};
 			var model = (task && task.model) || {};
 			return {
 				content: (task && task.content) || "",
-				trigger: task && task.trigger === "restart" ? "restart" : (task && task.scheduledAt ? "at" : "offpeak"),
+				// v0.16.7（任务 #400）：trigger=none = 待办（无下发条件）
+				trigger: task && task.trigger === "none" ? "none" : (task && task.trigger === "restart" ? "restart" : (task && task.scheduledAt ? "at" : "offpeak")),
 				at: tqLocalInput(task && task.scheduledAt),
 				targetMode: task ? tqTargetModeOf(task) : "new_once",
 				sessionId: (task && task.sessionId) || null,
@@ -1976,6 +2145,7 @@ PP_CSS += [
 		}
 		function tqPayloadFromForm(f) {
 			var out = { content: String(f.content || "").trim(), trigger: f.trigger };
+			if (f.trigger === "none") { out.trigger = "none"; out.at = undefined; }
 			if (f.trigger === "at") out.at = String(f.at || "").replace("T", " ");
 			out.target = f.targetMode === "session" ? { mode: "session", sessionId: f.sessionId } : { mode: f.targetMode === "new_each" ? "new_each" : "new_once" };
 			var provider = String(f.modelProvider || "").trim();
@@ -2008,7 +2178,7 @@ PP_CSS += [
 
 		function TaskQueuePanel(props) {
 			var t = props.pageT || props.t;
-			var uiState = React.useState({ loading: true, error: null, value: null, query: "", filter: "all", size: 20, shown: 20, editing: null, modal: null, form: null, pick: null, cancel: null, busy: false, toast: "" });
+			var uiState = React.useState({ loading: true, error: null, value: null, query: "", filter: "all", size: 20, shown: 20, editing: null, modal: null, form: null, pick: null, cancel: null, busy: false, toast: "", atPicker: null });
 			var ui = uiState[0];
 			function upd(patch) {
 				uiState[1](function (prev) { return Object.assign({}, prev, typeof patch === "function" ? patch(prev) : patch); });
@@ -2176,7 +2346,7 @@ PP_CSS += [
 				return h("div", { className: "dsh-tq-row" + (editing ? " editing" : ""), key: task.id, "data-task-id": task.id }, [
 					h("div", { className: "dsh-tq-row-top", key: "top" }, [
 						h("span", { className: "dsh-tq-tag dsh-tq-tag-" + tag.tone, key: "tag" }, tag.text),
-						h("span", { className: "dsh-tq-rid", key: "id" }, "#" + task.id),
+						h("span", { className: "dsh-tq-rid", key: "id" }, (typeof task.id === "number" && task.id < 0) ? "待办" : "#" + task.id),
 						h("div", { className: "dsh-tq-content" + (editing ? " hide" : ""), key: "ct" }, String(task.content || "")),
 						acts.length ? h("div", { className: "dsh-tq-acts", key: "acts" }, acts) : null
 					]),
@@ -2190,6 +2360,35 @@ PP_CSS += [
 					editing ? renderEditor() : null
 				]);
 			}
+			/** v0.16.7（任务 #400）：圆盘选择器视图 + 交互（状态放 ui.atPicker，纯视图见 tqAtPickerView） */
+			function renderAtPicker(f, setF, mode) {
+				var pk = (ui.atPicker && ui.atPicker.owner === mode) ? ui.atPicker : tqAtPickerState(f.at);
+				function put(next) { upd({ atPicker: Object.assign({ owner: mode }, next) }); }
+				function close() { upd({ atPicker: null }); }
+				function commit(p) { setF({ at: tqAtFmt(p || pk.draft) }); close(); }
+				var act = {
+					open: function () { put(Object.assign({}, tqAtPickerState(f.at), { open: true })); },
+					month: function (delta) {
+						var m = pk.view.mon + delta, y = pk.view.y;
+						if (m < 0) { m = 11; y -= 1; } else if (m > 11) { m = 0; y += 1; }
+						put(Object.assign({}, pk, { view: { y: y, mon: m } }));
+					},
+					day: function (dayNum) {
+						// 点完日期 ⇒ 自动进入时间圆盘
+						put(Object.assign({}, pk, { draft: { y: pk.view.y, mon: pk.view.mon, day: dayNum, hh: pk.draft.hh, mm: pk.draft.mm }, mode: "time" }));
+					},
+					back: function () { put(Object.assign({}, pk, { mode: "date" })); },
+					hour: function (hv) { put(Object.assign({}, pk, { draft: { y: pk.draft.y, mon: pk.draft.mon, day: pk.draft.day, hh: hv, mm: pk.draft.mm } })); },
+					minute: function (mv) {
+						var next = { y: pk.draft.y, mon: pk.draft.mon, day: pk.draft.day, hh: pk.draft.hh, mm: mv };
+						put(Object.assign({}, pk, { draft: next }));
+						commit(next);
+					},
+					confirm: function () { commit(pk.draft); },
+					cancel: close
+				};
+				return tqAtPickerView(pk, f.at, t, act);
+			}
 			/** v0.16.0: 新建/编辑共用字段（三态目标 / 重复 / 推迟 / 模型 / 模板） */
 			function renderTaskFields(f, setF, mode) {
 				var nodes = [];
@@ -2197,13 +2396,15 @@ PP_CSS += [
 					h("span", { key: "l" }, t("tasks.contentLabel")),
 					h("textarea", { key: "ta", placeholder: mode === "new" ? t("new.contentPlaceholder") : undefined, value: f.content || "", onChange: function (e) { setF({ content: e.target.value }); } })
 				]));
-				var optDefs = [["offpeak", t("tasks.cond.offpeak")], ["at", t("tasks.cond.at")], ["restart", t("tasks.cond.restart")]];
+				// v0.16.7（任务 #400）：第四种条件 = 暂不下发（待办，不占序列号，可稍后指定条件或立即派发）
+				var optDefs = [["offpeak", t("tasks.cond.offpeak")], ["at", t("tasks.cond.at")], ["restart", t("tasks.cond.restart")], ["none", t("tasks.cond.none")]];
 				nodes.push(h("div", { className: "dsh-tq-field", key: "tr" }, [
 					h("span", { key: "l" }, mode === "new" ? t("new.triggerLabel") : t("tasks.cond")),
 					h("div", { className: "dsh-tq-opts", key: "o" }, optDefs.map(function (d) {
 						return h("button", { key: d[0], type: "button", className: "dsh-tq-opt", "data-tq": "trigger-" + d[0], title: d[0] === "at" ? t("new.triggerAtDesc") : undefined, "aria-pressed": f.trigger === d[0] ? "true" : "false", onClick: function () { setF({ trigger: d[0] }); } }, d[1]);
 					})),
-					f.trigger === "at" ? h("input", { key: "at", type: "datetime-local", className: "dsh-tq-input", "data-tq": "at-input", value: f.at || "", onChange: function (e) { setF({ at: e.target.value }); } }) : null
+					// v0.16.7（任务 #400）：时间改用「圆盘」选择器（点日期后自动进入时/分滚轮，不手输）
+					f.trigger === "at" ? renderAtPicker(f, setF, mode) : null
 				]));
 				// 重复（只对指定时间开放）+ 推迟开关与后果说明（常显）
 				if (f.trigger === "at") {
@@ -2535,10 +2736,17 @@ PP_CSS += [
 			//   卡片动作（setEnabled/setPause/setAutoPeakPause/getDispatchConfig/setDispatchConfig/refreshStatus）全缺
 			//   ⇒ 独立页上三个开关点了抛 TypeError（无声失效）、派发文案输入框空白。
 			//   `cardT` = 绑定完整 NS 词典的翻译；卡片注册的槽 locale 在独立页是 PANEL_NS（只有页壳键）⇒ 卡内必须用 cardT。
+			// ★任务 #400 批（用户现场）：插件配置卡（cardT=主 NS 词典）此前缺 PANEL 词典里的键（model*/tplType* 直显键名）。
+			//   改为**组合回退**：NS 查不到 ⇒ 回退 PANEL_NS，一次性覆盖所有共享键，避免逐个补漏。
+			var tCard = function (key) {
+				try { var v = t(key); if (v !== key) return v; } catch (e0) { /* 忽略 */ }
+				try { var v2 = ctx.locale.bind(PANEL_NS)(key); if (v2 !== key) return v2; } catch (e1) { /* 忽略 */ }
+				return key;
+			};
 			var cardInjected = function () {
 				return {
 					hooks: { taskQueue: controller.store },
-					cardT: t, // 完整 NS 词典（zh/en）
+					cardT: tCard, // 完整 NS 词典（zh/en）＋ PANEL 词典回退
 					setEnabled: controller.setEnabled,
 					setPause: controller.setPause, // v0.9.0: 设置卡里的高峰暂停开关 (同一 RPC)
 					setAutoPeakPause: controller.setAutoPeakPause, // v0.13.2 (d.4)
