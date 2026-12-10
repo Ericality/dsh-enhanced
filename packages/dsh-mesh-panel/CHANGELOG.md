@@ -2,6 +2,20 @@
 
 本文件记录 @ericality/dsh-mesh-panel 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.6.5] - 2026-12-10
+
+### 修复
+- 中继套接字收口：对端发出 FIN 后再写会触发 Node 的 writeAfterFIN，旧代码只在一侧 socket 挂 error 监听，管道另一侧（到对端的 TLS upSocket）未捕获的 EPIPE 会冒到宿主进程顶层，导致 dsh web 退出、容器被 unless-stopped 整体重启（2026-12-10 生产 21:28、21:32 两次，正在执行的 agent 会话被中断）。三处升级分支（GUI 前缀中继、本机回环中继、本机 GUI 反代）统一改为：写前判可写、写头 try/catch、两侧挂 error/close、带背压的桥梁替代裸 pipe，并对处理函数整体加兜底。
+- 事件流不再被空闲超时掐断：GUI 前缀中继识别到 text/event-stream 响应即清除 15s 空闲超时。旧行为会让窗口插件事件流周期性断开（生产表现：窗口先不再更新、显示正在重新连接）。
+- 升级握手后清除 ClientRequest/socket 的空闲超时，避免已升级连接被遗留计时器影响。
+- 响应侧补齐安全写法：relay 处理的 res.writeHead/end 统一走不抛错封装，客户端中途断开不再可能把异常抛进宿主。
+- 版本读数对齐：包内 VERSION 与客户端 CLIENT_VERSION 同步 0.6.5。
+
+## [0.6.4] - 2026-12-08
+
+### 修复
+- **内部 VERSION 常量对齐 package.json（0.6.2→0.6.4）**：0.6.2 未随包升版，自我上报版本过期（host-compat 面板版本读数失准）；修正后版本读数一致（业务代码零改动）。
+
 ## [0.6.3] - 2026-12-08
 
 ### 变更

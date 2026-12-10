@@ -26,7 +26,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.84   # 可选：�
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.5 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问 | 0.4.0 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.27 |
-| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.3 |
+| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.5 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.6 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.11.84 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.0 |

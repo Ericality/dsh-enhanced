@@ -40,7 +40,7 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.6.2";
+const VERSION = "0.6.5"; // 0.6.5：中继套接字收口（对端断开后的未捕获 EPIPE 拖垮宿主，2026-12-10 事故）
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
 const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.set-settings"];
@@ -832,31 +832,24 @@ function proxyHttp(req, res) {
 	go(false);
 }
 function proxyUpgrade(req, socket, head) {
+	if (!socketWritable(socket)) return;
+	socket.on("error", () => {});
 	exchangeGuiCookie(false).then((cookie) => {
 		const headers = upstreamHeaders(req, cookie);
 		headers.connection = "Upgrade";
 		headers.upgrade = req.headers.upgrade || "websocket";
 		const up = http.request({ host: "127.0.0.1", port: guiPort(), path: req.url, method: "GET", headers }, (upRes) => {
-			socket.write(`HTTP/1.1 ${upRes.statusCode || 502} ${upRes.statusMessage || "OK"}\r\n`);
-			for (const [k, v] of Object.entries(upRes.headers)) {
-				if (k === "set-cookie") continue;
-				if (Array.isArray(v)) for (const x of v) socket.write(`${k}: ${x}\r\n`);
-				else socket.write(`${k}: ${v}\r\n`);
-			}
-			socket.write("\r\n");
-			upRes.pipe(socket); socket.pipe(upRes);
+			upRes.on("error", () => { try { socket.destroy(); } catch {} });
+			if (!socketWriteHead(socket, `HTTP/1.1 ${upRes.statusCode || 502} ${upRes.statusMessage || "OK"}\r\n`, upRes.headers)) { try { upRes.destroy(); } catch {} return; }
+			bridgeSockets(upRes, socket, "gui-proxy");
 		});
 		up.on("upgrade", (upRes, upSocket, upHead) => {
-			socket.write(`HTTP/1.1 101 ${upRes.statusMessage || "Switching Protocols"}\r\n`);
-			for (const [k, v] of Object.entries(upRes.headers)) {
-				if (k === "set-cookie") continue;
-				if (Array.isArray(v)) for (const x of v) socket.write(`${k}: ${x}\r\n`);
-				else socket.write(`${k}: ${v}\r\n`);
-			}
-			socket.write("\r\n");
-			if (upHead && upHead.length) socket.write(upHead);
-			if (head && head.length) upSocket.write(head);
-			upSocket.pipe(socket); socket.pipe(upSocket);
+			upSocket.on("error", () => { try { socket.destroy(); } catch {} });
+			try { up.setTimeout(0); upSocket.setTimeout(0); } catch {}
+			if (!socketWriteHead(socket, `HTTP/1.1 101 ${upRes.statusMessage || "Switching Protocols"}\r\n`, upRes.headers)) { try { socket.destroy(); } catch {} try { upSocket.destroy(); } catch {} return; }
+			if (upHead && upHead.length) safeSocketWrite(socket, upHead);
+			if (head && head.length) safeSocketWrite(upSocket, head);
+			bridgeSockets(socket, upSocket, "gui-proxy");
 		});
 		up.on("error", () => socket.destroy());
 		up.end();
@@ -2094,6 +2087,74 @@ const relayLogAdd = meshLogLine;
 const relayUpgrades = new Map();
 let relayRetryAt = 0;
 
+/* ---------------- 中继套接字安全收口（0.6.5） ----------------
+ * 背景：2026-12-10 生产容器两次自动重启的根因——Node 在对端发出 FIN 后会把 socket.write
+ * 换成 writeAfterFIN；此时再写不抛同步错，而是 destroy(EPIPE) 并异步 emit('error')。
+ * 旧代码只在一侧 socket 挂 error 监听，管道另一侧（典型是到对端的 TLS upSocket）没有监听，
+ * 未捕获的 'error' 冒到宿主顶层（dsh: fatal uncaught exception）把整个容器带走。
+ * 收口三原则：写前判可写、写时 try/catch、桥接两侧都挂 error/close；用带背压的桥替代裸 pipe。
+ */
+function socketWritable(socket) {
+	try {
+		if (!socket) return false;
+		if (socket.destroyed) return false;
+		if (socket.writable === false) return false;
+		if (socket.writableEnded) return false;
+		return true;
+	} catch { return false; }
+}
+function safeSocketWrite(socket, chunk) {
+	if (chunk === undefined || chunk === null) return true;
+	if (!socketWritable(socket)) return false;
+	try { socket.write(chunk); return true; } catch { return false; }
+}
+/** 写 HTTP 响应头到裸套接字（升级握手用）；任一步不可写即返回 false，绝不抛。 */
+function socketWriteHead(socket, statusLine, headers) {
+	if (!safeSocketWrite(socket, statusLine)) return false;
+	for (const [k, v] of Object.entries(headers || {})) {
+		if (String(k).toLowerCase() === "set-cookie") continue;
+		if (Array.isArray(v)) { for (const x of v) if (!safeSocketWrite(socket, `${k}: ${x}\r\n`)) return false; }
+		else if (!safeSocketWrite(socket, `${k}: ${v}\r\n`)) return false;
+	}
+	return safeSocketWrite(socket, "\r\n");
+}
+/** 双向桥接两个套接字/流：两侧都挂 error/close，写入包 try/catch，带背压；任一断开即整条收口。 */
+function bridgeSockets(a, b, label = "relay") {
+	let closed = false;
+	const close = (reason) => {
+		if (closed) return;
+		closed = true;
+		for (const s of [a, b]) { try { if (s && !s.destroyed) s.destroy(); } catch {} }
+		if (reason) relayLogAdd("info", `${label} closed: ${reason}`);
+	};
+	const forward = (src, dst, dir) => {
+		if (!src || !dst) return;
+		let paused = false;
+		let ended = false;
+		src.on("data", (chunk) => {
+			if (closed) return;
+			if (!socketWritable(dst)) { close(`${dir}-peer-not-writable`); return; }
+			let ok = true;
+			try { ok = dst.write(chunk); } catch { close(`${dir}-write-failed`); return; }
+			if (ok === false) { paused = true; try { src.pause(); } catch {} }
+		});
+		dst.on("drain", () => { if (!closed && paused) { paused = false; try { src.resume(); } catch {} } });
+		src.on("end", () => { ended = true; if (closed) return; try { if (socketWritable(dst)) dst.end(); } catch {} });
+		src.on("error", (err) => close(`${dir}-error:${err?.code || "error"}`));
+		// 只有"非正常结束"才连坐销毁；正常 end 已把 FIN 传给对侧，交给它自然收尾，避免截断响应体。
+		src.on("close", () => { if (!ended) close(`${dir}-close`); });
+	};
+	forward(a, b, "up");
+	forward(b, a, "down");
+	return close;
+}
+function safeResEnd(res, body) {
+	try { if (res && !res.writableEnded) res.end(body); } catch {}
+}
+function safeResWriteHead(res, code, headers) {
+	try { if (res && !res.headersSent) { res.writeHead(code, headers); return true; } return res?.headersSent === true; } catch { return false; }
+}
+
 function relayAuthCacheKey(req) {
 	const cookie = String(req.headers?.cookie || "");
 	return cookie ? crypto.createHash("sha256").update(cookie).digest("hex") : "";
@@ -2179,32 +2240,46 @@ function proxyRelay(req, res, node, rest) {
 	const lib = transport.isHttps ? https : http;
 	const opts = { host: transport.host, port: transport.port, path: rest, method: req.method, headers: relayHeaders(req, target, node.accessToken), ...transport.options };
 	const up = lib.request(opts, (upRes) => {
+		// 0.6.5：事件流（SSE）是长连接，15s 空闲超时会把窗口的事件通道周期性掐断
+		// （生产表现：窗口先不再更新、显示正在重新连接）。识别到事件流即清掉空闲超时。
+		try {
+			const ct = String(upRes.headers?.["content-type"] || "");
+			if (/text\/event-stream/i.test(ct)) up.setTimeout(0);
+		} catch {}
 		const out = { ...upRes.headers };
 		if (out.location && /^https?:\/\//.test(out.location)) {
 			try { const loc = new URL(out.location, node.viewUrl); if (loc.origin === target.origin) out.location = `/mesh/${encodeURIComponent(node.id)}${loc.pathname}${loc.search}`; } catch {}
 		}
 		delete out["set-cookie"];
-		res.writeHead(upRes.statusCode || 502, out);
+		if (!safeResWriteHead(res, upRes.statusCode || 502, out)) { try { upRes.destroy(); } catch {} return; }
+		upRes.on("error", () => safeResEnd(res));
 		upRes.pipe(res);
 	});
 	up.setTimeout(IO_TIMEOUT_MS, () => up.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })));
 	up.on("error", async (err) => { relayLogAdd("warn", `relay upstream error: ${err?.code || err?.message || err}`);
 		relayState.lastError = redact(err?.code || err?.message || err);
-		if (res.headersSent) return;
+		if (res.headersSent) { safeResEnd(res); return; }
 		if (isTlsError(err) && node.certFingerprint) {
 			const snapped = await pinMismatchError(node, node.certFingerprint);
 			if (!snapped.details?.actual || snapped.details.actual !== node.certFingerprint) {
-				res.writeHead(409, { "content-type": "text/plain; charset=utf-8" });
-				res.end(`relay refused: ${snapped.message}\n`);
+				safeResWriteHead(res, 409, { "content-type": "text/plain; charset=utf-8" });
+				safeResEnd(res, `relay refused: ${snapped.message}\n`);
 				return;
 			}
 		}
-		res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
-		res.end(`relay upstream error: ${relayState.lastError}\n`);
+		safeResWriteHead(res, 502, { "content-type": "text/plain; charset=utf-8" });
+		safeResEnd(res, `relay upstream error: ${relayState.lastError}\n`);
 	});
 	req.pipe(up);
 }
 async function relayHandler(req, res) {
+	try { await relayHandlerInner(req, res); }
+	catch (err) {
+		relayLogAdd("warn", `relay handler failed: ${redact(err?.code || err?.message || err)}`);
+		safeResEnd(res);
+	}
+}
+async function relayHandlerInner(req, res) {
 	let pathname = "/";
 	let search = "";
 	let mt = "";
@@ -2240,6 +2315,7 @@ async function relayHandler(req, res) {
 }
 function makeRelayUpgrade(nodeId) {
 	return async (req, socket, head) => {
+		try {
 		const node = findNode(nodeId);
 		if (!node) { socket.destroy(); return; }
 		if (!(await relayAuthed(req)) && !checkRelayToken(nodeId, mtFromRequest(req, nodeId))) { socket.destroy(); return; }
@@ -2254,21 +2330,22 @@ function makeRelayUpgrade(nodeId) {
 		const up = lib.request({ host: transport.host, port: transport.port, path: "/api/remote.mux", method: "GET", headers, ...transport.options });
 		up.setTimeout(IO_TIMEOUT_MS, () => up.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })));
 		up.on("upgrade", (upRes, upSocket, upHead) => {
-			socket.write(`HTTP/1.1 101 ${upRes.statusMessage || "Switching Protocols"}\r\n`);
-			for (const [k, v] of Object.entries(upRes.headers)) {
-				if (k === "set-cookie") continue;
-				if (Array.isArray(v)) for (const x of v) socket.write(`${k}: ${x}\r\n`);
-				else socket.write(`${k}: ${v}\r\n`);
-			}
-			socket.write("\r\n");
-			if (upHead && upHead.length) socket.write(upHead);
-			if (head && head.length) upSocket.write(head);
-			upSocket.pipe(socket);
-			socket.pipe(upSocket);
+			// 0.6.5：对端 TLS socket 必须挂 error 监听并统一收口；否则对端 FIN 后再写会以
+			// 未捕获 EPIPE 冒到宿主进程顶层（2026-12-10 两次容器重启的根因）。
+			upSocket.on("error", () => { try { socket.destroy(); } catch {} });
+			try { up.setTimeout(0); upSocket.setTimeout(0); } catch {}
+			if (!socketWriteHead(socket, `HTTP/1.1 101 ${upRes.statusMessage || "Switching Protocols"}\r\n`, upRes.headers)) { try { socket.destroy(); } catch {} try { upSocket.destroy(); } catch {} return; }
+			if (upHead && upHead.length) safeSocketWrite(socket, upHead);
+			if (head && head.length) safeSocketWrite(upSocket, head);
+			bridgeSockets(socket, upSocket, "mesh-relay");
 		});
 		up.on("error", (err) => { relayState.lastError = redact(err?.code || err?.message || err); socket.destroy(); });
 		up.end();
 		socket.on("error", () => up.destroy());
+		} catch (err) {
+			relayLogAdd("warn", `relay upgrade failed node=${nodeId}: ${redact(err?.code || err?.message || err)}`);
+			try { socket.destroy(); } catch {}
+		}
 	};
 }
 /**
@@ -2309,6 +2386,7 @@ function startLocalRelay(ctx) {
 		proxyRelay(req, res, node, (m[2] || "/") + search);
 	});
 	server.on("upgrade", (req, socket, head) => {
+		try {
 		let pathname = "/";
 		try { pathname = new URL(req.url || "/", "http://x").pathname; } catch {}
 		const m = pathname.match(/^\/mesh\/([^/]+)\/api\/remote\.mux$/);
@@ -2328,27 +2406,27 @@ function startLocalRelay(ctx) {
 		headers.upgrade = req.headers.upgrade || "websocket";
 		const up = lib.request({ host: transport.host, port: transport.port, path: "/api/remote.mux", method: "GET", headers, ...transport.options });
 		up.on("upgrade", (upRes, upSocket, upHead) => {
-			socket.write(`HTTP/1.1 101 ${upRes.statusMessage || "Switching Protocols"}\r\n`);
-			for (const [k, v] of Object.entries(upRes.headers)) {
-				if (k === "set-cookie") continue;
-				if (Array.isArray(v)) for (const x of v) socket.write(`${k}: ${x}\r\n`);
-				else socket.write(`${k}: ${v}\r\n`);
-			}
-			socket.write("\r\n");
-			if (upHead && upHead.length) socket.write(upHead);
-			if (head && head.length) upSocket.write(head);
-			upSocket.pipe(socket);
-			socket.pipe(upSocket);
+			// 0.6.5：同 makeRelayUpgrade——对端 TLS socket 挂 error 监听 + 安全写 + 桥接收口。
+			upSocket.on("error", () => { try { socket.destroy(); } catch {} });
+			try { upSocket.setTimeout(0); } catch {}
+			if (!socketWriteHead(socket, `HTTP/1.1 101 ${upRes.statusMessage || "Switching Protocols"}\r\n`, upRes.headers)) { try { socket.destroy(); } catch {} try { upSocket.destroy(); } catch {} return; }
+			if (upHead && upHead.length) safeSocketWrite(socket, upHead);
+			if (head && head.length) safeSocketWrite(upSocket, head);
+			bridgeSockets(socket, upSocket, "local-relay");
 		});
 		up.on("response", (upRes) => {
 			relayLogAdd("warn", `local relay upgrade upstream status node=${nodeId} ${upRes.statusCode}`);
-			try { socket.write(`HTTP/1.1 ${upRes.statusCode} ${upRes.statusMessage || "OK"}\r\n\r\n`); } catch {}
+			safeSocketWrite(socket, `HTTP/1.1 ${upRes.statusCode} ${upRes.statusMessage || "OK"}\r\n\r\n`);
 			upRes.resume();
-			socket.destroy();
+			try { socket.destroy(); } catch {}
 		});
 		up.on("error", (err) => { relayLogAdd("warn", `local relay upgrade upstream error node=${nodeId}: ${err?.code || err?.message || err}`); socket.destroy(); });
 		up.end();
 		socket.on("error", () => up.destroy());
+		} catch (err) {
+			relayLogAdd("warn", `local relay upgrade failed node=?: ${redact(err?.code || err?.message || err)}`);
+			try { socket.destroy(); } catch {}
+		}
 	});
 	server.requestTimeout = IO_TIMEOUT_MS;
 	server.headersTimeout = IO_TIMEOUT_MS;
