@@ -2,6 +2,13 @@
 
 本文件记录 @ericality/dsh-bg-image 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [8.1.5] - 2026-12-10
+
+### 修复
+- Windows 桌面壳（DSH Desktop；html 带 data-windows-titlebar 与 data-platform=win32）左侧栏两处显示异常：折叠后展开按钮被侧栏列的 backdrop-filter 包含块困在 0 宽列内并被 overflow 裁掉，表现为侧栏消失且无法呼出；侧栏内层根节点的透明规则原先只挂在宿主条件类 quietBars 上，指针移入后该类被摘除、宿主原底色露出。修法为 Windows 双门控下取消侧栏列 backdrop-filter，并让侧栏内层根节点常驻透明；精确类名与语义后缀双写，Web 端零影响。
+- 按宿主类名换代补 Windows 会话页根节点精确类（.an3WzG_root）透明规则，作为正文背景偶发失效的潜在面补名。该现象真机仅冷启动瞬态复现（插件 CSS 注入前 44 到 142ms 宿主首帧不透明底），持续失效未复现，列观察项。
+- 说明：Windows 端真机期观测；三项异常中两项修复通过，第三项瞬态归因为插件 CSS 注入时序，未改宿主包。
+
 ## [8.1.4] - 2026-12-08
 
 ### 变更

@@ -416,9 +416,32 @@ body {
 :root:root [class*="_sidebarCol"] { background-color: ${sideOp > 0 ? sidePaint : "transparent"} !important;${panelFrost > 0 ? `
 	backdrop-filter: blur(${panelFrost}px) saturate(1.06);
 	-webkit-backdrop-filter: blur(${panelFrost}px) saturate(1.06);` : ""} } /* 面板自己的背景: 底色浓度 + 自己的 backdrop 模糊 (同一元素属性, 不借伴随层、不随开合更新); 手机抽屉滑出时后面内容化开, 壁纸感仍可见 */
+/* ── 8.1.4-win 侧栏列 backdrop-filter 叠加修复 (Windows 桌面壳; 交接 2026-12-10) ──
+   依据: 宿主 ui-sidebar 在 data-windows-titlebar 分支把折叠/展开按钮与折叠态「新会话」做成
+   position:fixed, 靠视口定位; 侧栏列一旦带 backdrop-filter 即成为 fixed 后代的 containing block,
+   两者改为相对列定位, 再被列自身 overflow:hidden 裁切。
+   失效表现: 折叠(列宽 0)时按钮整颗消失、侧栏无法呼出; 展开态按钮下移 40px 落进内容区。
+   修法: Windows 壳内取消列上的 backdrop-filter (壁纸层已有同值磨砂, 观感差异可忽略);
+   双门控: data-windows-titlebar (宿主 preload 打在 html) + data-platform=win32, Web 两个属性都没有。
+   双写: 精确 .mP3x-q_sidebarCol (本宿主 0.2.2-rc.5) + 语义 [class*="_sidebarCol"]。 */
+:root:root[data-windows-titlebar][data-platform] .mP3x-q_sidebarCol,
+:root:root[data-windows-titlebar][data-platform] [class*="_sidebarCol"] {
+	backdrop-filter: none !important;
+	-webkit-backdrop-filter: none !important;
+}
 :root:root .hHd-Xa_root,
 :root:root [class*="_quietBars"],
 :root:root [class*="Hd-Xa_root"] { background-color: transparent !important; } /* 左侧栏内层容器: 保持透明, 底色只由外层画 (否则两层半透明叠加会变暗) */
+/* ── 8.1.4-win 侧栏内层根节点常驻透明 (Windows 桌面壳) ──
+   依据: 上面用 [class*="_quietBars"] 命中根节点, 但 quietBars 是宿主「指针不在侧栏内 + 2s 宽限」
+   的临时类 (SidebarRoot onPointerEnter/onPointerLeave); 指针一进侧栏类即摘除, 根节点回填
+   --dsw-specific-sidebar-fill 不透明底色。
+   失效表现: 鼠标移到左侧栏, 壁纸被宿主原底色盖住; 移出约 2s 后才恢复。
+   双写: 精确 .wtg9ga_root (本宿主 0.2.2-rc.5) + 语义 :has(> [class*="_logoRow"])。 */
+:root:root[data-windows-titlebar][data-platform] .wtg9ga_root { background-color: transparent !important; }
+@supports selector(:has(*)) {
+	:root:root[data-windows-titlebar][data-platform] [class*="_sidebarCol"] [class*="_root"]:has(> [class*="_logoRow"]) { background-color: transparent !important; }
+}
 
 /* 8.0.6 侧栏底部横带 (用户报「更多」上方白带): 宿主会话列表底部的 [class*="_fade"] 用
    linear-gradient(透明 → 不透明主题底色 rgb(27,27,28) / 浅色 #f7f7f8) 做渐隐, 8.0.5 把侧栏底色清成透明后
@@ -453,6 +476,13 @@ body {
 @supports selector(:has(*)) {
 	:root:root[data-platform] [class*="_root"]:has([class*="_composerSeat"]) { background: none !important; }
 }
+/* ── 8.1.4-win 会话页根节点换代补名 (Windows 桌面壳) ──
+   依据: 宿主本版会话页根为 .an3WzG_root (background: var(--dsw-alias-bg-base) 不透明);
+   8.1.1 的精确类 .kiGsTW_root 已随宿主换代失效, 现仅靠 :has(_composerSeat) 语义兜底命中。
+   失效表现: 输入区未挂载的瞬间 (会话冷启动/历史载入) 兜底不命中, 根节点回填宿主底色,
+   正文背景(壁纸)偶发缺失; 本次真机未稳定复现, 按类名换代风险补齐, 仍限 Windows 壳。
+   (语义兜底沿用上方 @supports 内 :has(_composerSeat) 规则, 此处只补精确类。) */
+:root:root[data-windows-titlebar][data-platform] .an3WzG_root { background: none !important; }
 /* ── 右下角壁纸介绍 (手机隐藏; 可变宽度; 纯展示不拦截鼠标; 定位由 JS layoutCredit 三态控制:
    gutter=输入栏右侧空位(正文完整显示) / above=输入框上方+消息区预留空间 / corner=右下角) ── */
 .bgImg_credit {
