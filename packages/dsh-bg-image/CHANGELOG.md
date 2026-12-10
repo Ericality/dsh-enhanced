@@ -2,6 +2,12 @@
 
 本文件记录 @ericality/dsh-bg-image 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [8.1.6] - 2026-12-11
+
+### 修复
+- 侧栏底部账号行上方横带（Windows 真机报，Web 与 macOS/Linux 同缺陷）：宿主 0.2.2-rc.5 起侧栏底部渐隐类由 _fade 改名为 scrollFade，8.0.6 的 [class*="_fade"] 选择器失配，渐隐仍按 sidebar-fill 画成一条不透明横带。修法为在侧栏内取消 scrollFade 渐隐，精确 .wtg9ga_scrollFade 与语义 [class*="scrollFade"] 双写，无平台门控（三端同源缺陷）。
+- 说明：Windows 端 8.1.5 最终验收三项异常全部通过（进程级重开、深浅主题、侧栏三态、对话页与插件页、pageerror 0）；本版只含该横带修复，不改 8.1.5 的三段 Windows 规则。
+
 ## [8.1.5] - 2026-12-10
 
 ### 修复

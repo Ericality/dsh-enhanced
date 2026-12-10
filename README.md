@@ -20,7 +20,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.11.84   # 可选：�
 | 包 | 主要功能 | 版本 |
 |---|---|---|
 | `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.11 |
-| `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.5 |
+| `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.6 |
 | `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.11 |
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价 | 0.6.10 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.5 |
