@@ -9,7 +9,7 @@ Schedules a graceful host restart that waits for all sessions and teammates to g
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-graceful-restart@0.4.0
+dsh plugin --profile web add @ericality/dsh-graceful-restart@0.4.18
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例；横幅卡片由 @ericality/dsh-notice-banner 渲染。

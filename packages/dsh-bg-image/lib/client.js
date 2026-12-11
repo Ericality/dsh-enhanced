@@ -622,8 +622,8 @@ body {
 			".cfg-section-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}",
 			".cfg-section-t{font-size:13px;font-weight:600;line-height:20px}",
 			".cfg-section-meta{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary);margin-left:auto}",
-			".cfg-fields{display:flex;flex-direction:column;gap:14px}",
-			".cfg-field{border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:6px;padding:12px 14px;backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));-webkit-backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-fields{display:flex;flex-direction:column;gap:6px}",
+			".cfg-field{border:1px solid var(--pp-line-accent);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:4px;padding:6px 10px;backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));-webkit-backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
 			".cfg-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}",
 			".cfg-label{color:var(--dsw-alias-label-primary);flex:1;min-width:0;font-size:13px;font-weight:500;line-height:20px}",
 			".cfg-hint{color:var(--pp-text-tertiary);margin:0;font-size:12px;line-height:18px}",
@@ -652,10 +652,10 @@ body {
 			".cfg-status[data-tone=muted]{color:var(--pp-text-tertiary)}",
 			".cfg-btn{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;padding:0 16px}",
 			".cfg-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
-			".cfg-btn:disabled{opacity:.55;cursor:default}",
+			".cfg-btn:disabled{opacity:.75;cursor:default;color:var(--pp-text-secondary)}",
 			".cfg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
-			".cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:transparent;color:var(--dsw-alias-label-primary-foreground)}",
-			".cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,var(--dsw-alias-label-primary-foreground))}",
+			"body .cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:transparent;color:var(--dsw-alias-label-primary-foreground)}",
+			"body .cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,var(--dsw-alias-label-primary-foreground))}",
 			".cfg-btn-danger{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
 			".cfg-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--pp-state-error) 10%,transparent)}",
 			".cfg-btn-ghost{border-color:transparent;background:transparent;color:var(--pp-text-secondary)}",
@@ -732,7 +732,7 @@ body {
 			".cfg-btn:disabled{opacity:.55;cursor:default}",
 			".cfg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
 			".cfg-btn-primary{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 74%,transparent);border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 52%,var(--pp-glass-brd));color:var(--dsw-alias-label-primary-foreground);font-weight:600;text-shadow:0 1px 2px color-mix(in srgb,black 22%,transparent)}",
-			".cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,color-mix(in srgb,white 10%,transparent))}",
+			"body .cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,color-mix(in srgb,white 10%,transparent))}",
 			".cfg-btn-danger{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 42%,var(--pp-glass-brd))}",
 			".cfg-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--pp-state-error) 10%,transparent)}",
 			".cfg-btn-ghost{border-color:transparent;background:transparent;box-shadow:none;backdrop-filter:none;color:var(--pp-text-secondary)}",
@@ -784,6 +784,72 @@ body {
 			".cfg-option{max-width:100%;min-width:0}",
 			".cfg-option[aria-pressed=\"true\"]{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));border-width:1.5px}",
 			"@media (max-width:480px){.cfg-row{flex-wrap:nowrap}.cfg-row-d{display:none}.cfg-row-ctl{max-width:52%}.cfg-tab{padding:5px 11px}.cfg-thumbs{grid-template-columns:repeat(2,1fr)}}",
+			".cfg-row-ctl .cfg-range{flex:1 1 0;min-width:0;max-width:220px}",
+			".cfg-row-ctl .cfg-val{flex:none;min-width:30px}",
+			".cfg-row-ctl .cfg-btn{max-width:100%}",
+			"@media (max-width:480px){.cfg-row-ctl{max-width:64%}.cfg-seg-btn{padding:3px 7px;font-size:11px}.cfg-range{min-width:44px;max-width:180px}.cfg-val{min-width:26px}}",
+			".cfg-group{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l2,8%),var(--pp-group-bg))}",
+			".cfg-tabs{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l1,10%),var(--pp-tabbar-bg))}",
+			".cfg-btn:not(.cfg-btn-primary):not(.cfg-btn-ghost){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l4,4%),var(--pp-glass-bg))}",
+			".cfg-btn:hover{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l3,6%),var(--pp-glass-bg-hover))}",
+			".cfg-chip,.cfg-badge{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent))}",
+			".cfg-input,.cfg-select,.cfg-textarea{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l4,4%),var(--pp-field-bg))}",
+			".cfg-tab[aria-selected=\"true\"]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),var(--pp-tab-on))}",
+			".cfg-seg{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l4,4%),var(--pp-seg-bg))}",
+			".cfg-empty,.cfg-note{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
+			"body{--pp-l0:20%;--pp-l1:10%;--pp-l2:8%;--pp-l3:6%;--pp-l4:4%;--pp-l5:2%}",
+			"body[data-ds-dark-theme]{--pp-l0:40%;--pp-l1:30%;--pp-l2:25%;--pp-l3:20%;--pp-l4:15%;--pp-l5:10%}",
+			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 48%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 16%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-warn)}",
+			".cfg-note[data-tone=error]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-error)}",
+			".cfg-note[data-tone=ok]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 42%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 13%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-ok)}",
+			"body[data-ds-dark-theme] .cfg-note[data-tone=warn]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 24%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
+			"body[data-ds-dark-theme] .cfg-note[data-tone=error]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 22%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
+			"body[data-ds-dark-theme] .cfg-note[data-tone=ok]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 20%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
+			".cfg-row{background:transparent}",
+			".cfg-group{background:transparent;border-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}",
+			".cfg-row{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l2,8%),color-mix(in srgb,var(--pp-glass-bg) 72%,transparent));border:1px solid color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 20%,var(--pp-row-line));border-radius:12px;margin:4px 0;padding:5px 12px}",
+			".cfg-row+.cfg-row{border-top:0}",
+			"body[data-ds-dark-theme] .cfg-row{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l2,25%),color-mix(in srgb,var(--pp-glass-bg) 78%,transparent))}",
+			".cfg-section,.cfg-list,.cfg-actions,.cfg-fields,.cfg-tabpanel,.cfg-table-wrap,.cfg-list-wrap{background:transparent;border-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}",
+			".cfg-group,.cfg-group-hd{background:transparent;border-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}",
+			".cfg-group-hd{border-bottom:0}",
+			"body .cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 52%,var(--pp-glass-brd))}",
+			"body .cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 88%,var(--dsw-alias-label-primary))}",
+			"body .cfg-btn-primary:disabled{opacity:1;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 26%,var(--pp-glass-bg));color:color-mix(in srgb,var(--dsw-alias-label-primary) 82%,transparent);text-shadow:none}",
+			"body .cfg-field{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 45%,transparent)}",
+			"body .cfg-input,body .cfg-select,body .cfg-textarea{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 45%,transparent)}",
+			"body .cfg-btn{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 45%,transparent)}",
+			"body .cfg-savebar{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 45%,transparent)}",
+			"body .cfg-row{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 30%,var(--pp-row-line))}",
+			".cfg-savebar[data-empty]{display:none}",
+			"body{--pp-sec-gap:16px;--pp-row-h:34px;--pp-tab-gap:12px}",
+			"body .cfg-card{display:flex;flex-direction:column;gap:var(--pp-tab-gap)}",
+			"body .cfg-card>.cfg-section{margin:0;padding:0;border-top:0}",
+			"body .cfg-section{display:flex;flex-direction:column;gap:8px}",
+			"body .cfg-section+.cfg-section{margin-top:var(--pp-sec-gap);padding-top:12px;border-top:1px solid var(--pp-row-line)}",
+			"body .cfg-section-head{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:6px;min-width:0}",
+			"body .cfg-section-t{flex:none;white-space:nowrap}",
+			"body .cfg-section-hint{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+			"body .cfg-section-meta{flex:none}",
+			"body .cfg-tabs{margin:0}",
+			"body .cfg-tabpanel>.cfg-section:first-child{margin-top:0;padding-top:0;border-top:0}",
+			"body .cfg-row{min-height:var(--pp-row-h);padding:4px 12px}",
+			"body .cfg-row[data-empty],body .cfg-row:empty,body .cfg-group:empty,body .cfg-tabpanel:empty{display:none}",
+			"body .cfg-grid-2c{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}",
+			"body .cfg-grid-2c>.cfg-row,body .cfg-grid-2c>.cfg-tile{margin:0}",
+			"body .cfg-tile{display:flex;align-items:center;gap:8px;min-height:var(--pp-row-h);padding:4px 12px;border:1px solid color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 30%,var(--pp-row-line));border-radius:12px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l2,8%),color-mix(in srgb,var(--pp-glass-bg) 72%,transparent));min-width:0}",
+			"body .cfg-tile>.cfg-t{font-size:12.5px;font-weight:500;line-height:16px;color:var(--dsw-alias-label-primary);flex:none}",
+			"body .cfg-tile>.cfg-ctl{margin-left:auto;display:flex;align-items:center;gap:6px;min-width:0}",
+			"body .cfg-tile .cfg-input,body .cfg-tile .cfg-select{height:26px;min-height:26px}",
+			"body .cfg-tile .cfg-d{font-size:10.5px;color:var(--pp-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			"@media (max-width:720px){body .cfg-grid-2c{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+			"@media (max-width:480px){body .cfg-grid-2c{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}body .cfg-tile{padding:3px 8px;gap:4px}body .cfg-tile>.cfg-t{font-size:11.5px}body .cfg-tile .cfg-input{min-width:0;width:100%}}",
+			"body [data-pp-entry]{min-height:28px!important;height:28px!important;box-sizing:border-box!important;padding:0 10px!important;margin:0 0 4px!important;border-radius:9px!important;gap:8px!important;display:flex!important;align-items:center!important;max-width:100%!important;flex:none!important}",
+			"body [data-pp-entry] .cfg-row-main,body [data-pp-entry] .dsh-pp-entry-main{display:flex!important;flex-direction:row!important;align-items:center!important;gap:8px!important;flex:1 1 auto!important;min-width:0!important;overflow:hidden!important}",
+			"body [data-pp-entry] .cfg-row-t,body [data-pp-entry] .dsh-pp-entry-title{flex:none!important;margin:0!important;font-size:12px!important;line-height:18px!important;font-weight:500!important;white-space:nowrap!important}",
+			"body [data-pp-entry] .cfg-row-d,body [data-pp-entry] .dsh-pp-entry-desc{display:block!important;flex:1 1 auto!important;min-width:0!important;margin:0!important;font-size:10.5px!important;line-height:16px!important;color:var(--pp-text-tertiary,var(--dsw-alias-label-tertiary))!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}",
+			"body [data-pp-entry] .cfg-row-ctl,body [data-pp-entry]>.dsh-pp-sw{flex:none!important;margin:0!important}",
+			"@media (max-width:480px){body [data-pp-entry]{padding:0 8px!important}body [data-pp-entry] .cfg-row-d,body [data-pp-entry] .dsh-pp-entry-desc{display:none!important}}",
 			"/* @ui-kernel:settings:end */"
 		].join("");
 		function injectSettingsKernelCss() {
@@ -1452,6 +1518,10 @@ body {
 			const degradeReason = useBgImage((s) => s.degradeReason);
 			const degradeError = useBgImage((s) => s.error);
 			const mode = effectiveMode(section);
+			const [activeTab, setActiveTab] = react.useState(() => {
+				try { return localStorage.getItem("dsh-pp-tab:dsh-bg-image") || "look"; } catch (e) { return "look"; }
+			});
+			const switchTab = (k) => { setActiveTab(k); try { localStorage.setItem("dsh-pp-tab:dsh-bg-image", k); } catch (e) {} };
 			const [url, setUrl] = react.useState("");
 			const [opacity, setOpacity] = react.useState(section ? Math.round(clampNum(section.opacity, 50, 100, DEFAULT_OPACITY)) : DEFAULT_OPACITY);
 			const [frost, setFrost] = react.useState(frostOf(section));
@@ -1700,27 +1770,30 @@ body {
 			/** 状态消息 tone: 统一写 cfg-status 的 data-tone (ok/warn/error/muted)。 */
 			const statusTone = (kind) => kind === "ok" ? "ok" : kind === "error" ? "error" : kind === "warn" ? "warn" : "muted";
 			/** 滑块: cfg-field + 原生 range; 内核无 range 基元 ⇒ owner 类 .bgImg_range (buildRestCss 内: 32 高 + 强调色)。 */
-			const slider = (key, label, min, max, value, text) => h("div", { className: "cfg-field", key, "data-cfg-field": key }, [
-				h("div", { className: "cfg-head", key: "hd" }, [
-					h("span", { className: "cfg-label", key: "l" }, label),
-					h("span", { className: "cfg-plain", key: "v" }, text)
-				]),
-				h("input", {
-					key: "r", className: "bgImg_range", type: "range", min, max, value,
-					"aria-label": label, onInput: (e) => onRange(key, Number(e.target.value))
-				})
+			const slider = (key, label, min, max, value, text) => h("div", { className: "cfg-row", key, "data-cfg-field": key }, [
+				h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "l" }, label)),
+				h("div", { className: "cfg-row-ctl", key: "hd" }, [
+					h("input", {
+						key: "r", className: "cfg-range", type: "range", min, max, value,
+						style: { ["--fill"]: Math.round(((value - min) / Math.max(1, max - min)) * 100) + "%" },
+						"aria-label": label, onInput: (e) => onRange(key, Number(e.target.value))
+					}),
+					h("span", { className: "cfg-val", key: "v" }, text)
+				])
 			]);
 
 			// ── 外观区 (原「外观」Tab): 模式 / 遮罩与磨砂 / 画面细节 / 恢复默认 ──
-			const modeField = h("div", { className: "cfg-field", key: "mode", "data-cfg-field": "mode" }, [
-				h("div", { className: "cfg-head", key: "hd" }, [h("span", { className: "cfg-label", key: "l" }, t("mode.label"))]),
-				h("div", { className: "cfg-options", key: "opts", role: "group", "aria-label": t("mode.label") }, modeOptions.map(([m, label]) =>
+			const modeField = h("div", { className: "cfg-row", key: "mode", "data-cfg-field": "mode" }, [
+				h("div", { className: "cfg-row-main", key: "m" }, [
+					h("span", { className: "cfg-row-t", key: "l" }, t("mode.label")),
+					h("span", { className: "cfg-row-d", key: "h" }, t("mode.hint." + mode))
+				]),
+				h("div", { className: "cfg-row-ctl", key: "hd" }, h("div", { className: "cfg-seg", role: "group", "aria-label": t("mode.label") }, modeOptions.map(([m, label]) =>
 					h("button", {
-						key: m, type: "button", className: "cfg-option", "aria-pressed": mode === m,
+						key: m, type: "button", className: "cfg-seg-btn", "aria-pressed": String(mode === m),
 						"data-cfg-option": m, onClick: () => onMode(m)
-					}, h("span", { key: "t" }, label))
-				)),
-				h("p", { className: "cfg-hint", key: "hint" }, t("mode.hint." + mode))
+					}, label)
+				)))
 			]);
 			const tintField = h("div", { className: "cfg-field", key: "tint", "data-cfg-field": "tint" }, [
 				h("div", { className: "cfg-head", key: "hd" }, [
@@ -1762,15 +1835,15 @@ body {
 			const lookSection = h("div", { className: "cfg-section", key: "look", "data-cfg-section": "look" }, [
 				h("div", { className: "cfg-section-head", key: "head" }, [
 					h("span", { className: "cfg-section-t", key: "t" }, t("tab.look")),
+					h("span", { className: "cfg-section-hint", key: "hint" }, t("sidebar.hint")),
 					h("span", { className: "cfg-section-meta", key: "m" }, `${modeName} · ${opacity}%`)
 				]),
-				h("div", { className: "cfg-fields", key: "fields" }, [
+				h("div", { className: "cfg-group", key: "fields" }, [
 					modeField,
 					slider("opacity", t("opacity"), 50, 100, opacity, `${opacity}%`),
 					slider("frost", t("frost"), 0, 40, frost, frost > 0 ? `${frost}px` : t("blur.off")),
 					slider("surfaceBlur", t("panelBlur"), 0, 40, panelBlur, panelBlur > 0 ? `${panelBlur}px` : t("blur.off")),
 					slider("sidebarOpacity", t("sidebarOpacity"), 0, 100, sidebarOpacity, sidebarOpacity > 0 ? `${sidebarOpacity}%` : t("sidebar.follow")),
-					h("p", { className: "cfg-hint", key: "sidehint" }, t("sidebar.hint")),
 					tintField,
 					fillField,
 					slider("brightness", t("brightness"), 50, 150, brightness, `${brightness}%`),
@@ -1973,7 +2046,24 @@ body {
 			const degradeEl = degradeReason
 				? h("p", { className: "cfg-status", key: "degrade", "data-tone": "error" }, `${t("card.degrade")} (${degradeReason})` + (degradeError ? `: ${degradeError}` : ""))
 				: null;
-			return h("div", { className: "cfg-card bgImg_card", "data-cfg-root": PKG, "data-bgimg-config": "1" }, [lookSection, sourceSection, listsSection, advancedSection, hintEl, degradeEl]);
+			// v5（2026-12-11 插件 UI 重设计）：页面级 4 Tab；Tab 记忆存 localStorage。
+			const tabDefs = [["look", t("tab.look")], ["source", t("tab.source")], ["lists", t("tab.lists")], ["adv", t("tab.advanced")]];
+			const tabBar = h("div", { className: "cfg-tabs", role: "tablist", key: "tabs", "data-bgimg-tabs": "1" }, tabDefs.map(([k, label]) =>
+				h("button", {
+					key: k, type: "button", className: "cfg-tab", role: "tab", "aria-selected": String(activeTab === k),
+					onClick: () => switchTab(k)
+				}, label)
+			));
+			const tabPanel = (key, children) => activeTab === key ? h("div", { className: "cfg-tabpanel", key, "data-tab": key }, children) : null;
+			return h("div", { className: "cfg-card bgImg_card", "data-cfg-root": PKG, "data-bgimg-config": "1" }, [
+				tabBar,
+				tabPanel("look", [lookSection]),
+				tabPanel("source", [sourceSection]),
+				tabPanel("lists", [listsSection]),
+				tabPanel("adv", [advancedSection]),
+				hintEl,
+				degradeEl
+			]);
 		}
 
 		// ═══════════════════════════════════════════════════════════════════
@@ -2089,7 +2179,7 @@ body {
 			"sidebarOpacity": "左侧栏不透明度",
 			"sidebar.follow": "跟随主遮罩",
 			"panelBlur": "左侧栏磨砂",
-			"sidebar.hint": "磨砂 = 面板背后的模糊（手机抽屉滑出时后面内容化开、字更清楚，同时仍能透出壁纸）；不透明度 = 面板自己的底色浓度（0 = 跟随主遮罩）。两项都只作用在侧栏自己的这一层。",
+			"sidebar.hint": "磨砂＝面板背后的模糊；不透明度＝面板自身底色浓度（0＝跟随主遮罩）",
 			"visual.hint": "这些都是叠加项：默认值与 8.0.5 观感一致；滑杆为 0 表示关闭该项。左侧栏的磨砂与不透明度在「基础」组。",
 			"reset": "恢复默认 (Bing 每日壁纸)",
 			"srv.summary": "壁纸源（服务端）",
@@ -2268,7 +2358,7 @@ body {
 			"sidebarOpacity": "Sidebar opacity",
 			"sidebar.follow": "Follow mask",
 			"panelBlur": "Sidebar frost",
-			"sidebar.hint": "Frost = blur behind the panel (makes text readable over the drawer while the wallpaper still shows through); opacity = the panel's own tint (0 = follow the main mask). Both apply only to the sidebar layer itself.",
+			"sidebar.hint": "Frost = blur behind the panel; opacity = the panel's own tint (0 = follow the main mask)",
 			"visual.hint": "Everything here is additive: defaults match the 8.0.5 look; 0 turns an effect off. Sidebar frost and opacity live in Basics.",
 			"reset": "Restore defaults",
 			"srv.summary": "Wallpaper source (server)",
@@ -2382,6 +2472,16 @@ body {
 			".dsh-pp-sw:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
 			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
 			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}",
+			".dsh-pp-entry{padding:6px 12px;border-radius:14px;margin:0 0 10px;border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 55%,transparent) !important;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l1,10%),color-mix(in srgb,var(--dsw-alias-bg-layer-1) 26%,transparent)) !important}",
+			".dsh-pp-entry-main{gap:0}",
+			".dsh-pp-entry-title{font-size:12.5px;line-height:18px}",
+			".dsh-pp-entry-desc{font-size:11px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			"@media (max-width:480px){.dsh-pp-entry{padding:5px 10px;margin-bottom:8px}.dsh-pp-entry-desc{display:none}}",
+			".dsh-pp-page{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l0,20%),transparent)}",
+			".cfg-card{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l1,10%),transparent)}",
+			".dsh-pp-page .cfg-card{background:transparent !important;border-color:transparent !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important}",
+			".cfg-card.nt-root,.cfg-card.nt-page{background:transparent !important;border-color:transparent !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important}",
+			".dsh-pp-entry{max-width:1100px;margin-left:auto !important;margin-right:auto !important;margin-top:10px !important;margin-bottom:10px !important}",
 			"/* @ui-kernel:page:end */",
 			"[data-pp-page=\"@ericality/dsh-bg-image\"],[data-pp-entry=\"@ericality/dsh-bg-image\"],.cfg-card[data-cfg-root=\"@ericality/dsh-bg-image\"]{--pp-accent:light-dark(#017f76,#02a69a)}"
 		].join("");
@@ -2527,6 +2627,21 @@ body {
 		}
 		// ── 左栏常驻入口与统一页壳结束 ──
 		const inject = ["slots", "locale", "connection", "layout"];
+
+		/* v8.1.24（2026-12-11 入口开关归位）：把本插件自己的 sidebarEntry 读/订/写交给宿主适配层顶部汇总条；
+		   没装宿主层时该函数静默降级，本页第一屏自己的开关照常工作。 */
+		function registerSidebarEntryForHost(ctx, desc) {
+			try {
+				var g = typeof window !== "undefined" ? window : globalThis;
+				var reg = g.__DSH_HOST_COMPAT_SIDEBAR_ENTRIES__;
+				if (reg && typeof reg.register === "function") {
+					var off = reg.register(desc);
+					if (ctx && ctx.effect) ctx.effect(function () { return off; }, "sidebar-entry registry");
+					return;
+				}
+				(g.__DSH_HOST_COMPAT_SIDEBAR_ENTRIES_PENDING__ = g.__DSH_HOST_COMPAT_SIDEBAR_ENTRIES_PENDING__ || []).push(desc);
+			} catch (e) { /* 宿主适配层不可用 ⇒ 降级为页面内自己的开关 */ }
+		}
 
 		function apply(ctx) {
 			// 8.1.1: client bundle 热更新 (HMR/插件升级) 会再次执行 apply; 先移除上一轮注入的
@@ -3030,6 +3145,13 @@ body {
 			const BgImageCardWrapped = makeEntryCard(entryRuntime, BgImageCard, BgEntrySwitch);
 			const thisPage = makePanelPage(entryRuntime, BgImageCardWrapped, BgImageIcon);
 			syncSidebarEntry(ctx, entryRuntime, { id: PP_PANEL_ID, order: PP_PANEL_ORDER, ns: PANEL_NS, icon: BgImageIcon, menuRow: makeEntryMenuRow(BgImageIcon, ctx) });
+			registerSidebarEntryForHost(ctx, {
+				id: "@ericality/dsh-bg-image", label: "壁纸", order: 35,
+				get: function () { var st = entryRuntime.get(); return !!(st && st.ui && st.ui.sidebarEntry === true); },
+				subscribe: function (cb) { return entryRuntime.subscribe(cb); },
+				load: function () { return entryRuntime.refresh(); },
+				set: function (on) { return entryRuntime.save({ sidebarEntry: on === true }); }
+			});
 			ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({
 				name: "plugins.bundle.config",
 				key: "@ericality/dsh-bg-image",

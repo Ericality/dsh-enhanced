@@ -1,6 +1,25 @@
 # 更新日志
 
+## 0.18.1 入口开关归位（2026-12-11）：入口行从「高级」Tab 提回第一屏顶部并压到 28px（插件详情配置卡仍保留）；登记 sidebarEntry 到宿主适配层顶部汇总条。
+
 本文件记录 @ericality/dsh-taskqueue 的版本变更。版本记录依据公开 registry 发布时间、私有分发安装包与仓库记录，格式参考 Keep a Changelog，版本号遵循语义化版本。
+
+## [0.18.0] - 2026-12-11
+
+### 新增
+
+- **入队任务附件支持（方案 A，用户 2026-12-11 批准方向）**：RPC `/queue add` 新增可选载荷 `attachments`（`[{type:"image",mediaType,data(base64),name?} | {type:"file",data(base64),name?}]`）；服务端经 host-compat 新增能力键 `attachments` 的 seam（`saveAttachments`/`attachmentLimits`）把附件存成**宿主附件引用**，任务只落可序列化引用元数据（不落字节）。
+- 派发：任务附件引用转成宿主消息内容块（ImageBlock/FileBlock）随派发消息投递——模型可见图、文件给只读路径；无附件任务的消息内容与派发文案逐字不变。
+- 只读面（additive）：RPC `list` 每行增 `attachments:{count,items:[{type,name,bytes}]}`；`add` 回包增 `attachmentCount`；队列列表行/横幅行带「· 附件 N」。
+- 降级：缺 host-compat 附件能力（或旧版中间件）⇒ 带附件入队回 `attachment-unavailable`（任务不入队，客户端回退直发）；坏载荷回 `bad-request` 并点名第几个；派发期坏引用只丢该块并记 `dispatch.attachments-dropped`。诊断事件 `enqueue.attachments-saved`。
+- 兼容：旧任务无 `attachments` 字段读作空；状态文件 schemaVersion 不升（additive）；`dshCompat.seams` 增 `attachments`（与运行时 REQUIRES 相等，RD-1）。
+
+### 变更
+
+- 服务端 `REQUIRES`/`SEAM_OF` 登记 attachments；客户端与面板同批落地：错峰拦截对带图片消息改为**入队**（`serializeDraftAttachments` 取图 → RPC add.attachments；文件回执/序列化失败**回退直发**不吞消息，诊断 hit.attachments-pass-through）；面板新建任务新增图片附件选择（PNG/JPEG/WebP/GIF、≤10MB/张、≤10 张，缩略图+移除），任务行显示「图片附件：N」，编辑只读保留原附件。
+- 面板附件入口增强（2026-12-11，同批）：新建任务弹窗支持**拖拽**图片文件与**粘贴剪贴板图片**（截图/复制的图片文件）；纯文本粘贴照常进任务内容（不拦截）；拖拽有落区高亮提示；仅新建弹窗挂载期间生效，编辑模式仍只读。复用同一套校验（类型/10MB/10 张）。
+- 判据（2026-12-11，离线零生产）：repeat-model 正控 144/0 + 12 负控各必红；offpeak-interceptor 57/0（新增 [17]-[19] 附件入队/回退/未命中）；panel-rpc-contract 98/98；新增 scripts/taskqueue-attachments-panel-test.mjs 正控 19/19（含拖拽/粘贴提取、text-only 不拦截）+ 撤回附件载荷负控必红。
+- VM .18 真机 E2E（2026-12-11，scripts/taskqueue-attachments-vm-e2e.mjs，24/24 PASS）：面板新建待办带图 → 派发消息含 image 块；对话界面高峰带图 → 错峰拦截入队 → 低谷派发含 image 块；容器重启后任务与附件引用仍在、可派发；pageerror=0；换码 6+4 文件 SHA256 全 SAME，compat 分片 0.18.0 OK。
 
 ## [0.17.0] - 2026-12-08
 

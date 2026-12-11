@@ -1,6 +1,13 @@
 # 更新日志
 
+## 0.7.24 入口开关归位（2026-12-11）：登记 sidebarEntry 到宿主适配层顶部汇总条；本页入口行随内核 v12 压到 28px 单行。
+
 本文件记录 @ericality/dsh-fileserve 的版本变更。版本记录依据公开 registry 发布时间、私有分发安装包与仓库记录，格式参考 Keep a Changelog，版本号遵循语义化版本。
+
+## [0.7.6] - 2026-12-08
+
+### 修复
+- **内部 VERSION 常量对齐 package.json（0.7.4→0.7.6）**：0.7.4 未随包升版，触发版本一致性自检失败（`versionCheck.consistent=false`）⇒ host-compat 面板报 `DEGRADED` 并抬升聚合 state。修正后版本读数一致，不再误报降级（业务代码零改动）。
 
 ## [0.7.5] - 2026-12-08
 

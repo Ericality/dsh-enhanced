@@ -320,6 +320,295 @@ window.__ModuleLoader__.load({
 			"[data-composer-card]:has(.dsh-tq-pill[data-tq-text=\"正在停\"],.dsh-tq-icon[data-tq-text=\"正在停\"]){border-color:#eab3088c !important;border-color:color-mix(in srgb,var(--dsh-tq-c-hold) 55%,transparent) !important}",
 			"[data-composer-card]:has(.dsh-tq-pill[data-tq-text=\"拦截器未安装\"],.dsh-tq-icon[data-tq-text=\"拦截器未安装\"]){border-color:#ef44448c !important;border-color:color-mix(in srgb,var(--dsh-tq-c-err) 55%,transparent) !important}",
 			// ★`#A277`：**不写** `data-tq-prop` 兜底（不接受往宿主自有元素写属性）；已知降级 = Firefox <121 边框不上色
+			"/* @ui-kernel:settings:begin */",
+			"body{--pp-text-primary:var(--dsw-alias-label-primary);--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 42%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 50%,var(--dsw-alias-label-primary))}",
+			"body{--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 25%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 25%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-label-primary))}",
+			"body{--pp-sf-page:65%;--pp-sf-field:52%;--pp-sf-panel:50%;--pp-sf-list:50%;--pp-sf-row:30%;--pp-sf-entry:48%;--pp-sf-solid:84%;--pp-sf-chip:45%}",
+			"body{--pp-blur-page:10px;--pp-sat-page:1.7;--pp-blur-panel:10px;--pp-sat-panel:1.3;--pp-blur-field:8px;--pp-sat-field:1.2;--pp-blur-solid:2px;--pp-sat-solid:1.02;--pp-blur-row:6px;--pp-sat-row:1.15}",
+			"body[data-ds-dark-theme]{--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 68%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 70%,var(--dsw-alias-label-primary));--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme]{--pp-sf-page:72%;--pp-sf-field:55%;--pp-sf-panel:52%;--pp-sf-list:52%;--pp-sf-row:28%;--pp-sf-entry:50%;--pp-sf-solid:86%;--pp-sf-chip:48%}",
+			"body[data-ds-dark-theme]{--pp-sat-page:1.6;--pp-sat-panel:1.35;--pp-sat-field:1.25;--pp-sat-solid:1.02;--pp-sat-row:1.15}",
+			".dsh-pp-page,.cfg-card{--pp-line-accent:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 60%,var(--dsw-alias-label-primary));--pp-line-accent-soft:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 18%,transparent);--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme] .dsh-pp-page,body[data-ds-dark-theme] .cfg-card{--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 10%,var(--dsw-alias-label-primary))}",
+			".cfg-card{display:flex;flex-direction:column;gap:16px;color:var(--dsw-alias-label-primary)}",
+			".cfg-intro{color:var(--pp-text-secondary);margin:0;font-size:13px;line-height:20px}",
+			".cfg-section{display:flex;flex-direction:column;gap:12px}",
+			".cfg-section-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}",
+			".cfg-section-t{font-size:13px;font-weight:600;line-height:20px}",
+			".cfg-section-meta{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary);margin-left:auto}",
+			".cfg-fields{display:flex;flex-direction:column;gap:6px}",
+			".cfg-field{border:1px solid var(--pp-line-accent);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:4px;padding:6px 10px;backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));-webkit-backdrop-filter:blur(var(--pp-blur-field,8px)) saturate(var(--pp-sat-field,1.2));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}",
+			".cfg-label{color:var(--dsw-alias-label-primary);flex:1;min-width:0;font-size:13px;font-weight:500;line-height:20px}",
+			".cfg-hint{color:var(--pp-text-tertiary);margin:0;font-size:12px;line-height:18px}",
+			".cfg-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}",
+			".cfg-switch-line{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-switch{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3);background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".cfg-switch:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".cfg-switch[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 68%,transparent)}",
+			".cfg-switch[aria-checked=\"true\"]:after{left:19px;background:var(--dsw-alias-label-primary-foreground)}",
+			".cfg-switch:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
+			".cfg-switch:disabled{opacity:.55;cursor:default}",
+			".cfg-check{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:18px;color:var(--pp-text-secondary);cursor:pointer}",
+			".cfg-check input{width:16px;height:16px;margin:0;accent-color:var(--pp-accent,var(--dsw-alias-state-business-primary));cursor:pointer}",
+			".cfg-input,.cfg-select,.cfg-textarea{box-sizing:border-box;border:1px solid var(--pp-line-accent-soft);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;height:32px;backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02));-webkit-backdrop-filter:blur(var(--pp-blur-solid,2px)) saturate(var(--pp-sat-solid,1.02))}",
+			".cfg-input{padding:0 10px;width:120px}",
+			".cfg-input:focus,.cfg-select:focus,.cfg-textarea:focus{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 15%,transparent)}",
+			".cfg-input:disabled,.cfg-select:disabled,.cfg-textarea:disabled{opacity:.55;cursor:default}",
+			".cfg-select{padding:0 8px;width:100%}",
+			".cfg-textarea{height:auto;min-height:72px;line-height:20px;padding:8px 10px;width:100%;resize:vertical}",
+			".cfg-plain{font-size:12.5px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+			".cfg-status{flex:1;min-width:0;font-size:12.5px;line-height:18px}",
+			".cfg-status[data-tone=ok]{color:var(--pp-state-ok)}",
+			".cfg-status[data-tone=warn]{color:var(--pp-state-warn)}",
+			".cfg-status[data-tone=error]{color:var(--pp-state-error)}",
+			".cfg-status[data-tone=muted]{color:var(--pp-text-tertiary)}",
+			".cfg-btn{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;padding:0 16px}",
+			".cfg-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+			".cfg-btn:disabled{opacity:.75;cursor:default;color:var(--pp-text-secondary)}",
+			".cfg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
+			"body .cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:transparent;color:var(--dsw-alias-label-primary-foreground)}",
+			"body .cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,var(--dsw-alias-label-primary-foreground))}",
+			".cfg-btn-danger{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+			".cfg-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--pp-state-error) 10%,transparent)}",
+			".cfg-btn-ghost{border-color:transparent;background:transparent;color:var(--pp-text-secondary)}",
+			".cfg-btn-sm{box-sizing:border-box;height:26px;padding:0 12px;border-radius:999px;font-size:12px}",
+			".cfg-btn-icon{box-sizing:border-box;width:26px;height:26px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}",
+			".cfg-btn-icon[data-tone=error]{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
+			".cfg-note{border:1px solid var(--pp-line-accent);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);padding:8px 10px;font-size:12px;line-height:18px;color:var(--pp-text-secondary)}",
+			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,transparent);color:var(--pp-state-warn)}",
+			".cfg-empty{padding:24px 12px;text-align:center;font-size:12.5px;line-height:18px;color:var(--pp-text-tertiary)}",
+			".cfg-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:0 5px;word-break:break-all}",
+			".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--pp-text-tertiary);padding:1px 0;margin:0 0 6px}",
+			".cfg-dep-ico{flex:none;width:13px;height:13px;border-radius:50%;border:1.3px solid var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary);font-size:9.5px;line-height:10px;font-weight:700;text-align:center;box-sizing:border-box;align-self:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
+			".cfg-dep-line{min-width:0}",
+			".cfg-dep-title{color:var(--pp-state-warn);font-weight:650}",
+			".cfg-dep-text{color:var(--pp-text-tertiary)}",
+			".cfg-dep-more{flex:none}",
+			".cfg-dep-summary{list-style:none;cursor:pointer;color:var(--pp-text-secondary);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;white-space:nowrap}",
+			".cfg-dep-summary::-webkit-details-marker{display:none}",
+			".cfg-dep-more[open]{flex-basis:100%;margin:2px 0 0 20px}",
+			".cfg-dep-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:1px 6px;word-break:break-all}",
+			".cfg-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2);margin:0 0 12px;min-width:0;overflow-x:auto}",
+			".cfg-tab{box-sizing:border-box;font:inherit;font-size:12.5px;font-weight:600;line-height:18px;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--pp-text-secondary);cursor:pointer;flex:none}",
+			".cfg-tab:hover{color:var(--dsw-alias-label-primary)}",
+			".cfg-tab[aria-selected=\"true\"]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--pp-accent,var(--dsw-alias-state-business-primary))}",
+			".cfg-tab:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px;border-radius:4px}",
+			".cfg-seg{display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);border:1px solid var(--pp-line-accent-soft)}",
+			".cfg-seg-btn{box-sizing:border-box;height:26px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--pp-text-secondary);font:inherit;font-size:12px;cursor:pointer}",
+			".cfg-seg-btn[aria-pressed=\"true\"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);color:var(--dsw-alias-label-primary);box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".cfg-options{display:flex;gap:10px;flex-wrap:wrap;min-width:0}",
+			".cfg-option{box-sizing:border-box;min-width:0;flex:1 1 180px;border:1px solid var(--pp-line-accent-soft);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);display:flex;flex-direction:column;gap:4px;text-align:left;font:inherit;padding:10px 12px;color:var(--dsw-alias-label-primary);cursor:pointer}",
+			".cfg-option[aria-pressed=\"true\"]{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));border-width:1.5px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 8%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent))}",
+			".cfg-badge{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;border:1px solid transparent;font-size:11px;line-height:16px;font-weight:600;flex:none}",
+			".cfg-badge[data-tone=neutral]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-chip,45%),transparent);color:var(--pp-text-secondary);border-color:var(--dsw-alias-border-l2)}",
+			".cfg-badge[data-tone=accent]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 16%,transparent);color:var(--pp-accent-text);border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 42%,transparent)}",
+			".cfg-badge[data-tone=ok]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--pp-state-ok);border-color:color-mix(in srgb,var(--pp-state-ok) 40%,transparent)}",
+			".cfg-badge[data-tone=warn]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--pp-state-warn);border-color:color-mix(in srgb,var(--pp-state-warn) 40%,transparent)}",
+			".cfg-badge[data-tone=error]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 38%,transparent)}",
+			".cfg-list{display:flex;flex-direction:column;border:1px solid var(--pp-line-accent);border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-list,50%),transparent);backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3))}",
+			".cfg-row{display:flex;align-items:center;gap:8px;padding:8px 10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-row,30%),transparent);min-width:0}",
+			".cfg-row+.cfg-row{border-top:1px solid var(--dsw-alias-border-l2)}",
+			".cfg-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".cfg-row-t{font-size:12.5px;line-height:18px;font-weight:500}",
+			".cfg-row-d{font-size:11.5px;line-height:16px;color:var(--pp-text-tertiary)}",
+			".cfg-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--pp-line-accent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent)}",
+			".cfg-table{border-collapse:collapse;width:100%;font-size:12px;min-width:560px}",
+			".cfg-table th,.cfg-table td{border-bottom:1px solid var(--dsw-alias-border-l2);padding:6px 9px;text-align:left;white-space:nowrap}",
+			".cfg-table th{color:var(--pp-text-tertiary);font-weight:600}",
+			".cfg-table tr:last-child td{border-bottom:0}",
+			"@media (max-width:480px){.cfg-grid-2{grid-template-columns:1fr}}",
+			"body{--pp-glass-bg:color-mix(in srgb,white 52%,transparent);--pp-glass-bg-hover:color-mix(in srgb,white 70%,transparent);--pp-glass-brd:color-mix(in srgb,white 62%,transparent);--pp-glass-blur:blur(8px) saturate(1.45);--pp-glass-sh:0 10px 24px color-mix(in srgb,black 10%,transparent);--pp-seg-bg:color-mix(in srgb,black 12%,transparent);--pp-seg-on:color-mix(in srgb,white 92%,transparent);--pp-group-bg:color-mix(in srgb,white 44%,transparent);--pp-group-brd:color-mix(in srgb,white 62%,transparent);--pp-row-line:color-mix(in srgb,black 8%,transparent);--pp-field-bg:color-mix(in srgb,white 58%,transparent);--pp-field-brd:color-mix(in srgb,black 10%,transparent);--pp-tabbar-bg:color-mix(in srgb,white 40%,transparent);--pp-tab-on:color-mix(in srgb,white 92%,transparent)}",
+			"body[data-ds-dark-theme]{--pp-glass-bg:color-mix(in srgb,black 38%,transparent);--pp-glass-bg-hover:color-mix(in srgb,black 48%,transparent);--pp-glass-brd:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 24%,color-mix(in srgb,white 12%,transparent));--pp-glass-blur:blur(8px) saturate(1.55);--pp-glass-sh:0 10px 26px color-mix(in srgb,black 30%,transparent);--pp-seg-bg:color-mix(in srgb,white 6%,transparent);--pp-seg-on:color-mix(in srgb,white 16%,transparent);--pp-group-bg:color-mix(in srgb,black 34%,transparent);--pp-group-brd:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 24%,color-mix(in srgb,white 10%,transparent));--pp-row-line:color-mix(in srgb,white 7%,transparent);--pp-field-bg:color-mix(in srgb,black 26%,transparent);--pp-field-brd:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 16%,color-mix(in srgb,white 10%,transparent));--pp-tabbar-bg:color-mix(in srgb,black 46%,transparent);--pp-tab-on:color-mix(in srgb,white 14%,transparent)}",
+			".cfg-section{display:flex;flex-direction:column;gap:10px;padding-top:14px;margin-top:14px;border-top:1px solid var(--dsw-alias-border-l1)}",
+			".cfg-card>.cfg-section:first-child{padding-top:0;margin-top:0;border-top:0}",
+			".cfg-section-head{display:flex;align-items:center;gap:8px;margin-bottom:2px;flex-wrap:wrap}",
+			".cfg-section-t{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:650;line-height:18px}",
+			".cfg-section-t::before{content:\"\";width:2.5px;height:12px;border-radius:2px;background:var(--pp-accent,var(--dsw-alias-state-business-primary));flex:none}",
+			".cfg-section-hint{font-size:11px;line-height:15px;color:var(--pp-text-tertiary);min-width:0}",
+			".cfg-section-meta{margin-left:auto;font-size:11px;line-height:15px;color:var(--pp-text-tertiary);white-space:nowrap}",
+			".cfg-group{border-radius:14px;border:1px solid var(--pp-group-brd);background:var(--pp-group-bg);backdrop-filter:var(--pp-glass-blur);-webkit-backdrop-filter:var(--pp-glass-blur);box-shadow:inset 0 1px 0 color-mix(in srgb,white 16%,transparent);overflow:hidden}",
+			"body[data-ds-dark-theme] .cfg-group{box-shadow:inset 0 1px 0 color-mix(in srgb,white 30%,transparent),inset 1px 0 0 color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 30%,transparent),inset -1px 0 0 color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 20%,transparent),inset 0 0 20px color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 8%,transparent)}",
+			".cfg-group-hd{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--pp-row-line);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 40%,transparent)}",
+			".cfg-group-hd b{font-size:12px;font-weight:600}",
+			".cfg-group-hd .meta{margin-left:auto;font-size:11px;color:var(--pp-text-tertiary)}",
+			".cfg-row{display:flex;align-items:center;gap:10px;padding:4px 12px;min-height:36px}",
+			".cfg-row+.cfg-row{border-top:1px solid var(--pp-row-line)}",
+			".cfg-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:0}",
+			".cfg-row-t{font-size:12.5px;font-weight:500;line-height:16px;color:var(--dsw-alias-label-primary)}",
+			".cfg-row-d{font-size:10.5px;line-height:14px;color:var(--pp-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			".cfg-row-ctl{flex:none;display:flex;align-items:center;gap:6px;max-width:58%}",
+			".cfg-row-ctl .cfg-input{width:108px}",
+			".cfg-row-ctl .cfg-select{width:auto;min-width:132px}",
+			".cfg-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;box-sizing:border-box;min-height:28px;height:auto;padding:4px 13px;border-radius:999px;border:1px solid var(--pp-glass-brd);background:var(--pp-glass-bg);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;font-weight:550;line-height:17px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;flex:none;backdrop-filter:var(--pp-glass-blur);-webkit-backdrop-filter:var(--pp-glass-blur);box-shadow:inset 0 1px 0 color-mix(in srgb,white 20%,transparent),var(--pp-glass-sh)}",
+			".cfg-btn:hover{background:var(--pp-glass-bg-hover)}",
+			".cfg-btn:disabled{opacity:.55;cursor:default}",
+			".cfg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
+			".cfg-btn-primary{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 74%,transparent);border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 52%,var(--pp-glass-brd));color:var(--dsw-alias-label-primary-foreground);font-weight:600;text-shadow:0 1px 2px color-mix(in srgb,black 22%,transparent)}",
+			"body .cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 86%,color-mix(in srgb,white 10%,transparent))}",
+			".cfg-btn-danger{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 42%,var(--pp-glass-brd))}",
+			".cfg-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--pp-state-error) 10%,transparent)}",
+			".cfg-btn-ghost{border-color:transparent;background:transparent;box-shadow:none;backdrop-filter:none;color:var(--pp-text-secondary)}",
+			".cfg-btn-ghost:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);box-shadow:none}",
+			".cfg-btn-sm{box-sizing:border-box;min-height:24px;padding:3px 10px;border-radius:999px;font-size:11.5px;line-height:15px}",
+			".cfg-btn-icon{box-sizing:border-box;width:27px;height:27px;min-height:27px;padding:0;border-radius:9px;flex:none}",
+			".cfg-btn-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end;min-width:0}",
+			".cfg-input,.cfg-select,.cfg-textarea{box-sizing:border-box;border:1px solid var(--pp-field-brd);border-radius:9px;background:var(--pp-field-bg);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;min-height:28px;height:28px;padding:0 9px;box-shadow:inset 0 1px 2px color-mix(in srgb,black 10%,transparent)}",
+			".cfg-textarea{height:auto;min-height:64px;line-height:18px;padding:6px 9px;width:100%;resize:vertical}",
+			".cfg-input{padding:0 9px;width:120px}",
+			".cfg-input:focus,.cfg-select:focus,.cfg-textarea:focus{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 16%,transparent)}",
+			".cfg-input:disabled,.cfg-select:disabled,.cfg-textarea:disabled{opacity:.55;cursor:default}",
+			".cfg-select{padding:0 7px;width:100%}",
+			".cfg-tabs{position:sticky;top:0;z-index:6;display:flex;gap:2px;padding:3px;margin:0 0 11px;border-radius:14px;border:1px solid var(--pp-glass-brd);background:var(--pp-tabbar-bg);backdrop-filter:var(--pp-glass-blur);-webkit-backdrop-filter:var(--pp-glass-blur);box-shadow:inset 0 1px 0 color-mix(in srgb,white 22%,transparent),var(--pp-glass-sh);overflow-x:auto;scrollbar-width:none;min-width:0}",
+			".cfg-tabs::-webkit-scrollbar{display:none}",
+			".cfg-tab{appearance:none;border:0;background:transparent;color:var(--pp-text-secondary);font:inherit;font-size:12.5px;font-weight:550;line-height:17px;min-height:29px;padding:5px 13px;border-radius:11px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none;transition:background .16s,color .16s,box-shadow .16s}",
+			".cfg-tab:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent)}",
+			".cfg-tab[aria-selected=\"true\"]{color:var(--dsw-alias-label-primary);font-weight:600;background:var(--pp-tab-on);box-shadow:0 1px 4px color-mix(in srgb,black 18%,transparent),inset 0 1px 0 color-mix(in srgb,white 24%,transparent)}",
+			".cfg-tab:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
+			".cfg-tab .cnt{font-size:10px;font-weight:650;line-height:14px;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 17%,transparent);color:var(--pp-accent-text)}",
+			".cfg-tab:not([aria-selected=\"true\"]) .cnt{background:var(--dsw-alias-border-l1);color:var(--pp-text-tertiary)}",
+			".cfg-seg{display:inline-flex;gap:1px;padding:2px;border-radius:999px;border:1px solid var(--pp-group-brd);background:var(--pp-seg-bg);flex:none;box-shadow:inset 0 1px 2px color-mix(in srgb,black 10%,transparent)}",
+			".cfg-seg-btn{box-sizing:border-box;min-height:24px;padding:3px 10px;border:0;border-radius:999px;background:transparent;color:var(--pp-text-secondary);font:inherit;font-size:11.5px;line-height:15px;cursor:pointer;white-space:nowrap}",
+			".cfg-seg-btn[aria-pressed=\"true\"]{background:var(--pp-seg-on);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 3px color-mix(in srgb,black 16%,transparent),inset 0 1px 0 color-mix(in srgb,white 24%,transparent)}",
+			".cfg-seg-btn:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:1px}",
+			".cfg-badge{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+			".cfg-chip{display:inline-flex;align-items:center;gap:4px;min-height:19px;max-width:170px;padding:1px 7px;border-radius:7px;font-size:11px;line-height:15px;color:var(--pp-text-secondary);background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 13%,transparent);border:1px solid var(--pp-group-brd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			".cfg-chip[data-on=\"1\"]{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,transparent);color:var(--pp-accent-text);background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 12%,transparent)}",
+			".cfg-savebar{position:sticky;bottom:6px;z-index:7;display:flex;align-items:center;gap:9px;margin:12px 0 2px;padding:6px 9px;border-radius:15px;border:1px solid var(--pp-glass-brd);background:var(--pp-glass-bg);backdrop-filter:var(--pp-glass-blur);-webkit-backdrop-filter:var(--pp-glass-blur);box-shadow:inset 0 1px 0 color-mix(in srgb,white 22%,transparent),var(--pp-glass-sh)}",
+			".cfg-savebar .cfg-status{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+			".cfg-actions{display:flex;align-items:center;gap:6px;flex:none}",
+			".cfg-road{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:5px 12px;min-height:44px}",
+			".cfg-road:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 3%,transparent)}",
+			".cfg-road+.cfg-road{border-top:1px solid var(--pp-row-line)}",
+			".cfg-road-main{display:contents}",
+			".cfg-road .cfg-row-t{order:1;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			".cfg-road-chips{order:3;flex:1 1 100%;display:flex;gap:4px;flex-wrap:wrap;min-width:0}",
+			".cfg-road .cfg-row-ctl{order:2;flex:none;margin-left:auto;max-width:none}",
+			".cfg-thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:10px}",
+			".cfg-thumb{aspect-ratio:16/10;border-radius:9px;border:1px solid var(--pp-group-brd);overflow:hidden;position:relative;background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 12%,transparent)}",
+			".cfg-thumb[data-sel=\"1\"]{box-shadow:0 0 0 2px var(--pp-accent,var(--dsw-alias-state-business-primary))}",
+			".cfg-table-wrap{border-radius:13px;border:1px solid var(--pp-group-brd);background:var(--pp-group-bg);backdrop-filter:var(--pp-glass-blur);-webkit-backdrop-filter:var(--pp-glass-blur)}",
+			".cfg-table{font-size:11.5px;min-width:0}",
+			".cfg-table th,.cfg-table td{padding:6px 10px;white-space:nowrap}",
+			".cfg-table th{font-size:11px;color:var(--pp-text-tertiary);font-weight:600;position:sticky;top:0;background:var(--pp-group-bg);z-index:1}",
+			".cfg-empty,.cfg-note,.cfg-code{font-size:11.5px}",
+			"textarea.cfg-textarea{width:100%}",
+			".cfg-field{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-field,52%),transparent);border:1px solid var(--pp-group-brd)}",
+			".cfg-option{max-width:100%;min-width:0}",
+			".cfg-option[aria-pressed=\"true\"]{border-color:var(--pp-accent,var(--dsw-alias-state-business-primary));border-width:1.5px}",
+			"@media (max-width:480px){.cfg-row{flex-wrap:nowrap}.cfg-row-d{display:none}.cfg-row-ctl{max-width:52%}.cfg-tab{padding:5px 11px}.cfg-thumbs{grid-template-columns:repeat(2,1fr)}}",
+			".cfg-row-ctl .cfg-range{flex:1 1 0;min-width:0;max-width:220px}",
+			".cfg-row-ctl .cfg-val{flex:none;min-width:30px}",
+			".cfg-row-ctl .cfg-btn{max-width:100%}",
+			"@media (max-width:480px){.cfg-row-ctl{max-width:64%}.cfg-seg-btn{padding:3px 7px;font-size:11px}.cfg-range{min-width:44px;max-width:180px}.cfg-val{min-width:26px}}",
+			".cfg-group{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l2,8%),var(--pp-group-bg))}",
+			".cfg-tabs{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l1,10%),var(--pp-tabbar-bg))}",
+			".cfg-btn:not(.cfg-btn-primary):not(.cfg-btn-ghost){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l4,4%),var(--pp-glass-bg))}",
+			".cfg-btn:hover{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l3,6%),var(--pp-glass-bg-hover))}",
+			".cfg-chip,.cfg-badge{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent))}",
+			".cfg-input,.cfg-select,.cfg-textarea{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l4,4%),var(--pp-field-bg))}",
+			".cfg-tab[aria-selected=\"true\"]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),var(--pp-tab-on))}",
+			".cfg-seg{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l4,4%),var(--pp-seg-bg))}",
+			".cfg-empty,.cfg-note{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
+			"body{--pp-l0:20%;--pp-l1:10%;--pp-l2:8%;--pp-l3:6%;--pp-l4:4%;--pp-l5:2%}",
+			"body[data-ds-dark-theme]{--pp-l0:40%;--pp-l1:30%;--pp-l2:25%;--pp-l3:20%;--pp-l4:15%;--pp-l5:10%}",
+			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 48%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 16%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-warn)}",
+			".cfg-note[data-tone=error]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-error)}",
+			".cfg-note[data-tone=ok]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 42%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 13%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-ok)}",
+			"body[data-ds-dark-theme] .cfg-note[data-tone=warn]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 24%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
+			"body[data-ds-dark-theme] .cfg-note[data-tone=error]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 22%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
+			"body[data-ds-dark-theme] .cfg-note[data-tone=ok]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 20%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
+			".cfg-row{background:transparent}",
+			".cfg-group{background:transparent;border-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}",
+			".cfg-row{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l2,8%),color-mix(in srgb,var(--pp-glass-bg) 72%,transparent));border:1px solid color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 20%,var(--pp-row-line));border-radius:12px;margin:4px 0;padding:5px 12px}",
+			".cfg-row+.cfg-row{border-top:0}",
+			"body[data-ds-dark-theme] .cfg-row{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l2,25%),color-mix(in srgb,var(--pp-glass-bg) 78%,transparent))}",
+			".cfg-section,.cfg-list,.cfg-actions,.cfg-fields,.cfg-tabpanel,.cfg-table-wrap,.cfg-list-wrap{background:transparent;border-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}",
+			".cfg-group,.cfg-group-hd{background:transparent;border-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}",
+			".cfg-group-hd{border-bottom:0}",
+			"body .cfg-btn-primary{background:var(--pp-accent,var(--dsw-alias-state-business-primary));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 52%,var(--pp-glass-brd))}",
+			"body .cfg-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 88%,var(--dsw-alias-label-primary))}",
+			"body .cfg-btn-primary:disabled{opacity:1;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 26%,var(--pp-glass-bg));color:color-mix(in srgb,var(--dsw-alias-label-primary) 82%,transparent);text-shadow:none}",
+			"body .cfg-field{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 45%,transparent)}",
+			"body .cfg-input,body .cfg-select,body .cfg-textarea{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 45%,transparent)}",
+			"body .cfg-btn{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 45%,transparent)}",
+			"body .cfg-savebar{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 45%,transparent)}",
+			"body .cfg-row{border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 30%,var(--pp-row-line))}",
+			".cfg-savebar[data-empty]{display:none}",
+			"body{--pp-sec-gap:16px;--pp-row-h:34px;--pp-tab-gap:12px}",
+			"body .cfg-card{display:flex;flex-direction:column;gap:var(--pp-tab-gap)}",
+			"body .cfg-card>.cfg-section{margin:0;padding:0;border-top:0}",
+			"body .cfg-section{display:flex;flex-direction:column;gap:8px}",
+			"body .cfg-section+.cfg-section{margin-top:var(--pp-sec-gap);padding-top:12px;border-top:1px solid var(--pp-row-line)}",
+			"body .cfg-section-head{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:6px;min-width:0}",
+			"body .cfg-section-t{flex:none;white-space:nowrap}",
+			"body .cfg-section-hint{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+			"body .cfg-section-meta{flex:none}",
+			"body .cfg-tabs{margin:0}",
+			"body .cfg-tabpanel>.cfg-section:first-child{margin-top:0;padding-top:0;border-top:0}",
+			"body .cfg-row{min-height:var(--pp-row-h);padding:4px 12px}",
+			"body .cfg-row[data-empty],body .cfg-row:empty,body .cfg-group:empty,body .cfg-tabpanel:empty{display:none}",
+			"body .cfg-grid-2c{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}",
+			"body .cfg-grid-2c>.cfg-row,body .cfg-grid-2c>.cfg-tile{margin:0}",
+			"body .cfg-tile{display:flex;align-items:center;gap:8px;min-height:var(--pp-row-h);padding:4px 12px;border:1px solid color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 30%,var(--pp-row-line));border-radius:12px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l2,8%),color-mix(in srgb,var(--pp-glass-bg) 72%,transparent));min-width:0}",
+			"body .cfg-tile>.cfg-t{font-size:12.5px;font-weight:500;line-height:16px;color:var(--dsw-alias-label-primary);flex:none}",
+			"body .cfg-tile>.cfg-ctl{margin-left:auto;display:flex;align-items:center;gap:6px;min-width:0}",
+			"body .cfg-tile .cfg-input,body .cfg-tile .cfg-select{height:26px;min-height:26px}",
+			"body .cfg-tile .cfg-d{font-size:10.5px;color:var(--pp-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			"@media (max-width:720px){body .cfg-grid-2c{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+			"@media (max-width:480px){body .cfg-grid-2c{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}body .cfg-tile{padding:3px 8px;gap:4px}body .cfg-tile>.cfg-t{font-size:11.5px}body .cfg-tile .cfg-input{min-width:0;width:100%}}",
+			"body [data-pp-entry]{min-height:28px!important;height:28px!important;box-sizing:border-box!important;padding:0 10px!important;margin:0 0 4px!important;border-radius:9px!important;gap:8px!important;display:flex!important;align-items:center!important;max-width:100%!important;flex:none!important}",
+			"body [data-pp-entry] .cfg-row-main,body [data-pp-entry] .dsh-pp-entry-main{display:flex!important;flex-direction:row!important;align-items:center!important;gap:8px!important;flex:1 1 auto!important;min-width:0!important;overflow:hidden!important}",
+			"body [data-pp-entry] .cfg-row-t,body [data-pp-entry] .dsh-pp-entry-title{flex:none!important;margin:0!important;font-size:12px!important;line-height:18px!important;font-weight:500!important;white-space:nowrap!important}",
+			"body [data-pp-entry] .cfg-row-d,body [data-pp-entry] .dsh-pp-entry-desc{display:block!important;flex:1 1 auto!important;min-width:0!important;margin:0!important;font-size:10.5px!important;line-height:16px!important;color:var(--pp-text-tertiary,var(--dsw-alias-label-tertiary))!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}",
+			"body [data-pp-entry] .cfg-row-ctl,body [data-pp-entry]>.dsh-pp-sw{flex:none!important;margin:0!important}",
+			"@media (max-width:480px){body [data-pp-entry]{padding:0 8px!important}body [data-pp-entry] .cfg-row-d,body [data-pp-entry] .dsh-pp-entry-desc{display:none!important}}",
+			"/* @ui-kernel:settings:end */",
+			"/* @ui-kernel:page:begin */",
+			"body{--pp-text-primary:var(--dsw-alias-label-primary);--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 42%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 50%,var(--dsw-alias-label-primary))}",
+			"body{--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 25%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 25%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-label-primary))}",
+			"body{--pp-sf-page:65%;--pp-sf-field:52%;--pp-sf-panel:50%;--pp-sf-list:50%;--pp-sf-row:30%;--pp-sf-entry:48%;--pp-sf-solid:84%;--pp-sf-chip:45%}",
+			"body{--pp-blur-page:10px;--pp-sat-page:1.7;--pp-blur-panel:10px;--pp-sat-panel:1.3;--pp-blur-field:8px;--pp-sat-field:1.2;--pp-blur-solid:2px;--pp-sat-solid:1.02;--pp-blur-row:6px;--pp-sat-row:1.15}",
+			"body[data-ds-dark-theme]{--pp-text-secondary:color-mix(in srgb,var(--dsw-alias-label-secondary) 68%,var(--dsw-alias-label-primary));--pp-text-tertiary:color-mix(in srgb,var(--dsw-alias-label-tertiary) 70%,var(--dsw-alias-label-primary));--pp-state-ok:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,var(--dsw-alias-label-primary));--pp-state-warn:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,var(--dsw-alias-label-primary));--pp-state-error:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme]{--pp-sf-page:72%;--pp-sf-field:55%;--pp-sf-panel:52%;--pp-sf-list:52%;--pp-sf-row:28%;--pp-sf-entry:50%;--pp-sf-solid:86%;--pp-sf-chip:48%}",
+			"body[data-ds-dark-theme]{--pp-sat-page:1.6;--pp-sat-panel:1.35;--pp-sat-field:1.25;--pp-sat-solid:1.02;--pp-sat-row:1.15}",
+			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}",
+			".dsh-pp-page,.cfg-card{--pp-line-accent:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 60%,var(--dsw-alias-label-primary));--pp-line-accent-soft:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 18%,transparent);--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 38%,var(--dsw-alias-label-primary))}",
+			"body[data-ds-dark-theme] .dsh-pp-page,body[data-ds-dark-theme] .cfg-card{--pp-accent-text:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 10%,var(--dsw-alias-label-primary))}",
+			".dsh-pp-inner{max-width:960px;margin:0 auto;min-width:0}",
+			".dsh-pp-head{display:flex;align-items:center;gap:12px}",
+			".dsh-pp-ico{width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb))}",
+			".dsh-pp-headtext{min-width:0}",
+			".dsh-pp-title{font-size:18px;font-weight:500;line-height:26px}",
+			".dsh-pp-sub{color:var(--pp-text-secondary,var(--dsw-alias-label-secondary));font-size:12.5px;line-height:18px;margin-top:2px}",
+			".dsh-pp-body{margin-top:16px;min-width:0}",
+			".dsh-pp-entry{display:flex;align-items:center;gap:12px;border:1.5px solid var(--pp-line-accent);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) var(--pp-sf-entry,48%),transparent);padding:12px 14px;margin:0 0 14px;backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));-webkit-backdrop-filter:blur(var(--pp-blur-panel,10px)) saturate(var(--pp-sat-panel,1.3));box-shadow:0 0 0 1px var(--pp-line-accent-soft)}",
+			".dsh-pp-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+			".dsh-pp-entry-title{font-size:13px;font-weight:500;line-height:20px}",
+			".dsh-pp-entry-desc{color:var(--pp-text-tertiary,var(--dsw-alias-label-tertiary));font-size:12px;line-height:18px}",
+			".dsh-pp-sw{position:relative;flex:none;width:38px;height:21px;border-radius:11px;border:1px solid var(--dsw-alias-border-l3,light-dark(#0000001f,#ffffff29));background:color-mix(in srgb,var(--dsw-alias-label-tertiary,light-dark(#81858c,#adb2b8)) 32%,transparent);cursor:pointer;transition:background .15s,border-color .15s;padding:0}",
+			".dsh-pp-sw:after{content:\"\";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-secondary,light-dark(#61666b,#cfd3d6));box-shadow:0 1px 2px rgba(0,0,0,.28);transition:left .15s,background .15s}",
+			".dsh-pp-sw[aria-checked=\"true\"]{background:var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff)));border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff))) 68%,transparent)}",
+			".dsh-pp-sw[aria-checked=\"true\"]:after{left:19px;background:var(--dsw-alias-label-primary-foreground)}",
+			".dsh-pp-sw:focus-visible{outline:2px solid var(--pp-accent,var(--dsw-alias-state-business-primary));outline-offset:2px}",
+			".dsh-pp-sw:disabled{opacity:.55;cursor:default}",
+			"@media (max-width:480px){.dsh-pp-page{padding:16px 14px 32px}}",
+			".dsh-pp-entry{padding:6px 12px;border-radius:14px;margin:0 0 10px;border-color:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 55%,transparent) !important;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l1,10%),color-mix(in srgb,var(--dsw-alias-bg-layer-1) 26%,transparent)) !important}",
+			".dsh-pp-entry-main{gap:0}",
+			".dsh-pp-entry-title{font-size:12.5px;line-height:18px}",
+			".dsh-pp-entry-desc{font-size:11px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			"@media (max-width:480px){.dsh-pp-entry{padding:5px 10px;margin-bottom:8px}.dsh-pp-entry-desc{display:none}}",
+			".dsh-pp-page{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l0,20%),transparent)}",
+			".cfg-card{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l1,10%),transparent)}",
+			".dsh-pp-page .cfg-card{background:transparent !important;border-color:transparent !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important}",
+			".cfg-card.nt-root,.cfg-card.nt-page{background:transparent !important;border-color:transparent !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important}",
+			".dsh-pp-entry{max-width:1100px;margin-left:auto !important;margin-right:auto !important;margin-top:10px !important;margin-bottom:10px !important}",
+			"/* @ui-kernel:page:end */",
+			// v0.18.1（附件支持增强）：拖拽落区高亮
+			".dsh-tq-attach-drop{position:relative;border-radius:10px;transition:box-shadow .15s}",
+			".dsh-tq-attach-drop[data-drag=\"on\"]{box-shadow:0 0 0 2px var(--lp-accent,#4176e6), inset 0 0 0 9999px rgba(65,118,230,.06)}",
+			".dsh-tq-attach-drop[data-drag=\"on\"]:after{content:attr(data-drop-text);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(65,118,230,.10);color:var(--dsw-alias-label-primary);font-size:13px;pointer-events:none}",
 		].join("");
 
 		function injectCss() {
@@ -616,11 +905,12 @@ window.__ModuleLoader__.load({
 						var status = ctl ? await ctl.getStatus() : null;
 						if (status && status.enabled === true && status.peak === true) {
 							var parts = Array.isArray(content) ? content : [];
-							var hasImage = parts.some(function (p) { return p && p.type === "image"; });
+							// v0.18.0：任何非文本块（image/file）都不进"纯文本入队"，原样放行给宿主（避免附件被静默丢弃）
+							var hasAttachment = parts.some(function (p) { return p && p.type !== "text"; });
 							var text = parts.filter(function (p) { return p && p.type === "text" && typeof p.text === "string"; })
 								.map(function (p) { return p.text; }).join("").trim();
 							var sessionId = this && (this.sessionId || this.id);
-							if (!hasImage && text !== "" && sessionId) {
+							if (!hasAttachment && text !== "" && sessionId) {
 								// v0.8.0: 豁免会话 (服务端持久化 exempt map) 高峰照常发送
 								var exempt = !!(status.exempt && status.exempt[sessionId] === true);
 								if (!exempt) {
@@ -679,22 +969,44 @@ window.__ModuleLoader__.load({
 					try {
 						var ids = Array.isArray(imageIds) ? imageIds : [];
 						var body = typeof text === "string" ? text.trim() : "";
-						if (ids.length === 0 && body !== "") {
+						if (body !== "") {
 							var status = ctl ? await ctl.getStatus() : null;
 							if (status && status.enabled === true && status.peak === true) {
 								var sessionId = session && (session.sessionId || session.id);
 								var exempt = !!(status.exempt && sessionId && status.exempt[sessionId] === true);
 								if (sessionId && !exempt) {
-									var res = await ctl.addTask(body, sessionId);
-									if (res && res.ok) {
-										diag(ctl, "hit.queued", {
-											sessionId: sessionId, chars: body.length, debug: status.debug,
-											taskId: res.value && res.value.id, engaged: !!(res.value && res.value.engaged),
-											via: "sendSession" // v0.8.5: 未建本地 echo (无幽灵消息)
-										});
-										return { kind: "success" }; // 官方 composer 只判 kind
+									// v0.18.0（任务队列附件支持）：带附件也入队（仅图片；文件回执无法跨消息持久化 ⇒ 原样直发）
+									var attachParts = [];
+									var attachSkip = "";
+									if (ids.length) {
+										try {
+											if (typeof this.serializeDraftAttachments !== "function") attachSkip = "no-serialize";
+											else {
+												var ser = await this.serializeDraftAttachments(ids);
+												var parts = ser && Array.isArray(ser.attachments) ? ser.attachments : (Array.isArray(ser) ? ser : null);
+												if (!parts) attachSkip = "bad-parts";
+												else if (parts.some(function (p) { return !p || p.type !== "image" || typeof p.data !== "string" || !p.data; })) attachSkip = "non-image";
+												else attachParts = parts.map(function (p) { return { type: "image", mediaType: p.mediaType, data: p.data, name: p.name }; });
+											}
+										} catch (e) { attachSkip = "serialize-failed"; }
 									}
-									diag(ctl, "hit.add-failed", { sessionId: sessionId, via: "sendSession", error: (res && res.error) || null });
+									if (!ids.length || attachSkip === "") {
+										var payload = { content: body, sessionId: sessionId };
+										if (attachParts.length) payload.attachments = attachParts;
+										var res = await ctl.addTaskEx(payload);
+										if (res && res.ok) {
+											diag(ctl, "hit.queued", {
+												sessionId: sessionId, chars: body.length, debug: status.debug,
+												attachments: attachParts.length,
+												taskId: res.value && res.value.id, engaged: !!(res.value && res.value.engaged),
+												via: ids.length ? "sendSession-attachments" : "sendSession" // v0.8.5: 未建本地 echo (无幽灵消息)
+											});
+											return { kind: "success" }; // 官方 composer 只判 kind
+										}
+										diag(ctl, "hit.add-failed", { sessionId: sessionId, via: "sendSession", attachments: attachParts.length, error: (res && res.error) || null });
+									} else {
+										diag(ctl, "hit.attach-pass-through", { sessionId: sessionId, why: attachSkip, count: ids.length });
+									}
 								}
 							}
 						}
@@ -1131,165 +1443,295 @@ window.__ModuleLoader__.load({
 			else tierText = t("tierUnknown");
 			var ctDegraded = tierState !== "ok"; // 机读位：非"正常" ⇒ true（受限/未接入/未知一律如实标）
 			// 标题行/徽标行已交给容器折叠胶囊的 summary 槽 (TaskQueueSummary), 卡内不再自绘 (契约 §5.2)
-			return React.createElement("div", { className: "dsh-tq-card" }, [
-				React.createElement("div", { className: "dsh-tq-mode" }, [
-					React.createElement("div", { className: "dsh-tq-mode-row" }, [
-						React.createElement("b", null, t("modeOn")),
-						React.createElement("button", {
+			// v5（2026-12-11 插件 UI 重设计 P2）：设置卡拆为 错峰 / 文案 / 高级 3 Tab，行式化。
+			//   · 插件详情页 plugins.bundle.config：用卡内 3 Tab；
+			//   · 左栏「任务队列」页：由 PanelPage 页面级 4 Tab 分发，传 cardTab 固定当前区（不套第二层 Tab）。
+			//   · Tab 记忆存 localStorage（dsh-pp-tab:taskqueue:card）。
+			var settingsTabState = React.useState(function () {
+				try { return localStorage.getItem("dsh-pp-tab:taskqueue:card") || "offpeak"; } catch (e) { return "offpeak"; }
+			});
+			var settingsTab = props.cardTab || settingsTabState[0];
+			function switchSettingsTab(k) {
+				settingsTabState[1](k);
+				try { localStorage.setItem("dsh-pp-tab:taskqueue:card", k); } catch (e) { /* 忽略 */ }
+			}
+			function settingsTabPanel(key, children) {
+				return settingsTab === key ? React.createElement("div", { className: "cfg-tabpanel", key: key, "data-tab": key }, children) : null;
+			}
+			// 3 处「已保存」闪烁合并为 1 处状态行；仍标出是哪个开关保存成功。
+			var savedWhich = flash ? t("modeOn") : (pauseFlash ? t("pauseLabel") : (autoPeakFlash ? t("autoPeakLabel") : ""));
+			// ---- 错峰 Tab：3 开关 + 时段口径 + 合并保存反馈 ----
+			var offpeakSection = React.createElement("section", { className: "cfg-section", key: "offpeak", "data-section": "offpeak" }, [
+				React.createElement("div", { className: "cfg-section-head", key: "h" }, [
+					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("offpeakTitle")),
+					React.createElement("span", { className: "cfg-section-hint", key: "hint" }, t("offpeakHint"))
+				]),
+				React.createElement("div", { className: "cfg-group", key: "g" }, [
+					React.createElement("div", { className: "cfg-row", key: "enabled" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("modeOn")),
+							React.createElement("span", { className: "cfg-row-d dsh-tq-status", key: "d", "data-state": statusState }, statusText)
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("button", {
 							type: "button",
-							className: "dsh-tq-switch",
+							className: "cfg-switch",
 							role: "switch",
 							"aria-checked": state.enabled === true,
 							"aria-label": t("ariaLabel"),
 							"data-on": state.enabled === true ? "true" : "false",
 							onClick: toggle
-						})
+						}))
 					]),
-					React.createElement("span", { className: "dsh-tq-status", "data-state": statusState }, statusText),
-					React.createElement("p", { className: "dsh-tq-hint" }, t("modeOnShort")),
-					// v0.9.0/v0.10.0: 全局「自动暂停」开关 (G2) —— 与错峰出行模式 (G1) 真并列, 各自独立
-					React.createElement("div", { className: "dsh-tq-mode-row" }, [
-						React.createElement("b", null, t("pauseLabel") + "：" + (state.pauseManual === true ? t("autoManualOn") : state.pauseManual === false ? t("autoManualOff") : (state.pause !== false ? t("autoPeakOn") : t("autoOffpeakOff")))),
-						React.createElement("button", {
+					React.createElement("div", { className: "cfg-row", key: "pause" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("pauseLabel") + "：" + (state.pauseManual === true ? t("autoManualOn") : state.pauseManual === false ? t("autoManualOff") : (state.pause !== false ? t("autoPeakOn") : t("autoOffpeakOff")))),
+							React.createElement("span", { className: "cfg-row-d", key: "d", title: t("pauseShort") }, t("pauseShort"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("button", {
 							type: "button",
-							className: "dsh-tq-switch",
+							className: "cfg-switch",
 							"data-tq": "pause-switch",
 							role: "switch",
 							"aria-checked": state.pause !== false,
 							"aria-label": t("pauseAria"),
 							"data-on": state.pause !== false ? "true" : "false",
 							onClick: togglePause
-						})
+						}))
 					]),
-					React.createElement("p", { className: "dsh-tq-hint" }, t("pauseShort")),
-					// v0.13.2（d.4）: 第三个开关 —— 高峰自动开启暂停（默认开 = 现行行为）
-					React.createElement("div", { className: "dsh-tq-mode-row" }, [
-						React.createElement("b", null, t("autoPeakLabel") + "：" + (state.autoPeakPause !== false ? t("autoPeakOn") : t("autoPeakOff"))),
-						React.createElement("button", {
+					React.createElement("div", { className: "cfg-row", key: "autopeak" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("autoPeakLabel") + "：" + (state.autoPeakPause !== false ? t("autoPeakOn") : t("autoPeakOff"))),
+							React.createElement("span", { className: "cfg-row-d", key: "d", title: t("autoPeakShort") }, t("autoPeakShort"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("button", {
 							type: "button",
-							className: "dsh-tq-switch",
+							className: "cfg-switch",
 							"data-tq": "autopeak-switch",
 							role: "switch",
 							"aria-checked": state.autoPeakPause !== false,
 							"aria-label": t("autoPeakAria"),
 							"data-on": state.autoPeakPause !== false ? "true" : "false",
 							onClick: toggleAutoPeak
-						})
+						}))
 					]),
-					React.createElement("p", { className: "dsh-tq-hint" }, t("autoPeakShort")),
 					// ★批4 ② T33 常显行：健康 ⇒ 「时段口径：正常 · …」；受限/未知 ⇒ 点名 + 「当前保守按高峰处理」
-					React.createElement("p", {
-						className: "dsh-tq-hint dsh-tq-tier",
+					React.createElement("div", {
+						className: "cfg-row",
+						key: "tier",
 						"data-tq": "tier-mode",
 						"data-state": tierState,
 						"data-on": ctDegraded ? "true" : "false",
 						"data-reason": tierReason || void 0
-					}, tierText),
-					React.createElement("p", { className: "dsh-tq-hint" }, flash ? t("saved") : ""),
-					React.createElement("p", { className: "dsh-tq-hint" }, pauseFlash ? t("saved") : ""),
-					React.createElement("p", { className: "dsh-tq-hint" }, autoPeakFlash ? t("saved") : ""),
-					// ★批四：派发消息文案（开头/结尾）——两项可编辑 + 占位符说明 + 默认值回填/恢复默认 + 保存反馈
-					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "dispatch-template" }, [
-						React.createElement("b", { key: "tpl-title", style: { fontSize: "13px", fontWeight: 500 } }, t("tplTitle")),
-						React.createElement("div", { className: "dsh-tq-tpl-row", key: "tpl-prefix" }, [
-							React.createElement("span", null, t("tplPrefixLabel")),
-							React.createElement("textarea", {
-								"data-tq": "tpl-prefix", rows: 2, spellCheck: false,
-								value: tpl.loaded ? tpl.prefix : "",
-								placeholder: (tpl.defaults && tpl.defaults.prefix) || "",
-								onChange: function (ev) { onTplChange("prefix", ev && ev.target ? ev.target.value : ""); }
-							})
-						]),
-						React.createElement("div", { className: "dsh-tq-tpl-row", key: "tpl-suffix" }, [
-							React.createElement("span", null, t("tplSuffixLabel")),
-							React.createElement("textarea", {
-								"data-tq": "tpl-suffix", rows: 3, spellCheck: false,
-								value: tpl.loaded ? tpl.suffix : "",
-								placeholder: (tpl.defaults && tpl.defaults.suffix) || "",
-								onChange: function (ev) { onTplChange("suffix", ev && ev.target ? ev.target.value : ""); }
-							})
-						]),
-						React.createElement("p", { className: "dsh-tq-hint", key: "tpl-hint" }, t("tplPlaceholderHint") + (tpl.limits ? ("（上限：开头 " + tpl.limits.prefix + " / 结尾 " + tpl.limits.suffix + " 字符）") : "")),
-						React.createElement("div", { className: "dsh-tq-tpl-actions", key: "tpl-actions" }, [
-							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "tpl-save", disabled: tpl.busy || !tpl.loaded, onClick: saveTpl, key: "save" }, t("tplSave")),
-							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "tpl-reset", disabled: tpl.busy || !tpl.loaded, onClick: resetTpl, key: "reset" }, t("tplReset")),
-							tpl.flash ? React.createElement("span", { className: "dsh-tq-tpl-msg", "data-tq": "tpl-flash", "data-state": "ok", key: "flash" }, t("tplSaved")) : null,
-							tpl.error ? React.createElement("span", { className: "dsh-tq-tpl-msg", "data-tq": "tpl-error", "data-state": "err", key: "err" }, tpl.error) : null
-						]),
-						(tpl.warnings && tpl.warnings.length) ? React.createElement("p", { className: "dsh-tq-tpl-msg", "data-tq": "tpl-warnings", "data-state": "warn", key: "warn" }, tpl.warnings.join("；")) : null
-					]),
-					// v0.16.0: 三类模板（留空 = 该字段回落全局默认）
-					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "type-templates", key: "type-templates" }, [
-						React.createElement("b", { key: "tt", style: { fontSize: "13px", fontWeight: 500 } }, t("tplTypeTitle")),
-						React.createElement("p", { className: "dsh-tq-hint", key: "th" }, t("tplTypeHint")),
-						["offpeak", "at", "restart"].map(function (type) {
-							var cur = (tpl.templates && tpl.templates[type]) || { prefix: "", suffix: "" };
-							return React.createElement("div", { className: "dsh-tq-tpl-row", key: "type-" + type, "data-tq": "type-tpl-" + type }, [
-								React.createElement("span", { key: "l" }, t("tplType." + type)),
-								React.createElement("textarea", {
-									key: "p", rows: 2, spellCheck: false, "data-tq": "type-tpl-" + type + "-prefix",
-									placeholder: tpl.prefix || (tpl.defaults && tpl.defaults.prefix) || "",
-									value: cur.prefix,
-									onChange: function (ev) { onTplTypeChange(type, "prefix", ev && ev.target ? ev.target.value : ""); }
-								}),
-								React.createElement("textarea", {
-									key: "s", rows: 2, spellCheck: false, "data-tq": "type-tpl-" + type + "-suffix",
-									placeholder: tpl.suffix || (tpl.defaults && tpl.defaults.suffix) || "",
-									value: cur.suffix,
-									onChange: function (ev) { onTplTypeChange(type, "suffix", ev && ev.target ? ev.target.value : ""); }
-								})
-							]);
-						}),
-						React.createElement("div", { className: "dsh-tq-tpl-actions", key: "type-actions" }, [
-							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "tpl-save", disabled: tpl.busy || !tpl.loaded, onClick: saveTpl, key: "save" }, t("tplSave"))
+					}, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, tierText)
 						])
 					]),
-					// v0.16.7（任务 #400）: 末尾重命名提示策略（默认关；开 = 仅新建会话的第一条派发追加）
-					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "rename-hint", key: "rename-hint" }, [
-						React.createElement("b", { key: "rh-t", style: { fontSize: "13px", fontWeight: 500 } }, t("renameHintTitle")),
-						React.createElement("div", { className: "dsh-tq-mode-row", key: "rh-row" }, [
-							React.createElement("b", null, (tpl.renameHintPolicy === "newSessionFirst" ? t("renameHintOn") : t("renameHintOff"))),
-							React.createElement("button", {
-								type: "button",
-								className: "dsh-tq-switch",
-								"data-tq": "rename-hint-switch",
-								role: "switch",
-								"aria-checked": tpl.renameHintPolicy === "newSessionFirst" ? "true" : "false",
-								"aria-label": t("renameHintAria"),
-								"data-on": tpl.renameHintPolicy === "newSessionFirst" ? "true" : "false",
-								disabled: tpl.renameHintBusy === true || tpl.loaded !== true,
-								onClick: toggleRenameHint
-							})
-						]),
-						React.createElement("p", { className: "dsh-tq-hint", key: "rh-h" }, t("renameHintHint")),
-						tpl.renameHintFlash ? React.createElement("p", { className: "dsh-tq-hint", "data-tq": "rename-hint-flash", key: "rh-ok" }, t("saved")) : null,
-						tpl.renameHintError ? React.createElement("p", { className: "dsh-tq-tpl-msg", "data-tq": "rename-hint-error", "data-state": "err", key: "rh-err" }, tpl.renameHintError) : null
-					]),
-					// v0.16.0: 全局派发默认模型（默认跟随宿主新会话默认，可固定，可一键恢复跟随）
-					React.createElement("div", { className: "dsh-tq-tpl", "data-tq": "dispatch-model", key: "dispatch-model" }, [
-						React.createElement("b", { key: "t", style: { fontSize: "13px", fontWeight: 500 } }, t("modelTitle")),
-						React.createElement("p", { className: "dsh-tq-hint", "data-tq": "model-host", key: "h" }, t("modelHostNow") + (function () {
-							var d = (cat && cat.value && cat.value.default) || tpl.hostDefault;
-							if (!d || (!d.provider && !d.model)) return t("tasks.modelSource.none");
-							return String(d.provider || "") + "/" + String(d.model || "") + (d.reasoningEffort ? " · " + d.reasoningEffort : "");
-						})() + " · " + (tpl.modelSource === "file" ? t("tasks.modelSource.global") : t("tasks.modelFollowHost")) + " · " + t("modelFollowHostHint")),
-						React.createElement("div", { className: "dsh-tq-tpl-row", key: "fields" }, [
-							React.createElement("span", { key: "l" }, t("modelSelectLabel")),
-							tqModelSelect({ t: t, catalog: cat && cat.value, provider: (tpl.model && tpl.model.provider) || "", model: (tpl.model && tpl.model.model) || "", noneLabel: t("modelHostFollow"), tag: "model-select", ariaLabel: t("modelSelectLabel"), onChange: function (p2, m2) { onModelChange("provider", p2); onModelChange("model", m2); onModelChange("reasoningEffort", ""); } }),
-							tqEffortSelect({ t: t, efforts: tqCatalogEfforts(cat && cat.value, (tpl.model && tpl.model.provider) || "", (tpl.model && tpl.model.model) || ""), value: (tpl.model && tpl.model.reasoningEffort) || "", disabled: !(tpl.model && tpl.model.provider && tpl.model.model), tag: "model-effort-select", onChange: function (e) { onModelChange("reasoningEffort", e); } })
-						]),
-						tqCatalogStatus({ t: t, status: cat && cat.status, error: cat && cat.error, catalog: cat && cat.value, onRetry: loadCatalog }),
-						React.createElement("div", { className: "dsh-tq-tpl-actions", key: "actions" }, [
-							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "model-save", disabled: tpl.modelBusy || !tpl.loaded, onClick: saveModel, key: "save" }, t("modelSave")),
-							React.createElement("button", { type: "button", className: "dsh-tq-tpl-btn", "data-tq": "model-follow-host", disabled: tpl.modelBusy || !tpl.loaded, onClick: followHostModel, key: "follow" }, t("modelFollowHost")),
-							tpl.modelFlash ? React.createElement("span", { className: "dsh-tq-tpl-msg", "data-tq": "model-flash", "data-state": "ok", key: "flash" }, t("modelSaved")) : null,
-							tpl.modelError ? React.createElement("span", { className: "dsh-tq-tpl-msg", "data-tq": "model-error", "data-state": "err", key: "err" }, tpl.modelError) : null
+					savedWhich ? React.createElement("div", { className: "cfg-row", key: "flash", "data-tq": "offpeak-flash" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-d", key: "d" }, savedWhich + " · " + t("saved"))
 						])
+					]) : null
+				])
+			]);
+			// ---- 文案 Tab：派发文案（开头/结尾）+ 分类模板 3 折叠 + 末尾重命名提示 ----
+			var typeFoldNodes = ["offpeak", "at", "restart"].map(function (type) {
+				var cur = (tpl.templates && tpl.templates[type]) || { prefix: "", suffix: "" };
+				return React.createElement("details", { className: "cfg-fold", key: "type-" + type, "data-tq": "type-tpl-" + type, "data-fold": "type-tpl-" + type }, [
+					React.createElement("summary", { className: "cfg-row", key: "sum" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("tplType." + type)),
+							React.createElement("span", { className: "cfg-row-d", key: "d", title: t("tplTypeHint") }, t("typeFoldHint"))
+						])
+					]),
+					React.createElement("div", { className: "cfg-row", key: "prefix" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("tplPrefixLabel"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("textarea", {
+							key: "ta", rows: 2, spellCheck: false, className: "cfg-textarea", "data-tq": "type-tpl-" + type + "-prefix",
+							placeholder: tpl.prefix || (tpl.defaults && tpl.defaults.prefix) || "",
+							value: cur.prefix,
+							onChange: function (ev) { onTplTypeChange(type, "prefix", ev && ev.target ? ev.target.value : ""); }
+						}))
+					]),
+					React.createElement("div", { className: "cfg-row", key: "suffix" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("tplSuffixLabel"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("textarea", {
+							key: "ta", rows: 2, spellCheck: false, className: "cfg-textarea", "data-tq": "type-tpl-" + type + "-suffix",
+							placeholder: tpl.suffix || (tpl.defaults && tpl.defaults.suffix) || "",
+							value: cur.suffix,
+							onChange: function (ev) { onTplTypeChange(type, "suffix", ev && ev.target ? ev.target.value : ""); }
+						}))
+					])
+				]);
+			});
+			var tplPlaceholderFull = t("tplPlaceholderHint") + (tpl.limits ? ("（上限：开头 " + tpl.limits.prefix + " / 结尾 " + tpl.limits.suffix + " 字符）") : "");
+			var copySection = React.createElement("section", { className: "cfg-section", key: "copy", "data-section": "copy" }, [
+				React.createElement("div", { className: "cfg-section-head", key: "h" }, [
+					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("copyTitle")),
+					React.createElement("span", { className: "cfg-section-hint", key: "hint" }, t("copyHint"))
+				]),
+				React.createElement("div", { className: "cfg-group", key: "g", "data-tq": "dispatch-template" }, [
+					React.createElement("div", { className: "cfg-row", key: "prefix" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("tplPrefixLabel"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("textarea", {
+							key: "ta", rows: 2, spellCheck: false, className: "cfg-textarea", "data-tq": "tpl-prefix",
+							value: tpl.loaded ? tpl.prefix : "",
+							placeholder: (tpl.defaults && tpl.defaults.prefix) || "",
+							onChange: function (ev) { onTplChange("prefix", ev && ev.target ? ev.target.value : ""); }
+						}))
+					]),
+					React.createElement("div", { className: "cfg-row", key: "suffix" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("tplSuffixLabel"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("textarea", {
+							key: "ta", rows: 3, spellCheck: false, className: "cfg-textarea", "data-tq": "tpl-suffix",
+							value: tpl.loaded ? tpl.suffix : "",
+							placeholder: (tpl.defaults && tpl.defaults.suffix) || "",
+							onChange: function (ev) { onTplChange("suffix", ev && ev.target ? ev.target.value : ""); }
+						}))
+					]),
+					React.createElement("div", { className: "cfg-row", key: "hint" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("copyPlaceholderRow")),
+							React.createElement("span", { className: "cfg-row-d", key: "d", title: tplPlaceholderFull }, tplPlaceholderFull)
+						])
+					]),
+					React.createElement("div", { className: "cfg-row", key: "actions" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("copyActionsRow"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c", style: { maxWidth: "none" } }, [
+							React.createElement("button", { type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "tpl-save", disabled: tpl.busy || !tpl.loaded, onClick: saveTpl, key: "save" }, t("tplSave")),
+							React.createElement("button", { type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "tpl-reset", disabled: tpl.busy || !tpl.loaded, onClick: resetTpl, key: "reset" }, t("tplReset")),
+							tpl.flash ? React.createElement("span", { className: "cfg-status", "data-tq": "tpl-flash", "data-tone": "ok", key: "flash" }, t("tplSaved")) : null,
+							tpl.error ? React.createElement("span", { className: "cfg-status", "data-tq": "tpl-error", "data-tone": "error", key: "err" }, tpl.error) : null
+						])
+					]),
+					(tpl.warnings && tpl.warnings.length) ? React.createElement("div", { className: "cfg-row", key: "warn" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, React.createElement("span", { className: "cfg-row-d", "data-tq": "tpl-warnings" }, tpl.warnings.join("；")))
+					]) : null
+				]),
+				React.createElement("div", { className: "cfg-section-head", key: "h2" }, [
+					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("tplTypeTitle")),
+					React.createElement("span", { className: "cfg-section-hint", key: "hint" }, t("tplTypeHint"))
+				]),
+				React.createElement("div", { className: "cfg-group", key: "types", "data-tq": "type-templates" }, typeFoldNodes.concat([
+					React.createElement("div", { className: "cfg-row", key: "type-actions" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-d", key: "d" }, t("typeFoldHint"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("button", { type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "tpl-save", disabled: tpl.busy || !tpl.loaded, onClick: saveTpl, key: "save" }, t("tplSave")))
+					])
+				])),
+				React.createElement("div", { className: "cfg-section-head", key: "h3" }, [
+					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("renameSectionTitle")),
+					React.createElement("span", { className: "cfg-section-hint", key: "hint" }, t("renameHintHint"))
+				]),
+				React.createElement("div", { className: "cfg-group", key: "rename" }, [
+					React.createElement("div", { className: "cfg-row", key: "switch", "data-tq": "rename-hint" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, tpl.renameHintPolicy === "newSessionFirst" ? t("renameHintOn") : t("renameHintOff")),
+							React.createElement("span", { className: "cfg-row-d", key: "d", title: t("renameHintHint") }, t("renameHintHint"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("button", {
+							type: "button",
+							className: "cfg-switch",
+							"data-tq": "rename-hint-switch",
+							role: "switch",
+							"aria-checked": tpl.renameHintPolicy === "newSessionFirst" ? "true" : "false",
+							"aria-label": t("renameHintAria"),
+							"data-on": tpl.renameHintPolicy === "newSessionFirst" ? "true" : "false",
+							disabled: tpl.renameHintBusy === true || tpl.loaded !== true,
+							onClick: toggleRenameHint
+						}))
+					]),
+					tpl.renameHintFlash ? React.createElement("div", { className: "cfg-row", key: "flash" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, React.createElement("span", { className: "cfg-row-d", "data-tq": "rename-hint-flash" }, t("saved")))
+					]) : null,
+					tpl.renameHintError ? React.createElement("div", { className: "cfg-row", key: "err" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, React.createElement("span", { className: "cfg-status", "data-tq": "rename-hint-error", "data-tone": "error" }, tpl.renameHintError))
+					]) : null
+				])
+			]);
+			// ---- 高级 Tab：全局派发默认模型 + 页面入口 + 数据与边界说明 ----
+			var hostDefaultText = (function () {
+				var d = (cat && cat.value && cat.value.default) || tpl.hostDefault;
+				if (!d || (!d.provider && !d.model)) return t("tasks.modelSource.none");
+				return String(d.provider || "") + "/" + String(d.model || "") + (d.reasoningEffort ? " · " + d.reasoningEffort : "");
+			})();
+			var advancedSection = React.createElement("section", { className: "cfg-section", key: "adv", "data-section": "adv" }, [
+				React.createElement("div", { className: "cfg-section-head", key: "h" }, [
+					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("modelTitle")),
+					React.createElement("span", { className: "cfg-section-hint", key: "hint" }, t("modelFollowHostHint"))
+				]),
+				React.createElement("div", { className: "cfg-group", key: "model", "data-tq": "dispatch-model" }, [
+					React.createElement("div", { className: "cfg-row", key: "host" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("modelHostRow")),
+							React.createElement("span", { className: "cfg-row-d", key: "d", "data-tq": "model-host", title: hostDefaultText + " · " + (tpl.modelSource === "file" ? t("tasks.modelSource.global") : t("tasks.modelFollowHost")) }, hostDefaultText + " · " + (tpl.modelSource === "file" ? t("tasks.modelSource.global") : t("tasks.modelFollowHost")))
+						])
+					]),
+					React.createElement("div", { className: "cfg-row", key: "model" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("modelSelectLabel"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, tqModelSelect({ t: t, catalog: cat && cat.value, provider: (tpl.model && tpl.model.provider) || "", model: (tpl.model && tpl.model.model) || "", noneLabel: t("modelHostFollow"), tag: "model-select", ariaLabel: t("modelSelectLabel"), onChange: function (p2, m2) { onModelChange("provider", p2); onModelChange("model", m2); onModelChange("reasoningEffort", ""); } }))
+					]),
+					React.createElement("div", { className: "cfg-row", key: "effort" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("modelEffortRow"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, tqEffortSelect({ t: t, efforts: tqCatalogEfforts(cat && cat.value, (tpl.model && tpl.model.provider) || "", (tpl.model && tpl.model.model) || ""), value: (tpl.model && tpl.model.reasoningEffort) || "", disabled: !(tpl.model && tpl.model.provider && tpl.model.model), tag: "model-effort-select", onChange: function (e) { onModelChange("reasoningEffort", e); } }))
+					]),
+					tqCatalogGroups(cat && cat.value).length ? null : React.createElement("div", { className: "cfg-row", key: "catalog", "data-empty": "1" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, tqCatalogStatus({ t: t, status: cat && cat.status, error: cat && cat.error, catalog: cat && cat.value, onRetry: loadCatalog }))
+					]),
+					React.createElement("div", { className: "cfg-row", key: "actions" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-d", key: "d" }, tpl.modelSource === "file" ? t("tasks.modelSource.global") : t("tasks.modelFollowHost"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c", style: { maxWidth: "none" } }, [
+							React.createElement("button", { type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "model-save", disabled: tpl.modelBusy || !tpl.loaded, onClick: saveModel, key: "save" }, t("modelSave")),
+							React.createElement("button", { type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "model-follow-host", disabled: tpl.modelBusy || !tpl.loaded, onClick: followHostModel, key: "follow" }, t("modelFollowHost")),
+							tpl.modelFlash ? React.createElement("span", { className: "cfg-status", "data-tq": "model-flash", "data-tone": "ok", key: "flash" }, t("modelSaved")) : null,
+							tpl.modelError ? React.createElement("span", { className: "cfg-status", "data-tq": "model-error", "data-tone": "error", key: "err" }, tpl.modelError) : null
+						])
+					])
+				]),
+				props.hideEntryRow ? null : React.createElement("div", { className: "cfg-section-head", key: "h2" }, [
+					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("advEntryTitle"))
+				]),
+				props.hideEntryRow ? null : React.createElement("div", { className: "cfg-group", key: "entry" }, [
+					React.createElement(EntryRow, { key: "entry", useTaskQueue: props.useTaskQueue, savePluginUi: props.savePluginUi, entryT: props.entryT || t, t: t })
+				]),
+				React.createElement("div", { className: "cfg-section-head", key: "h3" }, [
+					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("advNotesTitle"))
+				]),
+				React.createElement("div", { className: "cfg-group", key: "notes" }, [
+					React.createElement("div", { className: "cfg-row", key: "note" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, React.createElement("span", { className: "cfg-row-d", key: "d" }, t("advNote")))
 					])
 				])
 			]);
+			var settingsTabBar = React.createElement("div", { className: "cfg-tabs", role: "tablist", key: "tabs", "data-tq": "settings-tabs" }, [
+				React.createElement("button", { type: "button", className: "cfg-tab", role: "tab", key: "offpeak", "aria-selected": String(settingsTab === "offpeak"), onClick: function () { switchSettingsTab("offpeak"); } }, t("tab.offpeak")),
+				React.createElement("button", { type: "button", className: "cfg-tab", role: "tab", key: "copy", "aria-selected": String(settingsTab === "copy"), onClick: function () { switchSettingsTab("copy"); } }, t("tab.copy")),
+				React.createElement("button", { type: "button", className: "cfg-tab", role: "tab", key: "adv", "aria-selected": String(settingsTab === "adv"), onClick: function () { switchSettingsTab("adv"); } }, t("tab.adv"))
+			]);
+			return React.createElement("div", { className: "dsh-tq-card" }, [
+				props.cardTab ? null : settingsTabBar,
+				settingsTabPanel("offpeak", [offpeakSection]),
+				settingsTabPanel("copy", [copySection]),
+				settingsTabPanel("adv", [advancedSection])
+			]);
 		}
-
 		// ---------- 输入框触发器 (v0.8.2, conversation.input.left: Full access 行右侧) ----------
 		// 宽屏: 完整文案药丸 (.dsh-tq-pill, button); 窄屏(≤640px): 26×26 图标 (.dsh-tq-icon,
 		// 同左边 access 收缩, 不挤占工具行 → 不再与左右元素重叠);
@@ -1521,6 +1963,11 @@ window.__ModuleLoader__.load({
 			"new.targetNew": "新建会话（默认）", "new.targetPick": "复用已有会话", "new.pick": "选择会话",
 			"new.triggerOffpeakDesc": "高峰期间不派发，进入低谷后派发", "new.triggerAtDesc": "到点派发，不受高低峰规则影响",
 			"new.triggerRestartDesc": "下次容器重启后的首个低谷派发", "new.hint": "派发文案沿用「设置 · 派发消息文案」",
+			"tasks.attachments": "图片附件", "tasks.attachAdd": "＋ 添加图片", "tasks.attachHint": "PNG/JPEG/WebP/GIF，单张 ≤10MB，最多 10 张",
+			"tasks.attachEditHint": "编辑只保留原附件（暂不支持增删）",
+			"tasks.attachDropHint": "松开即添加到附件（也可直接粘贴截图）",
+			"toast.badAttachment": "有图片格式不支持或读取失败，已忽略", "toast.tooManyAttachments": "最多添加 10 张图片",
+			"toast.attachUnavailable": "附件能力暂不可用（中间件缺能力）：已不创建任务，请直接发送或改用纯文字任务",
 			"pick.title": "选择会话", "pick.searchPlaceholder": "按标题或短 id 过滤", "pick.empty": "没有匹配的会话",
 			"pick.running": "运行中", "pick.ok": "确定", "pick.cancel": "取消",
 			"cancel.title": "取消任务", "cancel.before": "未派发的任务取消后不会再执行。",
@@ -1556,7 +2003,35 @@ window.__ModuleLoader__.load({
 			"modelEffortDefault": "跟随模型默认",
 			"modelSelectLabel": "模型", "modelInherit": "不覆盖（继承入队时模型）", "modelHostFollow": "跟随宿主新会话默认",
 			"modelCatalogLoading": "模型目录加载中…", "modelCatalogError": "模型目录加载失败：", "modelCatalogRetry": "重试",
-			"modelCatalogEmpty": "模型目录为空（宿主未返回可用模型）", "modelCatalogCurrent": "（当前值，目录中未找到）"
+			"modelCatalogEmpty": "模型目录为空（宿主未返回可用模型）", "modelCatalogCurrent": "（当前值，目录中未找到）",
+			// v5（2026-12-11 插件 UI 重设计 P2）：页面级 4 Tab（任务/错峰/文案/高级）与行式化所需文案
+			"tab.offpeak": "错峰", "tab.copy": "文案", "tab.adv": "高级",
+			"tasks.statusTitle": "状态",
+			"tasks.statusTime": "当前时段", "tasks.statusTimePeak": "当前高峰", "tasks.statusTimeOffpeak": "当前平峰",
+			"tasks.statusCounts": "队列计数",
+			"tasks.countPending": "排队中", "tasks.countSent": "已派发", "tasks.countHistory": "历史",
+			"tasks.statusFallback": "兜底会话",
+			"tasks.toolsTitle": "工具",
+			"tasks.searchLabel": "搜索",
+			"tasks.sizeRowLabel": "历史条数",
+			"tasks.filterLabel": "筛选",
+			"tasks.pendingTitle": "待办列表",
+			"tasks.historyTitle": "历史记录",
+			"offpeakTitle": "错峰调度",
+			"offpeakHint": "三项开关相互独立；每次点击先现读服务端真值再取反，避免首点空转。",
+			"copyTitle": "派发消息文案",
+			"copyHint": "占位符 {id}/{content}；开头不能为空且 {content} 必须出现；结尾留空 = 不追加。",
+			"copyPlaceholderRow": "占位符与上限",
+			"copyActionsRow": "保存与恢复",
+			"typeFoldHint": "留空即回落全局默认",
+			"renameSectionTitle": "末尾重命名提示",
+			"advTitle": "高级",
+			"advEntryTitle": "页面入口",
+			"advNotesTitle": "数据与边界",
+			"advNote": "开关即存；文案保存后新任务生效；模型默认跟随宿主新会话默认。",
+			"modelHostRow": "宿主当前默认",
+			"modelEffortRow": "推理档位",
+			"tplStatusRow": "保存状态"
 		});
 		Object.assign(PANEL_DICT.en, {
 			"tab.tasks": "Tasks", "tab.settings": "Settings",
@@ -1577,6 +2052,11 @@ window.__ModuleLoader__.load({
 			"new.targetNew": "New session (default)", "new.targetPick": "Existing session", "new.pick": "Pick session",
 			"new.triggerOffpeakDesc": "Hold during peak, dispatch after off-peak starts", "new.triggerAtDesc": "Dispatch at the specified time",
 			"new.triggerRestartDesc": "First off-peak dispatch after the next container restart", "new.hint": "Dispatch text follows Settings · dispatch templates",
+			"tasks.attachments": "Images", "tasks.attachAdd": "+ Add images", "tasks.attachHint": "PNG/JPEG/WebP/GIF, ≤10MB each, up to 10",
+			"tasks.attachEditHint": "Editing keeps the original attachments (add/remove not supported yet)",
+			"tasks.attachDropHint": "Drop to attach images (or paste a screenshot)",
+			"toast.badAttachment": "Some images were unsupported or unreadable and were skipped", "toast.tooManyAttachments": "Up to 10 images",
+			"toast.attachUnavailable": "Attachment capability is unavailable (middleware missing): task not created; send directly or use text-only",
 			"pick.title": "Pick a session", "pick.searchPlaceholder": "Filter by title or short id", "pick.empty": "No matching session",
 			"pick.running": "running", "pick.ok": "OK", "pick.cancel": "Cancel",
 			"cancel.title": "Cancel task", "cancel.before": "A pending task will not run after cancellation.",
@@ -1611,7 +2091,34 @@ window.__ModuleLoader__.load({
 			"modelEffortDefault": "model default",
 			"modelSelectLabel": "Model", "modelInherit": "No override (inherit at enqueue)", "modelHostFollow": "Follow host new-session default",
 			"modelCatalogLoading": "Loading model catalog…", "modelCatalogError": "Model catalog failed: ", "modelCatalogRetry": "Retry",
-			"modelCatalogEmpty": "Model catalog is empty (host returned no models)", "modelCatalogCurrent": " (current value, not in catalog)"
+			"modelCatalogEmpty": "Model catalog is empty (host returned no models)", "modelCatalogCurrent": " (current value, not in catalog)",
+			"tab.offpeak": "Off-peak", "tab.copy": "Texts", "tab.adv": "Advanced",
+			"tasks.statusTitle": "Status",
+			"tasks.statusTime": "Current window", "tasks.statusTimePeak": "peak now", "tasks.statusTimeOffpeak": "off-peak now",
+			"tasks.statusCounts": "Queue counts",
+			"tasks.countPending": "queued", "tasks.countSent": "dispatched", "tasks.countHistory": "history",
+			"tasks.statusFallback": "Fallback session",
+			"tasks.toolsTitle": "Tools",
+			"tasks.searchLabel": "Search",
+			"tasks.sizeRowLabel": "History rows",
+			"tasks.filterLabel": "Filter",
+			"tasks.pendingTitle": "Pending list",
+			"tasks.historyTitle": "History",
+			"offpeakTitle": "Off-peak scheduling",
+			"offpeakHint": "The three switches are independent; each click re-reads the server truth before flipping to avoid a no-op first click.",
+			"copyTitle": "Dispatch message text",
+			"copyHint": "Placeholders {id}/{content}; prefix cannot be empty and {content} must appear; empty suffix appends nothing.",
+			"copyPlaceholderRow": "Placeholders & limits",
+			"copyActionsRow": "Save & restore",
+			"typeFoldHint": "Empty falls back to the global default",
+			"renameSectionTitle": "Trailing rename hint",
+			"advTitle": "Advanced",
+			"advEntryTitle": "Sidebar entry",
+			"advNotesTitle": "Data & boundaries",
+			"advNote": "Switches save instantly; text applies to new tasks after save; the model follows the host new-session default by default.",
+			"modelHostRow": "Host default now",
+			"modelEffortRow": "Reasoning effort",
+			"tplStatusRow": "Save status"
 		});
 		var PP_CSS = [
 			".dsh-pp-page{box-sizing:border-box;height:100%;overflow-y:auto;padding:28px clamp(20px,4vw,48px) 48px;color:var(--dsw-alias-label-primary,#0f1115)}",
@@ -1679,12 +2186,27 @@ PP_CSS += [
 			".dsh-tq-dtp-time-item:hover{background:var(--dsw-alias-interactive-bg-hover-solid,rgba(0,0,0,.08))}",
 			".dsh-tq-dtp-time-item.sel{background:var(--dsh-tq-accent,#4f46e5);color:#fff}",
 			".dsh-tq-dtp-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}",
-			".dsh-tq-search{flex:1 1 180px;max-width:300px}",
+			".dsh-tq-searchrow .cfg-row-main{flex:0 0 auto}",
+			".cfg-row .dsh-tq-searchctl{flex:1 1 auto;max-width:none;min-width:0}",
+			".cfg-row-ctl.dsh-tq-searchctl .cfg-input.dsh-tq-search{flex:1 1 auto;width:100%;max-width:none;min-width:0}",
+			".dsh-tq-sizerow .cfg-row-ctl .cfg-select{width:auto;min-width:150px}",
 			".dsh-tq-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}",
 			".dsh-tq-chip{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:transparent;color:var(--dsw-alias-label-secondary,#61666b);border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}",
 			".dsh-tq-chip[aria-pressed=\"true\"]{border-color:color-mix(in srgb,light-dark(#007b98,#09a1c5) 55%,transparent);color:light-dark(#00657d,#8fe3f2);background:color-mix(in srgb,light-dark(#007b98,#09a1c5) 12%,transparent);font-weight:600}",
 			".dsh-tq-list{display:flex;flex-direction:column;gap:8px}",
 			".dsh-tq-row{border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:12px;background:var(--dsw-alias-bg-layer-1,#fff);padding:10px 12px;min-width:0}",
+			"[data-tq-row]{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;padding:5px 10px}",
+			".dsh-tq-row-main{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 0}",
+			".dsh-tq-row-main .cfg-row-t{flex:1 1 auto;min-width:0;white-space:normal;word-break:break-word;line-height:16px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
+			"[data-tq-row].editing .cfg-row-t{-webkit-line-clamp:unset;display:block;overflow:visible}",
+			".dsh-tq-row-main .dsh-tq-rid{color:var(--pp-text-tertiary);font-variant-numeric:tabular-nums}",
+			".dsh-tq-row-metarow{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 100%}",
+			".dsh-tq-row-meta{display:flex;flex-wrap:nowrap;gap:4px;min-width:0;flex:1 1 100%;overflow:hidden}",
+			".dsh-tq-row-meta .cfg-chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+			".dsh-tq-chip-more{flex:none !important;cursor:default;color:var(--pp-text-tertiary)}",
+			".dsh-tq-row-acts{display:flex;gap:6px;align-items:center;flex:none;margin-left:auto}",
+			".dsh-tq-edit-wrap{flex:1 1 100%;min-width:0}",
+			".dsh-tq-row-acts{display:flex;gap:6px;align-items:center;margin-left:auto;flex:none}",
 			".dsh-tq-row-top{display:flex;align-items:flex-start;gap:8px;min-width:0}",
 			".dsh-tq-tag{flex:none;border-radius:7px;padding:1px 8px;font-size:11.5px;line-height:19px;white-space:nowrap;border:1px solid transparent;margin-top:1px}",
 			".dsh-tq-tag-wait{color:#2f5fd0;border-color:rgba(65,118,230,.4);background:rgba(65,118,230,.12)}",
@@ -1734,7 +2256,11 @@ PP_CSS += [
 			".dsh-tq-run{flex:none;font-size:10.5px;color:#047857;border:1px solid rgba(52,211,153,.4);border-radius:6px;padding:0 5px}",
 			".dsh-tq-warnbox{border:1px solid rgba(245,158,11,.35);background:rgba(245,158,11,.10);border-radius:9px;padding:9px 11px;font-size:12.5px;line-height:1.6;margin:0 0 10px}",
 			".dsh-tq-okbox{border:1px solid rgba(52,211,153,.3);background:rgba(52,211,153,.08);border-radius:9px;padding:9px 11px;font-size:12.5px;line-height:1.6;margin:0 0 10px}",
-			"@media (max-width:520px){.dsh-tq-panel .dsh-tq-row-top{flex-wrap:wrap}.dsh-tq-panel .dsh-tq-acts{width:100%;justify-content:flex-end;margin-top:6px}.dsh-tq-panel .dsh-tq-search{max-width:none;flex:1 1 100%}}"
+			"@media (max-width:520px){.dsh-tq-panel .dsh-tq-row-top{flex-wrap:wrap}.dsh-tq-panel .dsh-tq-acts{width:100%;justify-content:flex-end;margin-top:6px}.dsh-tq-panel .dsh-tq-search{max-width:none;flex:1 1 100%}}",
+			// v5b 窄屏：内核 .cfg-row{flex-wrap:nowrap} 会压扁三段式行 ⇒ 强制换行（内容行/胶囊行/操作行各占整行）
+			"@media (max-width:480px){.dsh-pp-page .cfg-tabs{position:static !important}[data-tq-row]{flex-wrap:wrap !important}.dsh-tq-row-main{flex:1 1 100% !important;min-width:0}.dsh-tq-row-main .cfg-row-t{flex:1 1 auto !important;min-width:0 !important;white-space:normal !important;word-break:break-word !important}.dsh-tq-row-meta{flex:1 1 100% !important;flex-wrap:nowrap !important;overflow:hidden !important}.dsh-tq-row-meta .cfg-chip{flex:0 1 auto !important;min-width:0 !important;max-width:100% !important;white-space:nowrap !important;text-align:left}.dsh-tq-row-acts{flex:1 1 100% !important;margin-left:0 !important;justify-content:flex-end}}",
+			// v5b 手机紧凑化：状态只留当前时段、工具区去说明/搜索整行、区块间距收紧，给任务列表让出纵向空间
+			"@media (max-width:480px){.dsh-tq-panel>.cfg-section{gap:2px;padding-top:8px;margin-top:8px}.dsh-tq-panel .cfg-section-head{margin-bottom:0}.dsh-tq-panel [data-section=task-status] .cfg-row{min-height:30px}.dsh-tq-panel [data-section=task-status] .cfg-row-d,.dsh-tq-panel [data-section=task-tools] .cfg-row-d{display:inline !important;white-space:normal !important;font-size:11px}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child .cfg-row-main{display:none}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child{min-height:30px}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child .cfg-row-ctl{margin-left:auto}.dsh-tq-panel [data-section=task-tools] .cfg-row:nth-child(2) .cfg-row-main{display:none}.dsh-tq-panel [data-section=task-tools] .cfg-row:nth-child(2) .cfg-row-ctl{flex:1 1 100%;max-width:none}.dsh-tq-panel .dsh-tq-search{width:100%;flex:1 1 auto}.dsh-tq-panel .cfg-section-t{font-size:12px}}",
 		].join("");
 		function injectPageCss() {
 			try {
@@ -1757,43 +2283,41 @@ PP_CSS += [
 				React.createElement("g", { key: "glyph", transform: "translate(11.35 1.15) scale(0.88)" }, TASKQUEUE_ICON_GLYPH)
 			]);
 		}
-		function EntrySwitch(props) {
-			var t = props.t;
-			var on = props.on === true;
-			return h("div", { className: "dsh-pp-entry", "data-pp-entry": PKG, "data-on": on ? "1" : "0" }, [
-				h("div", { className: "dsh-pp-entry-main", key: "m" }, [
-					h("div", { className: "dsh-pp-entry-title", key: "t" }, t("entry.label")),
-					h("div", { className: "dsh-pp-entry-desc", key: "d" }, t("entry.desc"))
-				]),
-				h("button", {
-					key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false",
-					"aria-label": t("entry.label"), className: "dsh-pp-sw", "data-pp-switch": "sidebar-entry",
-					disabled: props.busy === true, onClick: function () { props.onToggle(!on); }
-				})
-			]);
-		}
-		function TaskQueueCardWithEntry(props) {
+		/** v5（2026-12-11 P2）：页面入口行 —— 设置卡「高级」Tab 内的一行（data-pp-entry / data-pp-switch 锚点保留）。 */
+		function EntryRow(props) {
 			var t = props.entryT || props.t;
-			var state = props.useTaskQueue(function (s) { return s; });
+			var state = typeof props.useTaskQueue === "function" ? props.useTaskQueue(function (s) { return s; }) : null;
 			var busyS = React.useState(false);
 			var busy = busyS[0], setBusy = busyS[1];
 			var on = !!(state && state.ui && state.ui.sidebarEntry === true);
-			function toggle(next) {
-				if (busy) return;
+			function toggle() {
+				if (busy || typeof props.savePluginUi !== "function") return;
 				setBusy(true);
-				Promise.resolve(props.savePluginUi({ sidebarEntry: next === true })).then(function () { setBusy(false); }, function () { setBusy(false); });
+				Promise.resolve(props.savePluginUi({ sidebarEntry: !on })).then(function () { setBusy(false); }, function () { setBusy(false); });
 			}
+			return h("div", { className: "cfg-row", "data-pp-entry": PKG, "data-on": on ? "1" : "0" }, [
+				h("div", { className: "cfg-row-main", key: "m" }, [
+					h("span", { className: "cfg-row-t", key: "t" }, t("entry.label")),
+					h("span", { className: "cfg-row-d", key: "d", title: t("entry.desc") }, t("entry.desc"))
+				]),
+				h("div", { className: "cfg-row-ctl", key: "c" }, h("button", {
+					key: "sw", type: "button", role: "switch", "aria-checked": on ? "true" : "false",
+					"aria-label": t("entry.label"), className: "cfg-switch", "data-pp-switch": "sidebar-entry",
+					disabled: busy === true, onClick: toggle
+				}))
+			]);
+		}
+		function TaskQueueCardWithEntry(props) {
 			return h(React.Fragment, null, [
 				depNotice(),
-				h(EntrySwitch, { key: "entry", t: t, on: on, busy: busy, onToggle: toggle }),
 				h(TaskQueueCard, Object.assign({}, props, { key: "card" }))
 			]);
 		}
 		// ═══════════════════════════════════════════════════════════════
-		// v0.15.0 面板: 两 Tab（任务 / 设置）
-		//   任务 Tab = 列表 + 新建任务 + 内联编辑运行条件/目标 + 取消确认 + 历史搜索分页;
-		//   设置 Tab = 原有设置卡（EntrySwitch + TaskQueueCard，原样复用）。
-		//   所有读写走 /queue RPC（零 token）; 列表 15s 轮询（UI_POLL_MS）。
+		// v5（2026-12-11 P2）面板: 页面级 4 Tab（任务 / 错峰 / 文案 / 高级）
+		//   任务 Tab = 状态/工具/筛选行 + 待办与历史 cfg-list 行式列表 + 新建/行内编辑/取消确认/分页;
+		//   错峰/文案/高级 Tab = 同一份设置卡按 cardTab 分发（不套第二层 Tab）；依赖提示常驻页头。
+		//   所有读写走 /queue RPC（零 token）; 任务列表 15s 轮询（UI_POLL_MS）；切 Tab 卸载时释放编辑态。
 		// ═══════════════════════════════════════════════════════════════
 		function tqFmt(template, arg) {
 			return String(template == null ? "" : template).replace("%s", String(arg == null ? "" : arg));
@@ -2140,7 +2664,10 @@ PP_CSS += [
 				modelModel: model.model || "",
 				modelEffort: model.reasoningEffort || "",
 				tplPrefix: typeof tpl.prefix === "string" ? tpl.prefix : "",
-				tplSuffix: typeof tpl.suffix === "string" ? tpl.suffix : ""
+				tplSuffix: typeof tpl.suffix === "string" ? tpl.suffix : "",
+				// v0.18.0（附件支持）：新建表单携带待入队图片；编辑只读回显原附件数（不支持增删）
+				attachments: [],
+				attachmentCount: task && task.attachments && Number.isFinite(task.attachments.count) ? task.attachments.count : 0
 			};
 		}
 		function tqPayloadFromForm(f) {
@@ -2163,6 +2690,9 @@ PP_CSS += [
 				if (prefix !== "") out.template.prefix = prefix;
 				if (suffix !== "") out.template.suffix = suffix;
 			} else out.template = null;
+			// v0.18.0（附件支持）：新建任务的图片附件 → RPC add.attachments（编辑不改附件）
+			var attPayload = tqAttachmentPayload(f.attachments);
+			if (attPayload.length) out.attachments = attPayload;
 			if (f.trigger === "at") {
 				if (f.repeatOn) {
 					var v = Number(f.repeatValue);
@@ -2174,6 +2704,117 @@ PP_CSS += [
 				out.deferToOffpeak = f.deferToOffpeak === true;
 			}
 			return { payload: out };
+		}
+
+		/** v0.18.0（任务队列附件支持）：图片附件客户端规格（媒体类型与服务端/宿主同源）。 */
+		var TQ_ATTACH_MEDIA = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+		var TQ_ATTACH_MAX = 10;
+		var TQ_ATTACH_MAX_BYTES = 10 * 1024 * 1024;
+		/** File → Promise<{ok:true,attachment:{name,mediaType,data,previewUrl}}|{ok:false,reason}>；base64 落 data，dataURL 作缩略图。 */
+		function tqReadImageFile(file) {
+			return new Promise(function (resolve) {
+				try {
+					var type = String((file && file.type) || "");
+					if (TQ_ATTACH_MEDIA.indexOf(type) < 0) return resolve({ ok: false, reason: "type" });
+					if (!(file.size > 0) || file.size > TQ_ATTACH_MAX_BYTES) return resolve({ ok: false, reason: "size" });
+					var reader = new FileReader();
+					reader.onerror = function () { resolve({ ok: false, reason: "read" }); };
+					reader.onload = function () {
+						var url = String(reader.result || "");
+						var comma = url.indexOf(",");
+						if (comma < 0) return resolve({ ok: false, reason: "read" });
+						resolve({ ok: true, attachment: {
+							name: String(file.name || "").slice(0, 200),
+							mediaType: type,
+							data: url.slice(comma + 1),
+							previewUrl: url
+						} });
+					};
+					reader.readAsDataURL(file);
+				} catch (e) { resolve({ ok: false, reason: "read" }); }
+			});
+		}
+		/** 表单附件列表 → RPC attachments（只保留图片；空 data/非法媒体类型剔除）。 */
+		function tqAttachmentPayload(list) {
+			var out = [];
+			if (!list || !list.length) return out;
+			for (var i = 0; i < list.length; i++) {
+				var a = list[i];
+				if (!a || typeof a.data !== "string" || a.data === "") continue;
+				if (TQ_ATTACH_MEDIA.indexOf(String(a.mediaType || "")) < 0) continue;
+				var item = { type: "image", mediaType: a.mediaType, data: a.data };
+				if (a.name) item.name = String(a.name).slice(0, 200);
+				out.push(item);
+			}
+			return out;
+		}
+
+
+		/** v0.18.1（附件支持增强）：剪贴板/拖拽图片提取（纯函数，便于离线判据）。 */
+		function tqImageFilesFromDataList(list) {
+			var out = [];
+			if (!list || !list.length) return out;
+			for (var i = 0; i < list.length; i++) {
+				var it = list[i];
+				if (!it) continue;
+				if (it.kind === "file" && typeof it.type === "string" && it.type.indexOf("image/") === 0 && typeof it.getAsFile === "function") {
+					var f = it.getAsFile();
+					if (f) out.push(f);
+				} else if (typeof File !== "undefined" && it instanceof File) {
+					out.push(it);
+				}
+			}
+			return out;
+		}
+		function tqImageFilesFromDataTransfer(dt) {
+			if (!dt) return [];
+			var byItems = tqImageFilesFromDataList(dt.items ? Array.prototype.slice.call(dt.items) : null);
+			if (byItems.length) return byItems;
+			var byFiles = dt.files ? Array.prototype.slice.call(dt.files) : [];
+			return byFiles.filter(function (f) { return f && typeof f.type === "string" && f.type.indexOf("image/") === 0; });
+		}
+		function tqImageFilesFromPaste(e) {
+			return tqImageFilesFromDataTransfer(e && e.clipboardData ? e.clipboardData : null);
+		}
+		/** v0.18.1：新建任务弹窗的拖拽/粘贴承接层（仅 new 模式挂载 ⇒ 粘贴监听只在弹窗打开期间存在） */
+		function TqAttachDrop(props) {
+			var dragging = React.useState(false);
+			var isDragging = dragging[0];
+			var setDragging = dragging[1];
+			var depth = React.useRef(0);
+			var addRef = React.useRef(props.onAdd);
+			React.useEffect(function () { addRef.current = props.onAdd; });
+			React.useEffect(function () {
+				function onPaste(e) {
+					try {
+						var files = tqImageFilesFromPaste(e);
+						if (!files.length) return; // 纯文本/其他粘贴一律放行
+						e.preventDefault();
+						e.stopPropagation();
+						if (addRef.current) addRef.current(files);
+					} catch (err) { /* 粘贴失败不影响正常输入 */ }
+				}
+				document.addEventListener("paste", onPaste, true);
+				return function () { document.removeEventListener("paste", onPaste, true); };
+			}, []);
+			function onDragEnter(e) { e.preventDefault(); e.stopPropagation(); depth.current++; setDragging(true); }
+			function onDragOver(e) { e.preventDefault(); e.stopPropagation(); try { if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } catch (err) { /* ignore */ } if (!isDragging) setDragging(true); }
+			function onDragLeave() { depth.current = Math.max(0, depth.current - 1); if (depth.current === 0) setDragging(false); }
+			function onDrop(e) {
+				e.preventDefault(); e.stopPropagation();
+				depth.current = 0; setDragging(false);
+				try {
+					var files = tqImageFilesFromDataTransfer(e.dataTransfer);
+					if (files.length && addRef.current) addRef.current(files);
+				} catch (err) { /* ignore */ }
+			}
+			return h("div", {
+				className: "dsh-tq-attach-drop",
+				"data-tq": "attach-drop",
+				"data-drag": isDragging ? "on" : "off",
+				"data-drop-text": props.dropText || "",
+				onDragEnter: onDragEnter, onDragOver: onDragOver, onDragLeave: onDragLeave, onDrop: onDrop
+			}, props.children);
 		}
 
 		function TaskQueuePanel(props) {
@@ -2222,6 +2863,20 @@ PP_CSS += [
 				load();
 				var iv = setInterval(function () { load(); }, UI_POLL_MS);
 				return function () { clearInterval(iv); };
+			}, []);
+			// v5（P2）：切 Tab 会卸载本面板 —— 卸载时释放正在编辑的任务（editEnd），避免服务端把任务锁在编辑态。
+			//   editEnd 释放语义与 closeEdit(release) 同源；只对仍处编辑态的任务触发一次。
+			var editingIdRef = React.useRef(null);
+			React.useEffect(function () {
+				editingIdRef.current = (ui.editing && ui.editing.id !== undefined) ? ui.editing.id : null;
+			});
+			React.useEffect(function () {
+				return function () {
+					var id = editingIdRef.current;
+					if (id !== null && id !== undefined && typeof props.editEnd === "function") {
+						try { props.editEnd(id); } catch (e) { /* 释放失败不打扰用户 */ }
+					}
+				};
 			}, []);
 
 			function failText(res) { return (t("toast.failed") || "") + ((res && res.error && res.error.message) || ""); }
@@ -2272,6 +2927,7 @@ PP_CSS += [
 					if (!aliveRef.current) return;
 					upd({ busy: false });
 					if (res && res.ok) { upd({ modal: null, form: null }); toast(tqFmt(t("toast.created"), res.value && res.value.id)); load(); }
+					else if (res && res.error && res.error.code === "attachment-unavailable") toast(t("toast.attachUnavailable"));
 					else toast(failText(res));
 				}, function (err) { if (!aliveRef.current) return; upd({ busy: false }); toast(failText(null) + String((err && err.message) || err)); });
 			}
@@ -2338,27 +2994,55 @@ PP_CSS += [
 				var tag = tqTagOf(task);
 				var acts = [];
 				if (!readonly) {
-					if (task.status === "pending") acts.push(h("button", { key: "e", type: "button", className: "dsh-tq-act", onClick: function () { openEdit(task); } }, t("tasks.edit")));
-					if (task.status === "pending") acts.push(h("button", { key: "r", type: "button", className: "dsh-tq-act", onClick: function () { doRun(task); } }, t("tasks.run")));
-					if (task.status === "pending" || (task.status === "dispatched")) acts.push(h("button", { key: "c", type: "button", className: "dsh-tq-act danger", onClick: function () { upd({ cancel: task }); } }, t("tasks.cancel")));
+					if (task.status === "pending") acts.push(h("button", { key: "e", type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "row-edit", onClick: function () { openEdit(task); } }, t("tasks.edit")));
+					if (task.status === "pending") acts.push(h("button", { key: "r", type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "row-run", onClick: function () { doRun(task); } }, t("tasks.run")));
+					if (task.status === "pending" || (task.status === "dispatched")) acts.push(h("button", { key: "c", type: "button", className: "cfg-btn cfg-btn-sm cfg-btn-danger", "data-tq": "row-cancel", onClick: function () { upd({ cancel: task }); } }, t("tasks.cancel")));
 				}
 				var editing = ui.editing && ui.editing.id === task.id;
-				return h("div", { className: "dsh-tq-row" + (editing ? " editing" : ""), key: task.id, "data-task-id": task.id }, [
-					h("div", { className: "dsh-tq-row-top", key: "top" }, [
+				var content = String(task.content || "");
+				var condText = tqCondText(task, t);
+				var targetText = tqTargetText(task, sess.map, fallbackShort, t);
+				var modelText = tqModelText(task, t);
+				var metaChips = [
+					h("span", { className: "cfg-chip", key: "c1", title: t("tasks.cond") + "：" + condText }, t("tasks.cond") + "：" + condText),
+					h("span", { className: "cfg-chip", key: "c2", "data-on": task.deferredSession ? "1" : void 0, title: t("tasks.target") + "：" + targetText }, t("tasks.target") + "：" + targetText),
+					h("span", { className: "cfg-chip", key: "c3", "data-tq": "row-model", title: t("tasks.model") + "：" + modelText }, t("tasks.model") + "：" + modelText),
+					task.template ? h("span", { className: "cfg-chip", key: "c4", "data-tq": "row-template", title: t("tasks.templateHint") }, t("tasks.template") + "：" + t("tasks.templateOverride")) : null,
+					task.attachments && task.attachments.count > 0 ? h("span", { className: "cfg-chip", key: "c6", "data-tq": "row-attachments", title: t("tasks.attachments") + "：" + task.attachments.count }, t("tasks.attachments") + "：" + task.attachments.count) : null,
+					h("span", { className: "cfg-chip", key: "c5", title: t("tasks.created") + "：" + tqTime(task.createdAt) }, t("tasks.created") + "：" + tqTime(task.createdAt))
+				].filter(function (n) { return n !== null; });
+				// v0.17.23（逐页精修）：chips 单行最多 3 枚，超出折叠为 +N（完整值放 title）
+				var TQ_MAX_CHIPS = 3;
+				var metaChipsShown = metaChips.slice(0, TQ_MAX_CHIPS);
+				var metaChipsRest = metaChips.slice(TQ_MAX_CHIPS);
+				if (metaChipsRest.length) {
+					metaChipsShown = metaChipsShown.concat([h("span", {
+						className: "cfg-chip dsh-tq-chip-more", key: "cmore",
+						title: metaChipsRest.map(function (n) { return String((n && n.props && n.props.title) || ""); }).join(" · ")
+					}, "+" + metaChipsRest.length)]);
+				}
+				var rowEl = h("div", {
+					className: "cfg-row cfg-road" + (editing ? " editing" : ""),
+					key: task.id,
+					"data-task-id": task.id,
+					"data-tq-row": readonly ? "history" : "task"
+				}, [
+					// 第一行：状态徽标 + 任务内容（独占整行，内容优先）
+					h("div", { className: "dsh-tq-row-main", key: "main" }, [
 						h("span", { className: "dsh-tq-tag dsh-tq-tag-" + tag.tone, key: "tag" }, tag.text),
-						h("span", { className: "dsh-tq-rid", key: "id" }, (typeof task.id === "number" && task.id < 0) ? "待办" : "#" + task.id),
-						h("div", { className: "dsh-tq-content" + (editing ? " hide" : ""), key: "ct" }, String(task.content || "")),
-						acts.length ? h("div", { className: "dsh-tq-acts", key: "acts" }, acts) : null
+						h("span", { className: "cfg-row-t", key: "ct", title: content }, [
+							h("span", { className: "dsh-tq-rid", key: "id" }, (typeof task.id === "number" && task.id < 0) ? "待办" : "#" + task.id),
+							" ",
+							content
+						])
 					]),
-					h("div", { className: "dsh-tq-meta", key: "meta" }, [
-						h("span", { key: "c1" }, t("tasks.cond") + "：" + tqCondText(task, t)),
-						h("span", { key: "c2", className: task.deferredSession ? "warn" : "" }, t("tasks.target") + "：" + tqTargetText(task, sess.map, fallbackShort, t)),
-						h("span", { key: "c3", "data-tq": "row-model" }, t("tasks.model") + "：" + tqModelText(task, t)),
-						task.template ? h("span", { key: "c4", "data-tq": "row-template" }, t("tasks.template") + "：" + t("tasks.templateOverride") + "（" + (typeof task.template.prefix === "string" && task.template.prefix !== "" ? "开头" : "") + (typeof task.template.suffix === "string" && task.template.suffix !== "" ? (typeof task.template.prefix === "string" && task.template.prefix !== "" ? " · " : "") + "结尾" : "") + "）") : null,
-						h("span", { key: "c5" }, t("tasks.created") + "：" + tqTime(task.createdAt))
-					]),
-					editing ? renderEditor() : null
+					// 第二行右侧：行内操作（编辑/立即派发/取消）——先于胶囊，才能与内容同排、胶囊单独一行
+					acts.length ? h("div", { className: "dsh-tq-row-acts", key: "acts" }, acts) : null,
+					// 第三行：胶囊（条件/目标/模型/模板/创建，单行最多 3 枚 + 折叠 +N）
+					h("div", { className: "dsh-tq-row-meta", key: "meta" }, metaChipsShown),
+					editing ? h("div", { className: "dsh-tq-edit-wrap", key: "edit" }, h("div", { className: "dsh-tq-edit" }, renderEditor())) : null
 				]);
+				return rowEl;
 			}
 			/** v0.16.7（任务 #400）：圆盘选择器视图 + 交互（状态放 ui.atPicker，纯视图见 tqAtPickerView） */
 			function renderAtPicker(f, setF, mode) {
@@ -2392,10 +3076,53 @@ PP_CSS += [
 			/** v0.16.0: 新建/编辑共用字段（三态目标 / 重复 / 推迟 / 模型 / 模板） */
 			function renderTaskFields(f, setF, mode) {
 				var nodes = [];
+				// v0.18.0（任务队列附件支持）：选图 → base64 存表单；提交时随 RPC add.attachments 入队
+				function addImageFiles(files, cur, setForm) {
+					if (!files || !files.length) return;
+					var room = TQ_ATTACH_MAX - cur.length;
+					if (room <= 0) { toast(t("toast.tooManyAttachments")); return; }
+					Promise.all(files.slice(0, room).map(tqReadImageFile)).then(function (rs) {
+						var next = cur.slice(), bad = 0;
+						for (var i = 0; i < rs.length; i++) { if (rs[i] && rs[i].ok) next.push(rs[i].attachment); else bad++; }
+						if (bad > 0) toast(t("toast.badAttachment"));
+						setForm({ attachments: next });
+					});
+				}
+				function onAttachPick(e, form, setForm, cur) {
+					var files = [];
+					try { files = e && e.target && e.target.files ? Array.prototype.slice.call(e.target.files) : []; } catch (err) { files = []; }
+					try { if (e && e.target) e.target.value = ""; } catch (err) { /* ignore */ }
+					addImageFiles(files, cur, setForm);
+				}
 				nodes.push(h("div", { className: "dsh-tq-field", key: "ct" }, [
 					h("span", { key: "l" }, t("tasks.contentLabel")),
-					h("textarea", { key: "ta", placeholder: mode === "new" ? t("new.contentPlaceholder") : undefined, value: f.content || "", onChange: function (e) { setF({ content: e.target.value }); } })
+					h("textarea", { key: "ta", "data-tq": "task-content", placeholder: mode === "new" ? t("new.contentPlaceholder") : undefined, value: f.content || "", onChange: function (e) { setF({ content: e.target.value }); } })
 				]));
+				if (mode === "new") {
+					var atts = Array.isArray(f.attachments) ? f.attachments : [];
+					nodes.push(h("div", { className: "dsh-tq-field", key: "att" }, [
+						h("span", { key: "l" }, t("tasks.attachments")),
+						h("div", { className: "dsh-tq-opts", key: "o" }, [
+							h("label", { key: "add", className: "dsh-tq-opt", "data-tq": "attach-add", style: { cursor: "pointer" } }, [
+								t("tasks.attachAdd"),
+								h("input", { key: "fi", type: "file", accept: TQ_ATTACH_MEDIA.join(","), multiple: true, style: { display: "none" }, "data-tq": "attach-input", onChange: function (e) { onAttachPick(e, f, setF, atts); } })
+							]),
+							h("span", { key: "hint", className: "dsh-tq-hint", "data-tq": "attach-hint" }, t("tasks.attachHint") + "（" + atts.length + "/" + TQ_ATTACH_MAX + "）")
+						]),
+						atts.length ? h("div", { className: "dsh-tq-opts", key: "list", "data-tq": "attach-list" }, atts.map(function (a, idx) {
+							return h("span", { key: "a" + idx, className: "dsh-tq-hint", style: { display: "inline-flex", alignItems: "center", gap: "4px" } }, [
+								a.previewUrl ? h("img", { key: "im", src: a.previewUrl, alt: a.name || "", style: { width: "22px", height: "22px", objectFit: "cover", borderRadius: "4px" } }) : null,
+								h("span", { key: "nm" }, String(a.name || a.mediaType || "image").slice(0, 28)),
+								h("button", { key: "x", type: "button", className: "dsh-tq-x", "data-tq": "attach-remove", onClick: function () { setF({ attachments: atts.filter(function (_, i) { return i !== idx; }) }); } }, "✕")
+							]);
+						})) : null
+					]));
+				} else if (f.attachmentCount > 0) {
+					nodes.push(h("div", { className: "dsh-tq-field", key: "att" }, [
+						h("span", { key: "l" }, t("tasks.attachments")),
+						h("span", { key: "hint", className: "dsh-tq-hint", "data-tq": "attach-readonly" }, t("tasks.attachEditHint") + "（" + f.attachmentCount + "）")
+					]));
+				}
 				// v0.16.7（任务 #400）：第四种条件 = 暂不下发（待办，不占序列号，可稍后指定条件或立即派发）
 				var optDefs = [["offpeak", t("tasks.cond.offpeak")], ["at", t("tasks.cond.at")], ["restart", t("tasks.cond.restart")], ["none", t("tasks.cond.none")]];
 				nodes.push(h("div", { className: "dsh-tq-field", key: "tr" }, [
@@ -2471,7 +3198,13 @@ PP_CSS += [
 					h("textarea", { key: "s", rows: 2, spellCheck: false, placeholder: t("tasks.templateSuffix"), "data-tq": "task-tpl-suffix", value: f.tplSuffix || "", onChange: function (e) { setF({ tplSuffix: e.target.value }); } }),
 					h("p", { className: "dsh-tq-hint", key: "h" }, t("tasks.templateHint"))
 				]));
-				return nodes;
+				if (mode !== "new") return nodes;
+				// v0.18.1：整个新建表单作为拖拽落区；粘贴监听只在弹窗挂载期间存在
+				return [h(TqAttachDrop, {
+					key: "drop",
+					dropText: t("tasks.attachDropHint"),
+					onAdd: function (files) { addImageFiles(files, Array.isArray(f.attachments) ? f.attachments : [], setF); }
+				}, nodes)];
 			}
 			function renderEditor() {
 				var ed = ui.editing;
@@ -2512,12 +3245,12 @@ PP_CSS += [
 			}
 			function renderNewModal() {
 				var f = ui.form; if (!f) return null;
-				return h("div", { className: "dsh-tq-mask", key: "new" }, h("div", { className: "dsh-tq-modal", role: "dialog" }, [
+				return h("div", { className: "dsh-tq-mask", key: "new" }, h("div", { className: "dsh-tq-modal", role: "dialog", "data-tq": "new-modal" }, [
 					h("div", { className: "dsh-tq-modal-h", key: "h" }, [h("span", { key: "t" }, t("new.title")), h("button", { key: "x", type: "button", className: "dsh-tq-x", onClick: function () { upd({ modal: null, form: null }); } }, "✕")]),
 					h("div", { className: "dsh-tq-modal-b", key: "b" }, renderTaskFields(f, setForm, "new")),
 					h("div", { className: "dsh-tq-modal-f", key: "f" }, [
 						h("button", { key: "c", type: "button", className: "dsh-tq-act", onClick: function () { upd({ modal: null, form: null }); } }, t("new.cancel")),
-						h("button", { key: "s", type: "button", className: "dsh-tq-pbtn", disabled: ui.busy, onClick: submitNew }, t("new.submit"))
+						h("button", { key: "s", type: "button", className: "dsh-tq-pbtn", "data-tq": "task-submit", disabled: ui.busy, onClick: submitNew }, t("new.submit"))
 					])
 				]));
 			}
@@ -2538,15 +3271,21 @@ PP_CSS += [
 					])
 				]));
 			}
+			// v5（P2）：筛选由平铺 chip 行改「行式分段控件」（data-tq="filter-*" 锚点新增，filter 语义不变）
 			function renderChips() {
 				var defs = [["all", t("tasks.filter.all")], ["pending", t("tasks.filter.pending")], ["sent", t("tasks.filter.sent")], ["history", t("tasks.filter.history")]];
-				return h("div", { className: "dsh-tq-chips", key: "chips" }, defs.map(function (d) {
-					return h("button", { key: d[0], type: "button", className: "dsh-tq-chip", "aria-pressed": ui.filter === d[0] ? "true" : "false", onClick: function () { upd({ filter: d[0] }); } }, d[1]);
-				}));
+				return h("div", { className: "cfg-row", key: "filter" }, [
+					h("div", { className: "cfg-row-main", key: "m" }, [
+						h("span", { className: "cfg-row-t", key: "t" }, t("tasks.filterLabel"))
+					]),
+					h("div", { className: "cfg-row-ctl", key: "c" }, h("div", { className: "cfg-seg", key: "seg" }, defs.map(function (d) {
+						return h("button", { key: d[0], type: "button", className: "cfg-seg-btn", "data-tq": "filter-" + d[0], "aria-pressed": ui.filter === d[0] ? "true" : "false", onClick: function () { upd({ filter: d[0] }); } }, d[1]);
+					})))
+				]);
 			}
 			function renderSizeSelect() {
 				var sizes = ["20", "50", "100", "all"];
-				return h("select", { key: "size", className: "dsh-tq-input", title: t("tasks.historyCount"), value: ui.size === "all" ? "all" : String(ui.size), onChange: function (e) {
+				return h("select", { key: "size", className: "cfg-select", title: t("tasks.historyCount"), value: ui.size === "all" ? "all" : String(ui.size), onChange: function (e) {
 					var v = e.target.value; upd({ size: v === "all" ? "all" : parseInt(v, 10), shown: v === "all" ? 100000 : parseInt(v, 10) });
 				} }, sizes.map(function (s) {
 					return h("option", { key: s, value: s }, s === "all" ? t("tasks.sizeAll") : s + " " + t("tasks.sizeUnit"));
@@ -2554,24 +3293,75 @@ PP_CSS += [
 			}
 			var mainNodes = mainList.map(function (x) { return renderRow(x, false); });
 			var histNodes = histAll.slice(0, histShown).map(function (x) { return renderRow(x, true); });
+			// v5（2026-12-11 P2）：任务 Tab 行式化 —— 状态 3 行 + 工具 3 行 + 筛选 1 行 + 待办/历史 cfg-list 行式列表
+			var statusSection = h("section", { className: "cfg-section", key: "status", "data-section": "task-status" }, [
+				h("div", { className: "cfg-section-head", key: "h" }, [
+					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.statusTitle"))
+				]),
+				h("div", { className: "cfg-group", key: "g" }, [
+					h("div", { className: "cfg-row", key: "time" }, [
+						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.statusTime"))),
+						h("div", { className: "cfg-row-ctl", key: "c" }, h("span", { className: "cfg-badge", key: "b", "data-tone": peak ? "warn" : "ok" }, peak ? t("tasks.statusTimePeak") : t("tasks.statusTimeOffpeak")))
+					]),
+					h("div", { className: "cfg-row", key: "counts" }, [
+						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.statusCounts"))),
+						h("div", { className: "cfg-row-ctl", key: "c" }, h("span", { className: "cfg-row-d", key: "d" }, t("tasks.countPending") + " " + pendingN + " · " + t("tasks.countSent") + " " + sentN + " · " + t("tasks.countHistory") + " " + histAll.length))
+					]),
+					h("div", { className: "cfg-row", key: "fallback" }, [
+						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.statusFallback"))),
+						h("div", { className: "cfg-row-ctl", key: "c" }, h("span", { className: "cfg-row-d", key: "d", title: value && value.targetSessionShort ? String(value.targetSessionShort) : "—" }, value && value.targetSessionShort ? String(value.targetSessionShort) : "—"))
+					])
+				])
+			]);
+			var toolsSection = h("section", { className: "cfg-section", key: "tools", "data-section": "task-tools" }, [
+				h("div", { className: "cfg-section-head", key: "h" }, [
+					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.toolsTitle"))
+				]),
+				h("div", { className: "cfg-group", key: "g" }, [
+					h("div", { className: "cfg-row", key: "new" }, [
+						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-d", key: "d" }, t("new.hint"))),
+						h("div", { className: "cfg-row-ctl", key: "c" }, h("button", { type: "button", className: "cfg-btn", onClick: openNew }, t("tasks.new")))
+					]),
+					h("div", { className: "cfg-row dsh-tq-searchrow", key: "search" }, [
+						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.searchLabel"))),
+						h("div", { className: "cfg-row-ctl dsh-tq-searchctl", key: "c" }, h("input", { key: "q", className: "cfg-input dsh-tq-search", type: "search", placeholder: t("tasks.search"), value: ui.query, onChange: function (e) { upd({ query: e.target.value }); } }))
+					]),
+					h("div", { className: "cfg-row dsh-tq-sizerow", key: "size" }, [
+						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.sizeRowLabel"))),
+						h("div", { className: "cfg-row-ctl", key: "c" }, renderSizeSelect())
+					])
+				])
+			]);
+			var filterSection = h("section", { className: "cfg-section", key: "filter", "data-section": "task-filter" }, [renderChips()]);
+			var pendingSection = h("section", { className: "cfg-section", key: "pending", "data-section": "task-pending" }, [
+				h("div", { className: "cfg-section-head", key: "h" }, [
+					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.pendingTitle")),
+					h("span", { className: "cfg-section-meta", key: "meta" }, String(mainList.length))
+				]),
+				mainNodes.length
+					? h("div", { className: "cfg-list", key: "list" }, mainNodes)
+					: h("div", { className: "cfg-empty", key: "em" }, t("tasks.empty"))
+			]);
+			var historySection = h("section", { className: "cfg-section", key: "history", "data-section": "task-history" }, [
+				h("div", { className: "cfg-section-head", key: "h" }, [
+					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.historyTitle")),
+					h("span", { className: "cfg-section-meta", key: "meta", "data-tq": "history-count" }, t("tasks.historyCount") + " " + histShown + " / " + histAll.length + " " + t("tasks.sizeUnit"))
+				]),
+				histNodes.length
+					? h("div", { className: "cfg-list", key: "list" }, histNodes)
+					: h("div", { className: "cfg-empty", key: "em" }, t("tasks.historyEmpty")),
+				(ui.size !== "all" && histShown < histAll.length)
+					? h("div", { className: "cfg-row", key: "lm" }, h("div", { className: "cfg-row-ctl", key: "c" }, h("button", { type: "button", className: "cfg-btn cfg-btn-sm", onClick: function () { upd(function (prev) { return { shown: prev.shown + 50 }; }); toast(t("toast.loaded")); } }, t("tasks.loadMore"))))
+					: null
+			]);
 			return h("div", { className: "dsh-tq-panel", "data-tq-panel": "1" }, [
-				h("div", { className: "dsh-tq-band", key: "band" }, [
-					h("span", { key: "s" }, [h("span", { className: "dsh-tq-dot" + (peak ? " peak" : ""), key: "d" }), peak ? "当前高峰" : "当前平峰"]),
-					h("span", { key: "c" }, "排队中 " + pendingN + " · 已派发 " + sentN + " · 历史 " + histAll.length),
-					value && value.targetSessionShort ? h("span", { key: "t" }, "兜底会话 " + value.targetSessionShort) : null
-				]),
-				h("div", { className: "dsh-tq-toolbar", key: "toolbar" }, [
-					h("button", { key: "n", type: "button", className: "dsh-tq-pbtn", onClick: openNew }, t("tasks.new")),
-					h("input", { key: "q", className: "dsh-tq-input dsh-tq-search", type: "search", placeholder: t("tasks.search"), value: ui.query, onChange: function (e) { upd({ query: e.target.value }); } }),
-					renderSizeSelect()
-				]),
-				renderChips(),
-				ui.loading && !value ? h("div", { key: "ld", className: "dsh-tq-empty" }, t("tasks.loading")) : null,
-				ui.error ? h("div", { key: "er", className: "dsh-tq-err" }, String(t("tasks.error") || "") + String(ui.error)) : null,
-				h("div", { key: "list", className: "dsh-tq-list" }, mainNodes.length ? mainNodes : h("div", { key: "em", className: "dsh-tq-empty" }, t("tasks.empty"))),
-				h("div", { key: "histtl", className: "dsh-tq-secttl" }, h("span", { key: "s" }, t("tasks.historyCount") + " " + histShown + " / " + histAll.length + " " + t("tasks.sizeUnit"))),
-				h("div", { key: "hist", className: "dsh-tq-list" }, histNodes.length ? histNodes : h("div", { key: "em", className: "dsh-tq-empty" }, t("tasks.historyEmpty"))),
-				(ui.size !== "all" && histShown < histAll.length) ? h("div", { key: "lm", className: "dsh-tq-loadmore" }, h("button", { type: "button", className: "dsh-tq-act", onClick: function () { upd(function (prev) { return { shown: prev.shown + 50 }; }); toast(t("toast.loaded")); } }, t("tasks.loadMore"))) : null,
+				statusSection,
+				toolsSection,
+				filterSection,
+				ui.loading && !value ? h("div", { key: "ld", className: "cfg-empty" }, t("tasks.loading")) : null,
+				ui.error ? h("div", { key: "er", className: "cfg-note", "data-tone": "warn" }, String(t("tasks.error") || "") + String(ui.error)) : null,
+				pendingSection,
+				historySection,
 				ui.toast ? h("div", { key: "toast", className: "dsh-tq-toast" }, ui.toast) : null,
 				ui.modal === "new" ? renderNewModal() : null,
 				ui.pick ? renderPick() : null,
@@ -2581,9 +3371,32 @@ PP_CSS += [
 
 		function PanelPage(props) {
 			var t = props.pageT || props.t;
-			var tabState = React.useState("tasks");
-			var tab = tabState[0];
-			function setTab(next) { tabState[1](next); }
+			// v5（2026-12-11 P2）：页面级 4 Tab —— 任务 / 错峰 / 文案 / 高级；Tab 记忆存 localStorage。
+			//   兼容旧两 Tab 的 "settings" 值（映射到「高级」），避免旧值/桩值落到空面板。
+			var tabState = React.useState(function () {
+				try {
+					var v = localStorage.getItem("dsh-pp-tab:taskqueue");
+					if (v === "settings") v = "adv";
+					return v || "tasks";
+				} catch (e) { return "tasks"; }
+			});
+			var tab = tabState[0] === "settings" ? "adv" : tabState[0];
+			function setTab(next) {
+				tabState[1](next);
+				try { localStorage.setItem("dsh-pp-tab:taskqueue", next); } catch (e) { /* 忽略 */ }
+			}
+			function tabPanel(key, children) {
+				return tab === key ? h("div", { className: "cfg-tabpanel", key: key, "data-tab": key }, children) : null;
+			}
+			function settingsCard(key) {
+				return h(TaskQueueCard, Object.assign({}, props, { key: "settings-" + key, cardTab: key, hideEntryRow: true }));
+			}
+			var tabBar = h("div", { className: "cfg-tabs", role: "tablist", key: "tabs", "data-tq": "page-tabs" }, [
+				h("button", { key: "tasks", type: "button", role: "tab", className: "cfg-tab", "aria-selected": tab === "tasks" ? "true" : "false", onClick: function () { setTab("tasks"); } }, t("tab.tasks")),
+				h("button", { key: "offpeak", type: "button", role: "tab", className: "cfg-tab", "aria-selected": tab === "offpeak" ? "true" : "false", onClick: function () { setTab("offpeak"); } }, t("tab.offpeak")),
+				h("button", { key: "copy", type: "button", role: "tab", className: "cfg-tab", "aria-selected": tab === "copy" ? "true" : "false", onClick: function () { setTab("copy"); } }, t("tab.copy")),
+				h("button", { key: "adv", type: "button", role: "tab", className: "cfg-tab", "aria-selected": tab === "adv" ? "true" : "false", onClick: function () { setTab("adv"); } }, t("tab.adv"))
+			]);
 			return h("div", { className: "dsh-pp-page", "data-pp-page": PKG }, [
 				h("div", { className: "dsh-pp-inner", key: "in" }, [
 					h("div", { className: "dsh-pp-head", key: "hh" }, [
@@ -2593,14 +3406,16 @@ PP_CSS += [
 							h("div", { className: "dsh-pp-sub", key: "s" }, t("page.sub"))
 						])
 					]),
+					// 依赖提示常驻页头（不藏进 Tab）
 					depNotice(),
-					h("div", { className: "dsh-tq-tabs", key: "tabs", role: "tablist" }, [
-						h("button", { key: "tasks", type: "button", role: "tab", className: "dsh-tq-tab", "aria-selected": tab === "tasks" ? "true" : "false", onClick: function () { setTab("tasks"); } }, t("tab.tasks")),
-						h("button", { key: "settings", type: "button", role: "tab", className: "dsh-tq-tab", "aria-selected": tab === "settings" ? "true" : "false", onClick: function () { setTab("settings"); } }, t("tab.settings"))
-					]),
-					h("div", { className: "dsh-pp-body", key: "b" }, tab === "tasks"
-						? h(TaskQueuePanel, Object.assign({}, props, { key: "panel" }))
-						: h(TaskQueueCardWithEntry, Object.assign({}, props, { key: "settings" })))
+					h(EntryRow, { key: "entry", useTaskQueue: props.useTaskQueue, savePluginUi: props.savePluginUi, entryT: t, t: t }),
+					tabBar,
+					h("div", { className: "dsh-pp-body", key: "b" }, [
+						tabPanel("tasks", [h(TaskQueuePanel, Object.assign({}, props, { key: "panel" }))]),
+						tabPanel("offpeak", [settingsCard("offpeak")]),
+						tabPanel("copy", [settingsCard("copy")]),
+						tabPanel("adv", [settingsCard("adv")])
+					])
 				])
 			]);
 		}
@@ -2720,6 +3535,21 @@ PP_CSS += [
 		}
 		function depNotice() { return React.createElement(DepNotice); }
 
+		/* v0.18.1（2026-12-11 入口开关归位）：把本插件自己的 sidebarEntry 读/订/写交给宿主适配层顶部汇总条；
+		   没装宿主层时该函数静默降级，本页第一屏自己的开关照常工作。 */
+		function registerSidebarEntryForHost(ctx, desc) {
+			try {
+				var g = typeof window !== "undefined" ? window : globalThis;
+				var reg = g.__DSH_HOST_COMPAT_SIDEBAR_ENTRIES__;
+				if (reg && typeof reg.register === "function") {
+					var off = reg.register(desc);
+					if (ctx && ctx.effect) ctx.effect(function () { return off; }, "sidebar-entry registry");
+					return;
+				}
+				(g.__DSH_HOST_COMPAT_SIDEBAR_ENTRIES_PENDING__ = g.__DSH_HOST_COMPAT_SIDEBAR_ENTRIES_PENDING__ || []).push(desc);
+			} catch (e) { /* 宿主适配层不可用 ⇒ 降级为页面内自己的开关 */ }
+		}
+
 		function apply(ctx) {
 			// (D, 2026-09-10) 2026-09-09 的临时停用 return 已移除: 服务端已根治重放(E 熔断+终态+claim 驱动),
 			// 客户端恢复"错峰拦截 + 队列面板 + 输入框状态条"。拦截器本身完全防御式(任何异常回退原发送)。
@@ -2777,6 +3607,13 @@ PP_CSS += [
 				};
 			};
 			syncSidebarEntry(ctx, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, store: controller.store, icon: TASKQUEUE_ICON, menuRow: makeEntryMenuRow(TASKQUEUE_ICON, ctx), t: tPage });
+			registerSidebarEntryForHost(ctx, {
+				id: "@ericality/dsh-taskqueue", label: "任务队列", order: 45,
+				get: function () { var st = controller.store.getSnapshot(); return st && st.loaded === true ? !!(st && st.ui && st.ui.sidebarEntry === true) : undefined; },
+				subscribe: function (cb) { return controller.store.subscribe(cb); },
+				load: function () { return controller.refresh(); },
+				set: function (on) { return controller.saveUi({ sidebarEntry: on === true }); }
+			});
 			// ★2026-11-28：main 槽改用与 plugins.bundle.config **同一份** cardInjected（原有动作面 + cardT），
 			//   否则独立页上的开关/派发文案区全部因缺 props 而无声失效（见 TaskQueueCard 头注释）。
 			ctx.slots.inject("main", function () {
@@ -2838,6 +3675,14 @@ PP_CSS += [
 				dictEn: en,
 				computePillView: computePillView,
 				interceptorMissing: interceptorMissing,
+				tqTaskForm: tqTaskForm,
+				tqPayloadFromForm: tqPayloadFromForm,
+				tqAttachmentPayload: tqAttachmentPayload,
+				tqImageFilesFromDataList: tqImageFilesFromDataList,
+				tqImageFilesFromDataTransfer: tqImageFilesFromDataTransfer,
+				tqImageFilesFromPaste: tqImageFilesFromPaste,
+				tqReadImageFile: tqReadImageFile,
+				TQ_ATTACH_MEDIA: TQ_ATTACH_MEDIA,
 				pageInterceptorOk: pageInterceptorOk,
 				sessionInterceptorState: sessionInterceptorState,
 				debugState: debugState

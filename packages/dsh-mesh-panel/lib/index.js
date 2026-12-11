@@ -40,7 +40,7 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.6.5"; // 0.6.5：中继套接字收口（对端断开后的未捕获 EPIPE 拖垮宿主，2026-12-10 事故）
+const VERSION = "0.6.24"; // 0.6.5：中继套接字收口（对端断开后的未捕获 EPIPE 拖垮宿主，2026-12-10 事故）
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
 const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.set-settings"];

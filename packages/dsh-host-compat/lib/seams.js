@@ -65,6 +65,8 @@ const CAPABILITY_KEYS = Object.freeze([
 	"agents",
 	// 2026-11-24 增补 r6（Agent Teams 团队成员判定，**待契约登记与用户签**）：团队服务存在性
 	"agentTeams",
+	// 2026-12-11 增补（任务队列附件支持；用户当日「可以」批准方向，契约文本见 docs/协作任务/任务队列附件支持/计划.md §c）：宿主附件库服务
+	"attachments",
 	"webServerRoute",
 	"hostVersion",
 	// 2026-11-21 增补 r5（用户批准，观察期至 2026-12-05）：同源中继用的两条路由 seam
@@ -405,6 +407,23 @@ function probeAgentTeams(ctx) {
 	return Boolean(svc && typeof svc.membership === "function" && typeof svc.listMembers === "function");
 }
 
+/**
+ * 2026-12-11 增补：`attachments` 探测 = 宿主附件库存在且具备保存/校验面。
+ * 判据取"能真正拿来存附件"的四个形状：saveImage/saveFile/admitPromptContent/imageLimits。
+ */
+function probeAttachments(ctx) {
+	const svc = ctxService(ctx, "attachments");
+	if (!svc) return false;
+	try {
+		return typeof svc.saveImage === "function"
+			&& typeof svc.saveFile === "function"
+			&& typeof svc.admitPromptContent === "function"
+			&& svc.imageLimits != null && typeof svc.imageLimits === "object";
+	} catch {
+		return false;
+	}
+}
+
 function detectCapabilities(ctx) {
 	const session = hostSessionModule();
 	const proto = session?.Session?.prototype;
@@ -443,6 +462,8 @@ function detectCapabilities(ctx) {
 		tools: ctxService(ctx, "tools") != null,
 		agents: ctxService(ctx, "agents") != null,
 		agentTeams: probeAgentTeams(ctx),
+		// 2026-12-11 增补：宿主附件库（任务队列附件支持；缺失 ⇒ 插件拒收附件任务、纯文本照常）
+		attachments: probeAttachments(ctx),
 		webServerRoute: webServerAny(ctx) != null,
 		// 2026-11-21 增补 r5（同源中继）：prefix 功能性探测（注册即 dispose）、upgrade 方法存在性
 		webServerPrefix: probeWebServerPrefix(webServerAny(ctx)),
@@ -526,6 +547,8 @@ const SERVICE_KEYS = Object.freeze([
 	"tools",
 	"agents",
 	"agentTeams",
+	// 2026-12-11：宿主附件库（服务可能晚到/退出 ⇒ 现探；缺失 ⇒ 消费者按缺能力降级）
+	"attachments",
 	"webServerRoute",
 	// 2026-11-21 r5 增补的两条路由 seam（0.1.3 起纳入服务类现探）
 	"webServerPrefix",
@@ -994,6 +1017,148 @@ export function teamMemberOf(session, ctx) {
 		};
 	} catch (err) {
 		return { ok: false, reason: `not-member-or-error:${String(err?.message ?? err)}` };
+	}
+}
+
+/* ==========================================================================================
+ * 2026-12-11 增补（任务队列附件支持；用户当日「可以」批准方向）· 宿主附件库 seam
+ *
+ * 背景：DSH 消息内容块的图片/文件只能引用宿主附件库签发的附件引用
+ *   （ImageAttachmentRef/FileAttachmentRef，attachmentId 为不透明标识、**不是文件路径**）；
+ *   派发带图的消息必须先把字节存进宿主附件库。按 R7，宿主接触点收口在本包：
+ *   `lib/index.js` 注入解析器（字面量 ctx.get("attachments")、惰性、try/catch），
+ *   本文件只暴露纯函数面（**无 ctx 可选入参**，供测试/旧装配用），永不 throw。
+ *
+ * 契约增补登记：docs/plugins/dsh-host-compat.md「能力键增补登记」；
+ *   消费方与口径：docs/协作任务/任务队列附件支持/计划.md §c。
+ * ========================================================================================== */
+
+/** 附件服务解析器（`() => attachments 服务 | null`；由 `lib/index.js` 在 apply 期注入） */
+let attachmentsResolver = null;
+
+/** **内部（非 §4 冻结面）**：注入宿主附件库解析器（仅同包 `lib/index.js` 调用）。永不 throw。 */
+export function setAttachmentsResolver(fn) {
+	try {
+		attachmentsResolver = typeof fn === "function" ? fn : null;
+		return { ok: true };
+	} catch {
+		return { ok: false, reason: "bad-argument" };
+	}
+}
+
+/** 取附件服务：优先注入解析器，否则退回调用方传入 ctx（兼容测试）。永不 throw。 */
+function attachmentsServiceOf(ctx) {
+	try {
+		if (typeof attachmentsResolver === "function") return attachmentsResolver() || null;
+		return ctxService(ctx, "attachments");
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * 契约增补 `attachmentLimits(ctx?)` → `{ok:true, limits}` | `{ok:false, reason}`（永不 throw）。
+ * limits 为宿主部署策略的只读拷贝：客户端预校验与面板文案使用。
+ */
+export function attachmentLimits(ctx) {
+	try {
+		const svc = attachmentsServiceOf(ctx);
+		if (!svc || typeof svc.saveImage !== "function" || typeof svc.saveFile !== "function") return { ok: false, reason: "attachments" };
+		const lim = svc.imageLimits;
+		if (lim == null || typeof lim !== "object") return { ok: false, reason: "attachments-limits" };
+		return {
+			ok: true,
+			limits: {
+				maxImageBytes: Number(lim.maxImageBytes) || 0,
+				maxImagesPerMessage: Number(lim.maxImagesPerMessage) || 0,
+				maxMessageImageBytes: Number(lim.maxMessageImageBytes) || 0,
+				maxImagePixels: Number(lim.maxImagePixels) || 0,
+				maxImageDimension: Number(lim.maxImageDimension) || 0,
+				mediaTypes: Array.isArray(lim.mediaTypes) ? lim.mediaTypes.slice() : []
+			}
+		};
+	} catch (err) {
+		return { ok: false, reason: `attachments-error:${String(err?.message ?? err)}` };
+	}
+}
+
+/** 宿主 v1 接受的图片媒体类型（与 dsh-attachment ImageMediaType 同源；校验仍以宿主 saveImage 为准）。 */
+const ATTACHMENT_MEDIA_TYPES = Object.freeze(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+/** 单次入队附件数上限（防御性；宿主另有 maxImagesPerMessage）。 */
+const SAVE_ATTACHMENTS_MAX = 20;
+
+/** base64 → Uint8Array；非法返回 null。 */
+function decodeBase64(data) {
+	try {
+		if (typeof data !== "string" || data === "") return null;
+		const buf = Buffer.from(data, "base64");
+		if (buf.length === 0) return null;
+		return new Uint8Array(buf);
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * 附件引用 → 纯 JSON（只取约定字段；不把宿主对象的方法/包装外泄）。
+ * 保留 image 的 mediaType/bytes/width/height/name/originalDimensions；file 的 name/bytes。
+ */
+function plainAttachmentRef(ref) {
+	const r = ref && typeof ref === "object" ? ref : {};
+	const out = { attachmentId: String(r.attachmentId ?? "") };
+	if (typeof r.mediaType === "string") out.mediaType = r.mediaType;
+	if (Number.isFinite(r.bytes)) out.bytes = r.bytes;
+	if (Number.isFinite(r.width)) out.width = r.width;
+	if (Number.isFinite(r.height)) out.height = r.height;
+	if (typeof r.name === "string" && r.name) out.name = r.name;
+	if (r.originalDimensions && typeof r.originalDimensions === "object") {
+		const d = r.originalDimensions;
+		if (Number.isFinite(d.width) && Number.isFinite(d.height)) out.originalDimensions = { width: d.width, height: d.height };
+	}
+	if (out.attachmentId === "") return null;
+	return out;
+}
+
+/**
+ * 契约增补 `saveAttachments(parts, ctx?)` → `{ok:true, attachments:[{type, attachment}]}` |
+ *   `{ok:false, reason, index?}`（永不 throw）。
+ * parts 元素：`{type:"image", mediaType, data(base64), name?}` | `{type:"file", data(base64), name?}`。
+ * 逐条保存（格式/尺寸/体积校验交给宿主附件库）；任一条失败即停并回 index，**不做部分成功后的静默补齐**。
+ */
+export async function saveAttachments(parts, ctx) {
+	try {
+		if (!Array.isArray(parts) || parts.length === 0) return { ok: false, reason: "bad-parts" };
+		if (parts.length > SAVE_ATTACHMENTS_MAX) return { ok: false, reason: "too-many" };
+		const svc = attachmentsServiceOf(ctx);
+		if (!svc || typeof svc.saveImage !== "function" || typeof svc.saveFile !== "function") return { ok: false, reason: "attachments" };
+		const out = [];
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i];
+			if (part == null || typeof part !== "object") return { ok: false, reason: "bad-part", index: i };
+			const bytes = decodeBase64(part.data);
+			if (bytes === null) return { ok: false, reason: "bad-base64", index: i };
+			const name = typeof part.name === "string" && part.name ? { name: part.name } : {};
+			try {
+				if (part.type === "image") {
+					const mediaType = typeof part.mediaType === "string" ? part.mediaType : "";
+					if (!ATTACHMENT_MEDIA_TYPES.includes(mediaType)) return { ok: false, reason: "bad-media-type", index: i };
+					const ref = plainAttachmentRef(await svc.saveImage({ data: bytes, mediaType, ...name }));
+					if (ref === null) return { ok: false, reason: "bad-ref", index: i };
+					out.push({ type: "image", attachment: ref });
+				} else if (part.type === "file") {
+					const ref = plainAttachmentRef(await svc.saveFile({ data: bytes, ...name }));
+					if (ref === null) return { ok: false, reason: "bad-ref", index: i };
+					out.push({ type: "file", attachment: ref });
+				} else {
+					return { ok: false, reason: "bad-part-type", index: i };
+				}
+			} catch (err) {
+				return { ok: false, reason: `save-failed:${String(err?.message ?? err)}`, index: i };
+			}
+		}
+		return { ok: true, attachments: out };
+	} catch (err) {
+		return { ok: false, reason: `save-error:${String(err?.message ?? err)}` };
 	}
 }
 

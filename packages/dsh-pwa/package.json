@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-pwa",
-  "version": "0.3.8",
+  "version": "0.3.26",
   "description": "移动端主屏安装：提供三套图标、实时生成的 PWA 清单与插件页配置卡。",
   "type": "module",
   "main": "lib/index.js",

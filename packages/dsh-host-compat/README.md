@@ -13,7 +13,7 @@ A shared compatibility base that probes host capabilities and reports capability
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-host-compat@0.1.27
+dsh plugin --profile web add @ericality/dsh-host-compat@0.1.46
 ```
 
 其余插件把本包列为普通依赖（安装时自动带入代码，无需先手动预装）；同一 profile 内共用同一份实装，保持单实例。也可先显式安装本包以钉版本。

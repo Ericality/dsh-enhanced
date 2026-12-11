@@ -1,6 +1,30 @@
 # 更新日志
 
+## 0.1.46 入口开关归位补丁（2026-12-11）：apply 时给 html 打 data-hc-sidebar-entries 标记，CSS 统一隐藏各插件页/详情段自己的入口行（装了宿主层 ⇒ 唯一配置面＝本页顶部汇总条）；没装本包则无标记、各插件第一屏自己的开关照常显示（降级）。
+
+## 0.1.45 入口开关归位（2026-12-11）：页面顶部新增「左侧栏入口」汇总条（汇总开关 + 每插件一颗 26px 紧凑开关）；新增 window 级 sidebarEntry 登记表，各消费插件登记自己的 get/subscribe/set（写路径仍归各自插件）；本页 config Tab 的入口大行移除，由汇总条单颗药丸承接。
+
 本文件记录 @ericality/dsh-host-compat 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
+
+## [0.1.44] - 2026-12-11
+
+### 新增
+
+- **attachments 能力键 + 宿主附件库 seam（任务队列附件支持；用户 2026-12-11「可以」批准方向）**：新增服务类能力键 `attachments`（探测 = 宿主附件服务存在且具备 `saveImage`/`saveFile`/`admitPromptContent`/`imageLimits` 形状；缺失 ⇒ 消费者按缺能力降级）。新增 seam `saveAttachments(parts, ctx?)`（图片/文件 base64 逐条存成宿主附件引用，失败回 `{ok:false,reason,index}`，永不 throw）与 `attachmentLimits(ctx?)`（部署图片策略只读拷贝）；内部注入点 `setAttachmentsResolver(fn)`（非 §4 冻结面，仅同包 `lib/index.js` 调用）。宿主接触点仍全部收口在 `lib/index.js`（字面量 `ctx.get("attachments")` + 惰性 + try/catch），`seams.js` 零宿主接触（R7）。
+- `dshCompat.seams` 登记 `attachments`；契约文本与消费方口径见 `docs/协作任务/任务队列附件支持/计划.md` §c。
+- VM .18 真机验证（2026-12-11）：attachments 能力键探测 OK（taskqueue 分片 REQUIRES 含 attachments、missing=[]）；seam 在面板/拦截两条入队路径上实存图并经派发消息 image 块回落（scripts/taskqueue-attachments-vm-e2e.mjs 24/24）；换码 SHA256 与源一致。
+
+## [0.1.29] - 2026-12-11
+
+- 随插件 UI 内核 v5 发版：设置面内嵌内核标记段更新（暗烟玻璃/强调色边缘色散、Tab、行式密度、按钮 28px）；三分类状态色保持既有。
+
+## [0.1.28] - 2026-12-08
+
+### 修复
+- **内部 VERSION 常量对齐 package.json（0.1.26→0.1.27）**：自我上报版本过期，面板版本读数失准；仅版本字符串，行为不变。
+
+### 变更
+- **已接入插件清单三分类配色（用户 2026-12-08 裁定）**：非三态（OK/DEGRADED/BLOCKED）之外按 kind 拆三分类并各自配色——无需适配(NA/纯共享库)=蓝、未适配(UNFIT 真实插件未参与探测)=灰青、未加载(not-loaded/被版本门停用)=灰。面板摘要（hintText）、清单区计数 chip、每行状态徽标（`hc-st` data-state）与详情段徽标文案全部改中文分类标签（不再裸显示 `NOT-INSTRUMENTED` 等英文 raw state）；count chip 值同步着色。筛选与搜索口径不变。
 
 ## [0.1.27] - 2026-12-08
 

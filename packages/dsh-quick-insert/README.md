@@ -9,7 +9,7 @@ A row of quick-insert buttons above the composer that inserts preset text at the
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-quick-insert@0.1.13
+dsh plugin --profile web add @ericality/dsh-quick-insert@0.1.31
 ```
 
 需要先安装共享底座 @ericality/dsh-host-compat。

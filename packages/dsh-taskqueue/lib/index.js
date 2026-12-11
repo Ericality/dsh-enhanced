@@ -121,12 +121,12 @@ export const inject = ["commands", "agents", "tools", "connection"];
 
 // ================= host-compat 能力声明 (阶段 1 契约 §3; RD-1) =================
 /** 本插件声明需要的能力 (§3 key; 必须与 package.json `dshCompat.seams` 集合相等 — RD-1) */
-const REQUIRES = ["sessionEvents", "sessionAppend", "eventTypeRegistry", "rpcHandle", "commands", "tools", "agents"]; // `#A59`: 通道面优先 channelFace（fetch），rpcHandle 仍在 registerRpc 的 fail-safe 回退路径使用 ⇒ 必须与 package.json `dshCompat.seams` 集合相等（RD-1，批一 b.4）
+const REQUIRES = ["sessionEvents", "sessionAppend", "eventTypeRegistry", "rpcHandle", "commands", "tools", "agents", "attachments"]; // `#A59`: 通道面优先 channelFace（fetch），rpcHandle 仍在 registerRpc 的 fail-safe 回退路径使用 ⇒ 必须与 package.json `dshCompat.seams` 集合相等（RD-1，批一 b.4）
 /** 缺这些能力 ⇒ BLOCKED (§3/D1: 缺失会导致"发错指令/写错数据") */
 /** 缺这些能力 ⇒ **路径级** BLOCKED (RD-20; 与 package.json `dshCompat.blocked` 同源, 此处仅为"读 package.json 失败"时的回退) */
 const BLOCKED_FALLBACK = ["eventTypeRegistry", "agents"];
 /** §3 key → §4 seam 函数名 (§4 v1 冻结面); `commands`/`tools`/`agents` 无 seam (RD-10) ⇒ 走宿主服务存在性 */
-const SEAM_OF = { sessionEvents: "readSessionEvents", sessionAppend: "appendNotice", eventTypeRegistry: "ensureEventTypes", rpcHandle: "rpcHandle" };
+const SEAM_OF = { sessionEvents: "readSessionEvents", sessionAppend: "appendNotice", eventTypeRegistry: "ensureEventTypes", rpcHandle: "rpcHandle", attachments: "saveAttachments" };
 /** 自身元信息: 版本 + 路径级阻断清单 (RD-20)。**禁止静态 import JSON** (避免与 package.json 双写漂移);
  *  运行时读自身 package.json; 读失败 ⇒ {version:"unknown", blocked:null} (调用方回退内置常量并告警)。 */
 function ownMeta() {
@@ -431,6 +431,109 @@ export function repeatSummary(repeat) {
 	return `${text} · ${count === null || count === undefined ? "始终重复" : count + " 次"}`;
 }
 /** v0.16.0：任务级模板归一（只允许 prefix/suffix 两串；空串 = 该字段不覆盖）。 */
+/* ================= v0.18.0（2026-12-11 任务队列附件支持，方案 A） =================
+ * 附件字节经 host-compat 新增能力键/seam（saveAttachments/attachmentLimits）存成**宿主附件引用**；
+ * 任务只存可序列化引用元数据，派发时把引用转成宿主消息内容块（ImageBlock/FileBlock）。
+ * 宿主接触点全在 host-compat（R7）；本插件不直接 ctx.get("attachments")。
+ * ===================================================================================== */
+/** 模块级 seams 引用（apply 内局部 `seams` 的镜像；供模块级附件 seam 包装使用） */
+let seamsRef = null;
+const ATTACHMENT_TYPES = ["image", "file"];
+const ATTACHMENT_MAX_PARTS = 20; // 防御上限（宿主另有 maxImagesPerMessage）
+
+/** 附件 seam 包装（永不 throw；缺能力/旧版 host-compat ⇒ {ok:false,reason:"attachments"}）。 */
+async function saveAttachmentsSafe(parts) {
+	try {
+		if (typeof seamsRef?.saveAttachments !== "function") return { ok: false, reason: "attachments" };
+		const r = await seamsRef.saveAttachments(parts);
+		return r && typeof r === "object" ? r : { ok: false, reason: "bad-result" };
+	} catch (err) {
+		return { ok: false, reason: `save-error:${String(err?.message ?? err)}` };
+	}
+}
+
+/** 部署附件限制（不可用返回 null；只作入队前预校验/友好报错，权威校验在宿主）。 */
+function attachmentLimitsSafe() {
+	try {
+		if (typeof seamsRef?.attachmentLimits !== "function") return null;
+		const r = seamsRef.attachmentLimits();
+		return r && r.ok === true && r.limits ? r.limits : null;
+	} catch { return null; }
+}
+
+/** base64 估算字节数（含补齐符号）。 */
+function base64EstimateBytes(data) {
+	if (typeof data !== "string" || data === "") return -1;
+	const pad = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+	const n = Math.floor((data.length * 3) / 4) - pad;
+	return Number.isFinite(n) && n > 0 ? n : -1;
+}
+
+/**
+ * 校验 RPC add 的 attachments 载荷：数组 ≤ 上限、逐条 {type:"image"|"file", data(base64), mediaType?, name?}，
+ * 并按部署限制预校验图片体积/张数/总字节。返回 {attachments, error}；error 为 null 表示通过。
+ */
+function normalizeAttachmentParts(raw, limits) {
+	if (raw === undefined || raw === null) return { attachments: [], error: null };
+	if (!Array.isArray(raw)) return { attachments: [], error: "attachments 必须是数组" };
+	if (raw.length === 0) return { attachments: [], error: null };
+	if (raw.length > ATTACHMENT_MAX_PARTS) return { attachments: [], error: `附件最多 ${ATTACHMENT_MAX_PARTS} 个` };
+	const mediaTypes = Array.isArray(limits?.mediaTypes) && limits.mediaTypes.length ? limits.mediaTypes : ["image/png", "image/jpeg", "image/webp", "image/gif"];
+	const out = [];
+	let imageCount = 0, imageBytes = 0;
+	for (let i = 0; i < raw.length; i++) {
+		const part = raw[i];
+		if (part == null || typeof part !== "object") return { attachments: [], error: `第 ${i + 1} 个附件形状无效` };
+		if (!ATTACHMENT_TYPES.includes(part.type)) return { attachments: [], error: `第 ${i + 1} 个附件 type 必须是 image / file` };
+		const bytes = base64EstimateBytes(part.data);
+		if (bytes < 0) return { attachments: [], error: `第 ${i + 1} 个附件 data 不是有效 base64` };
+		const name = typeof part.name === "string" && part.name ? part.name.slice(0, 200) : "";
+		if (part.type === "image") {
+			const mediaType = typeof part.mediaType === "string" ? part.mediaType : "";
+			if (!mediaTypes.includes(mediaType)) return { attachments: [], error: `第 ${i + 1} 个图片类型不受支持: ${mediaType || "(空)"}` };
+			if (limits && Number.isFinite(limits.maxImageBytes) && bytes > limits.maxImageBytes) return { attachments: [], error: `第 ${i + 1} 个图片超过单张上限 ${limits.maxImageBytes} 字节` };
+			imageCount += 1; imageBytes += bytes;
+			out.push({ type: "image", mediaType, data: part.data, ...(name ? { name } : {}) });
+		} else {
+			out.push({ type: "file", data: part.data, ...(name ? { name } : {}) });
+		}
+	}
+	if (limits && Number.isFinite(limits.maxImagesPerMessage) && limits.maxImagesPerMessage > 0 && imageCount > limits.maxImagesPerMessage) {
+		return { attachments: [], error: `图片最多 ${limits.maxImagesPerMessage} 张/任务` };
+	}
+	if (limits && Number.isFinite(limits.maxMessageImageBytes) && limits.maxMessageImageBytes > 0 && imageBytes > limits.maxMessageImageBytes) {
+		return { attachments: [], error: `图片总字节超过上限 ${limits.maxMessageImageBytes}` };
+	}
+	return { attachments: out, error: null };
+}
+
+/** 任务附件引用 → 宿主消息内容块（image/file）。形状不符的条目丢弃并回计数（fail-safe，不阻断派发）。 */
+function taskAttachmentsToBlocks(task) {
+	const out = { blocks: [], dropped: 0 };
+	const list = Array.isArray(task?.attachments) ? task.attachments : [];
+	for (const item of list) {
+		const type = item?.type;
+		const ref = item?.attachment;
+		const id = ref && typeof ref.attachmentId === "string" ? ref.attachmentId : "";
+		if (!id || !ATTACHMENT_TYPES.includes(type)) { out.dropped += 1; continue; }
+		out.blocks.push({ type, attachment: { ...ref } });
+	}
+	return out;
+}
+
+/** 面板只读回显：附件摘要（count/每项 type/name/bytes）；无附件时 count=0。 */
+function taskAttachmentSummary(task) {
+	const list = Array.isArray(task?.attachments) ? task.attachments : [];
+	return {
+		count: list.length,
+		items: list.map((a) => ({
+			type: a?.type === "file" ? "file" : "image",
+			name: typeof a?.attachment?.name === "string" ? a.attachment.name : "",
+			bytes: Number.isFinite(a?.attachment?.bytes) ? a.attachment.bytes : null
+		}))
+	};
+}
+
 export function normalizeTaskTemplate(raw) {
 	if (raw === null || raw === undefined) return { template: null, error: null };
 	if (typeof raw !== "object" || Array.isArray(raw)) return { template: null, error: "template 必须是对象或 null" };
@@ -1073,7 +1176,8 @@ function queueTaskLines(tasks, opt = {}) {
 		const content = oneLine(t.content);
 		const sess = t.sessionId ? ` · 会话 ${shortSession(t.sessionId)}` : "";
 		const idText = Number.isInteger(t.id) && t.id < 0 ? "待办" : `#${t.id}`;
-		return `- ${idText} [${stateText}] ${content.slice(0, 40)}${content.length > 40 ? "…" : ""}${sess}`;
+		const att = Array.isArray(t.attachments) && t.attachments.length ? ` · 附件 ${t.attachments.length}` : "";
+		return `- ${idText} [${stateText}] ${content.slice(0, 40)}${content.length > 40 ? "…" : ""}${att}${sess}`;
 	});
 	if (tasks.length > limit) out.push(`…另有 ${tasks.length - limit} 个未列出（完整列表见「任务队列」页）`);
 	return out;
@@ -1229,6 +1333,7 @@ export async function apply(ctx, config) {
 	let compat = null;
 	try { seams = await import("@ericality/dsh-host-compat/seams"); }
 	catch (err) { ctx.logger?.warn?.(`dsh-taskqueue: host-compat/seams 不可用 → 会话日志读取/横幅注入/RPC 面板停用 (${String(err?.message ?? err)})`); }
+	seamsRef = seams; // 2026-12-11 附件支持：模块级函数（saveAttachmentsSafe/attachmentLimitsSafe）用镜像引用
 	try { compat = await import("@ericality/dsh-host-compat"); } catch { compat = null; }
 
 	const seamFn = (key) => (typeof seams?.[SEAM_OF[key]] === "function" ? seams[SEAM_OF[key]] : null);
@@ -1805,7 +1910,7 @@ async function renameQueueSessionForCancel(task) {
 	// 产生真实 turn/start → 侧边栏可见、离开不消失、不会被 connectWorkspace 当
 	// 新会话复用。确认 turn 只回一句"已创建, 等待派发", 不执行任何操作。
 	// config.ownSession=true 时保留 v0.3.0 行为: 排队即新建专属会话。
-	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null, repeat = null, deferToOffpeak = false, model = null, template = null, targetMode = null, draft = false, userInitiated = false }) {
+	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null, repeat = null, deferToOffpeak = false, model = null, template = null, targetMode = null, draft = false, userInitiated = false, attachments = null }) {
 		const explicit = explicitSessionId ?? null;
 		// v0.8.4: 只给 sessionId 的调用方 (高峰期客户端拦截 RPC add) 内部反查 live agent ——
 		// 否则拿不到 session ⇒ blank 判定(转正) 与队列横幅都会静默丢失
@@ -1850,7 +1955,9 @@ async function renameQueueSessionForCancel(task) {
 			} : {}),
 			...(model ? { model: { ...model } } : {}),
 			...(template ? { template: { ...template } } : {}),
-			...(inheritedModel ? { modelInherited: inheritedModel } : {})
+			...(inheritedModel ? { modelInherited: inheritedModel } : {}),
+			// 2026-12-11（任务队列附件支持，additive）：附件引用元数据（无附件不写键 ⇒ 旧任务字节不变）
+			...(Array.isArray(attachments) && attachments.length ? { attachments: attachments.map((a) => ({ type: a.type, attachment: { ...a.attachment } })) } : {})
 		};
 		const whenText = draft === true
 			? "未设下发条件（待办）"
@@ -2452,10 +2559,13 @@ async function renameQueueSessionForCancel(task) {
 		const suffixResolved = resolveDispatchSuffix(tplResolved, dispatchSettingsRes.settings, task, opts.freshSession === true);
 		if (suffixResolved.dropped === true) void appendDiag({ event: "dispatch.rename-hint-dropped", taskId: task.id, source: suffixResolved.source });
 		const dispatchText = renderDispatchMessage(task, { prefix: tplResolved.prefix, suffix: suffixResolved.suffix });
+		// 2026-12-11（任务队列附件支持）：附件引用转 image/file 内容块随派发消息投递（模型可见图、文件给只读路径）
+		const attachmentBlocksRes = taskAttachmentsToBlocks(task);
+		if (attachmentBlocksRes.dropped > 0) void appendDiag({ event: "dispatch.attachments-dropped", taskId: task.id, dropped: attachmentBlocksRes.dropped });
 		const message = createUserMessage({
 			// 批四：正文 = 可配置开头模板（默认 `[任务队列] 【自动调度任务 #{id}】 {content}`）+ 可配置结尾模板
 			//   （默认 = 批前 DISPATCH_TRAILING_HINT：要求 agent 首次回答用 session_rename 改标题；空结尾=不追加）。
-			content: [{ type: "text", text: dispatchText }],
+			content: [{ type: "text", text: dispatchText }, ...attachmentBlocksRes.blocks],
 			// source.kind="user" 让 GUI 把它渲染成普通用户气泡(与 /goal 插件一致),
 			// 派发后在对话中形成可见的记录, 而不是折叠的"上下文注入"灰条。
 			source: { kind: "user" }
@@ -3957,6 +4067,8 @@ async function renameQueueSessionForCancel(task) {
 					//   消费侧**早已在位**（`dsh-notice-banner` 队列面板 `lib/client.js:2124`：`status==="cancelled" && dropCause==="restart"` ⇒ 标签「已取消 · 重启丢弃」）
 					//   ⇒ 只增服务端一侧，**不改 notice-banner**；缺省 `null` 显式给键（形状恒在，`E22`）
 					dropCause: t.dropCause ?? null,
+					attachments: taskAttachmentSummary(t), // 2026-12-11 additive：附件摘要 {count,items[]}
+					
 					// ★批一 b.1: 等待文案按**实际投递目标会话**的 blocked 判定（不再只看全局时段）——
 					//   面板显示的"等低谷/立即派发"必须与服务端真实派发决策同口径。
 					whenText: t.trigger === "restart"
@@ -4478,6 +4590,22 @@ async function renameQueueSessionForCancel(task) {
 				if (hasDefer && payload.deferToOffpeak === true && trigRes.trigger !== "at") {
 					return { ok: false, error: { code: "bad-request", message: "deferToOffpeak 只对 trigger=at（指定时间）开放" } };
 				}
+				// 2026-12-11（任务队列附件支持，方案 A）：可选附件（图片/文件 base64）⇒ 经 host-compat seam 存成宿主附件引用
+				const hasAttachments = !!payload && Object.prototype.hasOwnProperty.call(payload, "attachments");
+				let savedAttachments = [];
+				if (hasAttachments) {
+					const partsRes = normalizeAttachmentParts(payload.attachments, attachmentLimitsSafe());
+					if (partsRes.error) return { ok: false, error: { code: "bad-request", message: partsRes.error } };
+					if (partsRes.attachments.length) {
+						const saved = await saveAttachmentsSafe(partsRes.attachments);
+						if (!saved.ok) {
+							const code = saved.reason === "attachments" ? "attachment-unavailable" : "attachment-save-failed";
+							return { ok: false, error: { code, message: `附件保存失败: ${saved.reason}${Number.isInteger(saved.index) ? `（第 ${saved.index + 1} 个）` : ""}` } };
+						}
+						savedAttachments = Array.isArray(saved.attachments) ? saved.attachments : [];
+						void appendDiag({ event: "enqueue.attachments-saved", count: savedAttachments.length, kinds: savedAttachments.map((a) => a.type) }); // taskId 在 mutateState 内才定义，此处只记附件面
+					}
+				}
 				return await mutateState(async (state) => {
 					// v0.16.7（任务 #400）：trigger=none ⇒ 待办（不占序列号；id 用负数草稿号，直到人工派发/指定条件才赋号）
 					const draft = trigRes.trigger === TRIGGER_NONE;
@@ -4494,7 +4622,8 @@ async function renameQueueSessionForCancel(task) {
 						repeat: repeatRes.repeat,
 						deferToOffpeak: hasDefer && payload.deferToOffpeak === true,
 						model: modelRes.model,
-						template: templateRes.template
+						template: templateRes.template,
+						attachments: savedAttachments
 					});
 					const t = state.tasks.find((x) => x.id === id);
 					if (t && targetRes.target) {
@@ -4518,6 +4647,8 @@ async function renameQueueSessionForCancel(task) {
 					// v0.8.4: 回传 engaged (blank 会话已发转正确认 turn) —— 客户端诊断用, 也可远程确证防串台机制生效
 					return { ok: true, value: {
 						id: r.id, when: r.when, engaged: r.engaged === true,
+						attachmentCount: savedAttachments.length, // 2026-12-11 additive：本任务附件数（0=无附件）
+						
 						draft: draft === true,
 						targetMode: t ? normalizeTargetMode(t) : null,
 						repeat: t && t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,

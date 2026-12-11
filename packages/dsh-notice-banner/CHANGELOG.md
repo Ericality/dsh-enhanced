@@ -1,6 +1,19 @@
 # 更新日志
 
+## 0.12.2 入口开关归位（2026-12-11）：登记 sidebarEntry 到宿主适配层顶部汇总条；本页入口行随内核 v12 压到 28px 单行。
+
 本文件记录 @ericality/dsh-notice-banner 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
+
+## [0.11.85] - 2026-12-09
+
+### 修复（会话结尾命令卡「只显示部份 / 取消后重叠」—— ROW_CSS 默认值恢复）
+
+- 现象（用户 2026-12-09 01:16 现场，两个会话截图）：会话结尾执行 `/graceful-restart`，确认卡只露出顶部一条（被底部快捷命令条/输入框截断）；再执行 `/graceful-restart-cancel` 后，卡片盖在该命令行之上。
+- 根因：0.11.40 的 notice 行高兜底 CSS（`ROW_CSS`：height:auto / max-height:none / content-visibility:visible / contain:none / overflow:visible）专治「行高≈0 或 content-visibility 隐藏时内容外溢、盖住后续行、scrollHeight 不含卡 ⇒ 滑动异常」。0.11.74 为 A/B 定位临时把它改为**默认关**（`dsh-notice-row-css="1"` 可开）；0.11.76 诊断结束回退生产依赖到 0.11.74 时**未把默认值改回**，0.11.77–0.11.84 一直默认关 ⇒ 该保护缺失，症状回归。
+- 修复：① `rowCssOn()` 恢复默认开（`localStorage["dsh-notice-row-css"]="0"` 可关，刷新页面生效）；② 0.11.84 新增的「活跃重启卡折叠保活」强显路径同样补齐行高/contain 四件（只改 display/content-visibility 时行仍按 hidden 行布局，卡会外溢覆盖后续行）；③ 甲-0 折叠保留（foldKeep）强显规则同步补齐。
+- 判据：`node probes/row-geometry-test.mjs`（默认开/关语义、ROW_CSS 五件、强显规则四件、NB_CLIENT_VER 与 package.json 同步、正控 `--plant row-css-off` 必红）；真机机制对照见 evidence/2026-12-09-优雅重启卡会话结尾渲染（行高置 0 复现外溢，注入同口径规则后行高恢复 366px）。
+- 回滚：localStorage `dsh-notice-row-css="0"` 即时关（刷新页面）；或 profile 依赖指回 ericality-dsh-notice-banner-0.11.84.tgz 后安装 + 强刷。
+- 已知边界：执行期仍有 0.11.73 收窄项——被宿主隐藏（`hidden`/`data-turn-process-hidden`）的 notice 行默认**不**撑开（防 #400 假空白），只有本插件 CSS 主动强显的两类重启/三家族卡例外。
 
 ## [0.11.84] - 2026-12-08
 
