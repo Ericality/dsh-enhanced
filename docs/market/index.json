@@ -23,8 +23,8 @@
       },
       "versions": [
         {
-          "version": "0.2.11",
-          "publishTimestamp": 1796668693,
+          "version": "0.2.29",
+          "publishTimestamp": 1796999692,
           "source": {
             "type": "npm"
           },
@@ -47,8 +47,8 @@
       },
       "versions": [
         {
-          "version": "8.1.6",
-          "publishTimestamp": 1796919647,
+          "version": "8.1.24",
+          "publishTimestamp": 1796999475,
           "source": {
             "type": "npm"
           },
@@ -95,8 +95,8 @@
       },
       "versions": [
         {
-          "version": "0.6.10",
-          "publishTimestamp": 1796668707,
+          "version": "0.6.27",
+          "publishTimestamp": 1796999807,
           "source": {
             "type": "npm"
           },
@@ -119,8 +119,8 @@
       },
       "versions": [
         {
-          "version": "0.7.5",
-          "publishTimestamp": 1796680994,
+          "version": "0.7.24",
+          "publishTimestamp": 1796999404,
           "source": {
             "type": "npm"
           },
@@ -143,8 +143,8 @@
       },
       "versions": [
         {
-          "version": "0.4.0",
-          "publishTimestamp": 1796748273,
+          "version": "0.4.18",
+          "publishTimestamp": 1796999528,
           "source": {
             "type": "npm"
           },
@@ -167,8 +167,8 @@
       },
       "versions": [
         {
-          "version": "0.1.27",
-          "publishTimestamp": 1796668313,
+          "version": "0.1.46",
+          "publishTimestamp": 1796999053,
           "source": {
             "type": "npm"
           },
@@ -191,8 +191,8 @@
       },
       "versions": [
         {
-          "version": "0.6.5",
-          "publishTimestamp": 1796913891,
+          "version": "0.6.24",
+          "publishTimestamp": 1796999399,
           "source": {
             "type": "npm"
           },
@@ -215,8 +215,8 @@
       },
       "versions": [
         {
-          "version": "0.11.84",
-          "publishTimestamp": 1796747976,
+          "version": "0.12.2",
+          "publishTimestamp": 1796999532,
           "source": {
             "type": "npm"
           },
@@ -239,8 +239,8 @@
       },
       "versions": [
         {
-          "version": "0.12.0",
-          "publishTimestamp": 1796744955,
+          "version": "0.12.20",
+          "publishTimestamp": 1796999575,
           "source": {
             "type": "npm"
           },
@@ -263,8 +263,8 @@
       },
       "versions": [
         {
-          "version": "0.1.6",
-          "publishTimestamp": 1796676063,
+          "version": "0.1.25",
+          "publishTimestamp": 1796999348,
           "source": {
             "type": "npm"
           },
@@ -287,8 +287,8 @@
       },
       "versions": [
         {
-          "version": "0.3.8",
-          "publishTimestamp": 1796672138,
+          "version": "0.3.26",
+          "publishTimestamp": 1796999485,
           "source": {
             "type": "npm"
           },
@@ -311,8 +311,8 @@
       },
       "versions": [
         {
-          "version": "0.1.13",
-          "publishTimestamp": 1796672134,
+          "version": "0.1.31",
+          "publishTimestamp": 1796999359,
           "source": {
             "type": "npm"
           },
@@ -335,8 +335,8 @@
       },
       "versions": [
         {
-          "version": "0.3.11",
-          "publishTimestamp": 1796668793,
+          "version": "0.3.29",
+          "publishTimestamp": 1796999528,
           "source": {
             "type": "npm"
           },
@@ -359,8 +359,8 @@
       },
       "versions": [
         {
-          "version": "0.17.0",
-          "publishTimestamp": 1796742251,
+          "version": "0.18.1",
+          "publishTimestamp": 1796999585,
           "source": {
             "type": "npm"
           },
