@@ -8,7 +8,7 @@ Turn-end cost guard for DSH sessions.
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-cost-guard@0.3.11
+dsh plugin --profile web add @ericality/dsh-cost-guard@0.3.12
 ```
 
 依赖自动安装：本包依赖的共享库与运行期库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例。横幅卡片由 `@ericality/dsh-notice-banner` 渲染。

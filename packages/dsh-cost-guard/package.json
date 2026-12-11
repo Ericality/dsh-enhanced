@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-guard",
-  "version": "0.3.11",
+  "version": "0.3.12",
   "description": "回合结束费用提醒：保守/激进双阈值 + 未来回合预测 + 子 agent 树累计，阈值可在插件配置页调整。",
   "type": "module",
   "main": "lib/index.js",
