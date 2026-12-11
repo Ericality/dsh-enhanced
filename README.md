@@ -23,7 +23,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.2   # 可选：�
 | `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.24 |
 | `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.12 |
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价 | 0.6.27 |
-| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.24 |
+| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.25 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；桌面壳支持宿主级重启 IPC 时停稳后发 restart 给壳 | 0.4.19 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.46 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.24 |

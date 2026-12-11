@@ -269,6 +269,17 @@ window.__ModuleLoader__.load({
 			// v0.7.22（逐页精修）：状态行值放行尾（单行）＋公开分享区索引按钮并入 section 头
 			".dsh-fs-kvctl{gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:62%}",
 			".dsh-fs-kvctl .cfg-badge{flex:none}",
+			// v0.7.25 短信息行压缩：运行状态 7 条短 KV 双列网格；窄屏单列；长值省略并可 title 查看
+			".cfg-list.dsh-fs-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}",
+			".cfg-list.dsh-fs-facts .cfg-row{display:flex;align-items:center;gap:8px;padding:5px 12px;min-height:32px;background:transparent}",
+			".cfg-list.dsh-fs-facts .cfg-row+.cfg-row{border-top:0}",
+			".cfg-list.dsh-fs-facts .cfg-row:nth-child(n+3){border-top:1px solid var(--pp-row-line)}",
+			".cfg-list.dsh-fs-facts .cfg-row:nth-child(odd){border-right:1px solid var(--pp-row-line)}",
+			".cfg-list.dsh-fs-facts .cfg-row:last-child:nth-child(odd){grid-column:1/-1;border-right:0}",
+			".cfg-list.dsh-fs-facts .cfg-row-main{flex:1 1 auto;min-width:0}",
+			".cfg-list.dsh-fs-facts .cfg-row-ctl{margin-left:auto;flex:none;max-width:64%;overflow:hidden}",
+			".cfg-list.dsh-fs-facts .cfg-row-ctl>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}",
+			"@media (max-width:720px){.cfg-list.dsh-fs-facts{grid-template-columns:1fr}.cfg-list.dsh-fs-facts .cfg-row:nth-child(odd){border-right:0}.cfg-list.dsh-fs-facts .cfg-row:nth-child(n+2){border-top:1px solid var(--pp-row-line)}.cfg-list.dsh-fs-facts .cfg-row:last-child:nth-child(odd){grid-column:auto}}",
 			".dsh-fs-pubindex{margin-left:4px;flex:none}",
 			// accent（scheme-b fileserve）
 			"[data-pp-page=\"@ericality/dsh-fileserve\"],[data-pp-entry=\"@ericality/dsh-fileserve\"],.cfg-card[data-fs-root]{--pp-accent:light-dark(#0577b4,#069be9)}",
@@ -896,7 +907,8 @@ window.__ModuleLoader__.load({
 					inline ? h("div", { className: "cfg-row-ctl dsh-fs-kvctl", key: "c" }, value) : null
 				]);
 			};
-			var factList = loaded && data ? h("div", { className: "cfg-list", key: "facts" }, [
+			// v0.7.25（2026-12-11 短信息行压缩）：7 条短 KV 改双列网格（桌面 ≥721px）；≤720px 回单列，行数不增。
+			var factList = loaded && data ? h("div", { className: "cfg-list dsh-fs-facts", key: "facts" }, [
 				kvRow("files", [h("span", { className: "cfg-code", key: "c" }, "/files"), " 需登录"], [statusBadge(!!(data.routes && data.routes.files), data.routes && data.routes.files ? "正常" : "未注册", "b"), data.root ? h("span", { className: "cfg-code", key: "r" }, data.root) : null], true),
 				kvRow("public", [h("span", { className: "cfg-code", key: "c" }, "/public"), " 免登录"], [statusBadge(!!(data.routes && data.routes.public), data.routes && data.routes.public ? "正常" : "未注册", "b"), data.publicCount != null ? h("span", { key: "n" }, data.publicCount + " 项") : null], true),
 				kvRow("tool", "agent 工具", [statusBadge(!!(data.tool && data.tool.registered), data.tool && data.tool.registered ? "已注册" : "未注册", "b"), data.tool && data.tool.registered ? h("span", { className: "cfg-code", key: "c" }, "fileserve") : null], true),

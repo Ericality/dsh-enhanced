@@ -2162,7 +2162,7 @@ PP_CSS += [
 			".dsh-tq-band{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:12px;color:var(--dsw-alias-label-secondary,#61666b);margin:0 0 12px}",
 			".dsh-tq-dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--dsw-alias-state-success-primary,#22c55e);margin-right:5px}",
 			".dsh-tq-dot.peak{background:var(--dsw-alias-state-warn-primary,#f59e0b)}",
-			".dsh-tq-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}",
+			".dsh-tq-panel .dsh-tq-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}",
 			".dsh-tq-pbtn{box-sizing:border-box;height:30px;padding:0 12px;border-radius:8px;border:1px solid color-mix(in srgb,light-dark(#007b98,#09a1c5) 55%,transparent);background:color-mix(in srgb,light-dark(#007b98,#09a1c5) 16%,transparent);color:light-dark(#00657d,#8fe3f2);font:inherit;font-size:12.5px;cursor:pointer}",
 			".dsh-tq-input{box-sizing:border-box;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:var(--dsw-alias-bg-module-platform,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:12.5px;min-width:0}",
 			// v0.16.7（任务 #400）：派发时间圆盘选择器（月历 + 时/分滚轮）
@@ -2259,6 +2259,19 @@ PP_CSS += [
 			"@media (max-width:520px){.dsh-tq-panel .dsh-tq-row-top{flex-wrap:wrap}.dsh-tq-panel .dsh-tq-acts{width:100%;justify-content:flex-end;margin-top:6px}.dsh-tq-panel .dsh-tq-search{max-width:none;flex:1 1 100%}}",
 			// v5b 窄屏：内核 .cfg-row{flex-wrap:nowrap} 会压扁三段式行 ⇒ 强制换行（内容行/胶囊行/操作行各占整行）
 			"@media (max-width:480px){.dsh-pp-page .cfg-tabs{position:static !important}[data-tq-row]{flex-wrap:wrap !important}.dsh-tq-row-main{flex:1 1 100% !important;min-width:0}.dsh-tq-row-main .cfg-row-t{flex:1 1 auto !important;min-width:0 !important;white-space:normal !important;word-break:break-word !important}.dsh-tq-row-meta{flex:1 1 100% !important;flex-wrap:nowrap !important;overflow:hidden !important}.dsh-tq-row-meta .cfg-chip{flex:0 1 auto !important;min-width:0 !important;max-width:100% !important;white-space:nowrap !important;text-align:left}.dsh-tq-row-acts{flex:1 1 100% !important;margin-left:0 !important;justify-content:flex-end}}",
+			// v0.18.2（2026-12-11 短信息行压缩）：状态单行条 + 工具单行栏；桌面 ≤38px/≤40px，窄屏换行仍矮于分行
+			".dsh-tq-panel .dsh-tq-statusbar{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:6px 12px;min-height:34px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-row,30%),transparent)}",
+			".dsh-tq-panel .dsh-tq-sb-item{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:16px;color:var(--pp-text-tertiary);white-space:nowrap;min-width:0}",
+			".dsh-tq-panel .dsh-tq-sb-item b{color:var(--dsw-alias-label-primary);font-weight:600;font-variant-numeric:tabular-nums}",
+			".dsh-tq-panel .dsh-tq-sb-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:500;overflow:hidden;text-overflow:ellipsis;max-width:100%}",
+			".dsh-tq-panel .dsh-tq-sb-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#22c55e)}",
+			".dsh-tq-panel .dsh-tq-sb-dot[data-state=peak]{background:var(--dsw-alias-state-warning-primary,#e0a23a)}",
+			".dsh-tq-panel .dsh-tq-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;min-height:36px}",
+			".dsh-tq-panel .dsh-tq-toolbar .dsh-tq-search{flex:1 1 220px;min-width:0;width:auto;max-width:none}",
+			".dsh-tq-panel .dsh-tq-toolbar .cfg-select{flex:0 0 auto;width:auto;max-width:none;min-width:104px}",
+			".dsh-tq-panel .dsh-tq-toolbar .cfg-btn{flex:0 0 auto;width:auto;margin-left:auto;min-height:28px}",
+			".dsh-tq-panel .dsh-tq-toolhint{margin:2px 12px 0;font-size:11px;line-height:15px;color:var(--pp-text-tertiary)}",
+			"@media (max-width:480px){.dsh-tq-panel .dsh-tq-toolhint{display:none}.dsh-tq-panel .dsh-tq-statusbar{gap:4px 12px;padding:5px 10px;min-height:32px}.dsh-tq-panel .dsh-tq-sb-item{font-size:11.5px}.dsh-tq-panel .dsh-tq-toolbar{gap:6px;padding:6px 10px}.dsh-tq-panel .dsh-tq-toolbar .dsh-tq-search{flex:1 1 100%;min-height:32px}.dsh-tq-panel .dsh-tq-toolbar .cfg-select{min-width:96px;min-height:32px}.dsh-tq-panel .dsh-tq-toolbar .cfg-btn{flex:1 1 auto;margin-left:0;min-height:32px}.dsh-tq-panel .dsh-tq-toolhint{margin:2px 10px 0}}",
 			// v5b 手机紧凑化：状态只留当前时段、工具区去说明/搜索整行、区块间距收紧，给任务列表让出纵向空间
 			"@media (max-width:480px){.dsh-tq-panel>.cfg-section{gap:2px;padding-top:8px;margin-top:8px}.dsh-tq-panel .cfg-section-head{margin-bottom:0}.dsh-tq-panel [data-section=task-status] .cfg-row{min-height:30px}.dsh-tq-panel [data-section=task-status] .cfg-row-d,.dsh-tq-panel [data-section=task-tools] .cfg-row-d{display:inline !important;white-space:normal !important;font-size:11px}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child .cfg-row-main{display:none}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child{min-height:30px}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child .cfg-row-ctl{margin-left:auto}.dsh-tq-panel [data-section=task-tools] .cfg-row:nth-child(2) .cfg-row-main{display:none}.dsh-tq-panel [data-section=task-tools] .cfg-row:nth-child(2) .cfg-row-ctl{flex:1 1 100%;max-width:none}.dsh-tq-panel .dsh-tq-search{width:100%;flex:1 1 auto}.dsh-tq-panel .cfg-section-t{font-size:12px}}",
 		].join("");
@@ -3294,43 +3307,39 @@ PP_CSS += [
 			var mainNodes = mainList.map(function (x) { return renderRow(x, false); });
 			var histNodes = histAll.slice(0, histShown).map(function (x) { return renderRow(x, true); });
 			// v5（2026-12-11 P2）：任务 Tab 行式化 —— 状态 3 行 + 工具 3 行 + 筛选 1 行 + 待办/历史 cfg-list 行式列表
+			// v0.18.2（2026-12-11 短信息行压缩）：状态 3 行 → 1 行状态条（≤38px）；窄屏自动换行但高度仍低于 3 行。
 			var statusSection = h("section", { className: "cfg-section", key: "status", "data-section": "task-status" }, [
 				h("div", { className: "cfg-section-head", key: "h" }, [
 					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.statusTitle"))
 				]),
-				h("div", { className: "cfg-group", key: "g" }, [
-					h("div", { className: "cfg-row", key: "time" }, [
-						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.statusTime"))),
-						h("div", { className: "cfg-row-ctl", key: "c" }, h("span", { className: "cfg-badge", key: "b", "data-tone": peak ? "warn" : "ok" }, peak ? t("tasks.statusTimePeak") : t("tasks.statusTimeOffpeak")))
+				h("div", { className: "cfg-group dsh-tq-statusbar", key: "g", "data-tq": "statusbar" }, [
+					h("span", { className: "dsh-tq-sb-item", key: "time" }, [
+						h("i", { className: "dsh-tq-sb-dot", key: "dot", "data-state": peak ? "peak" : "offpeak" }),
+						h("b", { key: "b", title: t("tasks.statusTime") }, peak ? t("tasks.statusTimePeak") : t("tasks.statusTimeOffpeak"))
 					]),
-					h("div", { className: "cfg-row", key: "counts" }, [
-						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.statusCounts"))),
-						h("div", { className: "cfg-row-ctl", key: "c" }, h("span", { className: "cfg-row-d", key: "d" }, t("tasks.countPending") + " " + pendingN + " · " + t("tasks.countSent") + " " + sentN + " · " + t("tasks.countHistory") + " " + histAll.length))
+					h("span", { className: "dsh-tq-sb-item", key: "counts" }, [
+						(peak !== undefined ? null : null),
+						t("tasks.countPending") + " ", h("b", { key: "p" }, String(pendingN)),
+						" · " + t("tasks.countSent") + " ", h("b", { key: "s" }, String(sentN)),
+						" · " + t("tasks.countHistory") + " ", h("b", { key: "h" }, String(histAll.length))
 					]),
-					h("div", { className: "cfg-row", key: "fallback" }, [
-						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.statusFallback"))),
-						h("div", { className: "cfg-row-ctl", key: "c" }, h("span", { className: "cfg-row-d", key: "d", title: value && value.targetSessionShort ? String(value.targetSessionShort) : "—" }, value && value.targetSessionShort ? String(value.targetSessionShort) : "—"))
+					h("span", { className: "dsh-tq-sb-item dsh-tq-sb-fallback", key: "fallback" }, [
+						t("tasks.statusFallback") + " ",
+						h("b", { key: "b", className: "dsh-tq-sb-mono", title: value && value.targetSessionShort ? String(value.targetSessionShort) : "—" }, value && value.targetSessionShort ? String(value.targetSessionShort) : "—")
 					])
 				])
 			]);
+			// v0.18.2：工具 3 行 → 1 行工具栏（搜索 + 历史条数 + 新建任务）；派发文案提示降为 12px 说明行。
 			var toolsSection = h("section", { className: "cfg-section", key: "tools", "data-section": "task-tools" }, [
 				h("div", { className: "cfg-section-head", key: "h" }, [
 					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.toolsTitle"))
 				]),
-				h("div", { className: "cfg-group", key: "g" }, [
-					h("div", { className: "cfg-row", key: "new" }, [
-						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-d", key: "d" }, t("new.hint"))),
-						h("div", { className: "cfg-row-ctl", key: "c" }, h("button", { type: "button", className: "cfg-btn", onClick: openNew }, t("tasks.new")))
-					]),
-					h("div", { className: "cfg-row dsh-tq-searchrow", key: "search" }, [
-						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.searchLabel"))),
-						h("div", { className: "cfg-row-ctl dsh-tq-searchctl", key: "c" }, h("input", { key: "q", className: "cfg-input dsh-tq-search", type: "search", placeholder: t("tasks.search"), value: ui.query, onChange: function (e) { upd({ query: e.target.value }); } }))
-					]),
-					h("div", { className: "cfg-row dsh-tq-sizerow", key: "size" }, [
-						h("div", { className: "cfg-row-main", key: "m" }, h("span", { className: "cfg-row-t", key: "t" }, t("tasks.sizeRowLabel"))),
-						h("div", { className: "cfg-row-ctl", key: "c" }, renderSizeSelect())
-					])
-				])
+				h("div", { className: "cfg-group dsh-tq-toolbar", key: "g", "data-tq": "toolbar" }, [
+					h("input", { key: "q", className: "cfg-input dsh-tq-search", type: "search", "aria-label": t("tasks.searchLabel"), placeholder: t("tasks.search"), value: ui.query, onChange: function (e) { upd({ query: e.target.value }); } }),
+					renderSizeSelect(),
+					h("button", { key: "new", type: "button", className: "cfg-btn cfg-btn-primary", onClick: openNew }, t("tasks.new"))
+				]),
+				h("p", { className: "dsh-tq-toolhint", key: "hint" }, t("new.hint"))
 			]);
 			var filterSection = h("section", { className: "cfg-section", key: "filter", "data-section": "task-filter" }, [renderChips()]);
 			var pendingSection = h("section", { className: "cfg-section", key: "pending", "data-section": "task-pending" }, [

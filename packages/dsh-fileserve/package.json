@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-fileserve",
-  "version": "0.7.24",
+  "version": "0.7.25",
   "description": "只读工作区文件服务：提供免登录公开区、HTTP Range 流式传输与文件引用工具。",
   "type": "module",
   "main": "lib/index.js",
