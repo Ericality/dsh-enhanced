@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-graceful-restart",
-  "version": "0.4.18",
+  "version": "0.4.19",
   "description": "优雅重启：默认正常重启（等全空闲+静默窗口）；用户发起先出确认卡（取消 / 确认（等待重启）/ 立即重启），agent 发起为取消/立即重启；直接发起强制重启需确认；立即重启把所有会话停在请求边界，重启后按清单从断点续跑。",
   "type": "module",
   "main": "lib/index.js",

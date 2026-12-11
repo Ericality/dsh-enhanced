@@ -18,6 +18,10 @@ export { pickAnchorFromIndex } from "./anchor.js";
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/graceful-restart/。 */
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), ".dsh");
 const PLUGIN_DATA = join(DSH_HOME, "plugin-data", "graceful-restart");
+/** 壳侧能力：桌面壳在 spawn 宿主时写入 DSH_DESKTOP_RESTART_IPC=1；只有该值为 1 才发 restart IPC。 */
+const DESKTOP_RESTART_IPC = process.env.DSH_DESKTOP_RESTART_IPC === "1"
+	&& typeof process.send === "function"
+	&& Number.isInteger(process.ppid) && process.ppid > 0;
 
 // ---------- 插件配置（/api/graceful-restart/config，落 plugin-data/graceful-restart/settings.json，schemaVersion 1） ----------
 const SETTINGS_FILE = process.env.DSH_GR_SETTINGS_FILE || join(PLUGIN_DATA, "settings.json");
@@ -180,6 +184,19 @@ function debug(msg) {
 		mkdirSync(LOG_DIR, { recursive: true });
 		appendFileSync(DEBUG_LOG, `[${new Date().toISOString()}] ${msg}\n`);
 	} catch { /* ignore */ }
+}
+
+/** 发 host 到 shell 的 restart 请求；返回 false 表示壳不支持或通道不可用，调用方回退 appExit。 */
+function requestDesktopRestart(reason) {
+	if (!DESKTOP_RESTART_IPC) return false;
+	try {
+		process.send({ type: "restart", reason: String(reason ?? "").slice(0, 200) });
+		debug(`desktop restart ipc: sent reason=${reason}`);
+		return true;
+	} catch (err) {
+		debug(`desktop restart ipc: send failed ${String(err?.message ?? err)}`);
+		return false;
+	}
 }
 
 /** 默认配置: 轮询间隔 / 静默观察窗口 / 总超时 */
@@ -1120,9 +1137,15 @@ export const apply = (ctx) => {
 		writeRestartJournal(journal);
 		debug(`fire: planned cards ok=${planned.ok}/${planned.attempted} cardPlanned=${journal.cardPlanned}`);
 		const exit = ctx.get?.("appExit");
-		debug("immediate: appExit(0) in 1s");
+		debug("immediate: exit in 1s");
 		intent = null;
 		setTimeout(() => {
+			if (DESKTOP_RESTART_IPC && requestDesktopRestart("immediate")) {
+				setTimeout(() => {
+					try { if (typeof exit === "function") exit(0); else process.exit(0); } catch { try { process.exit(0); } catch { /* ignore */ } }
+				}, 10000);
+				return;
+			}
 			try { if (typeof exit === "function") exit(0); else process.exit(0); } catch { try { process.exit(0); } catch { /* ignore */ } }
 			armHardExitWatchdog();
 		}, 1000);
@@ -1243,9 +1266,9 @@ export const apply = (ctx) => {
 				clearInterval(timer);
 				intent.phase = "exiting";
 				pushBanner({ phase: "exiting" });
-				debug("quiet window passed, appExit(0) in 1s (let client render exiting)");
+				debug("quiet window passed, exit in 1s (let client render exiting)");
 				const exit = ctx.get?.("appExit");
-				if (typeof exit !== "function") {
+				if (typeof exit !== "function" && !DESKTOP_RESTART_IPC) {
 					debug("appExit unavailable!");
 					intent.phase = "error";
 					pushBanner({ phase: "error" });
@@ -1257,6 +1280,12 @@ export const apply = (ctx) => {
 				// 客户端卡在 observing+0s 看不到"正在优雅重启")。exit 由进程退出, 无需 await。
 				// ★批 11（2026-10-17）：正常重启路径补"硬退兜底"（#57）—— appExit(0) 后 8s 进程仍在 ⇒ process.exit(0)。
 				setTimeout(() => {
+					if (DESKTOP_RESTART_IPC && requestDesktopRestart("normal")) {
+						setTimeout(() => {
+							try { if (typeof exit === "function") exit(0); else process.exit(0); } catch (err) { debug(`appExit threw: ${String(err?.message ?? err)}`); }
+						}, 10000);
+						return;
+					}
 					try { exit(0); } catch (err) { debug(`appExit threw: ${String(err?.message ?? err)}`); }
 					armHardExitWatchdog();
 				}, 1000);

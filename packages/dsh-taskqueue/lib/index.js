@@ -660,13 +660,21 @@ const PAUSE_ASK_OPTIONS_OFFPEAK = ["继续到本回合结束", "豁免本会话�
 // 解析: 先按 ")" 切分 (comm 可能含空格/括号), 再取剩余字段第 20 个 (0-based 19)。
 // 返回 null 表示无法读取 (此时跳过重启触发检测, 不误派发)。
 function readBootId() {
+	// 宿主/启动器提供的运行期代号优先：一次宿主启动一个值，跨平台唯一事实源。
+	const hostBoot = process.env.DSH_RUNTIME_BOOT_ID;
+	if (hostBoot) return `host:${hostBoot}`;
 	try {
 		const s = readFileSync("/proc/1/stat", "utf8");
 		const starttime = s.split(")")[1]?.trim().split(/\s+/)[19];
-		return starttime ? `pid1:${starttime}` : null;
-	} catch {
-		return null;
+		if (starttime) return `pid1:${starttime}`;
+	} catch { /* 非 Linux 容器：走宿主进程身份 */ }
+	// 无宿主代号时的兜底：宿主（dsh-desktop-host）每次重启都是新进程，
+	// 用进程启动时刻 + pid 作为 boot id；同一宿主内稳定，宿主重启后变化。
+	if (process.platform !== "linux") {
+		const started = Math.round(Date.now() - process.uptime() * 1000);
+		return `host:${process.pid}:${started}`;
 	}
+	return null;
 }
 
 // ---------- 官方页解析: 高峰窗口定义 ----------

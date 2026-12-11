@@ -1,5 +1,7 @@
 # 更新日志
 
+## 0.18.2 运行期启动标识四层回退（2026-12-11）：readBootId 优先读宿主 DSH_RUNTIME_BOOT_ID（host:<uuid>），回退 /proc/1/stat starttime（pid1:<starttime>），非 Linux 平台用 pid 加进程启动时刻（host:<pid>:<startedMs>），都不成立返回 null 跳过检测；when=restart 任务以 bootId 变化判宿主重启，Linux 容器行为与旧版一致。与 DeskTopSHA 现行件 readBootId 函数逐字一致。
+
 ## 0.18.1 入口开关归位（2026-12-11）：入口行从「高级」Tab 提回第一屏顶部并压到 28px（插件详情配置卡仍保留）；登记 sidebarEntry 到宿主适配层顶部汇总条。
 
 本文件记录 @ericality/dsh-taskqueue 的版本变更。版本记录依据公开 registry 发布时间、私有分发安装包与仓库记录，格式参考 Keep a Changelog，版本号遵循语义化版本。

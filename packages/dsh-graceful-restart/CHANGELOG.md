@@ -1,5 +1,7 @@
 # 更新日志
 
+## 0.4.19 桌面宿主级重启通道（2026-12-11）：宿主侧设 DSH_DESKTOP_RESTART_IPC=1 且子进程 IPC 可用时，停稳后发 {type:"restart",reason≤200} 给壳并等壳停旧宿主起新宿主（主进程不变、窗口重载），10 秒未动回退 appExit；旧壳无变量保持原 appExit 不变。与 DeskTopSHA 现行件 lib/index.js sha256 e6265376 逐字节一致。
+
 ## 0.4.18 入口开关归位（2026-12-11）：登记 sidebarEntry 到宿主适配层顶部汇总条；本页入口行随内核 v12 压到 28px 单行。
 
 本文件记录 @ericality/dsh-graceful-restart 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
