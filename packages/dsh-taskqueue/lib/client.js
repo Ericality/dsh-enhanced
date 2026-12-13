@@ -2428,27 +2428,54 @@ PP_CSS += [
 		}
 		// ═══════════════════════════════════════════════════════════════════
 		// v0.16.1: 宿主模型目录（与会话内模型菜单**同源**）
-		//   `ctx.remote.session.modelCatalog()` → { ok, value:{ default, groups:[{id,name,models:[{id,name,
+		//   `ctx.remote.models.catalog()`（0.3.0-rc.1）或回退 `ctx.remote.session.modelCatalog()`（0.2.2）→ { ok, value:{ default, groups:[{id,name,models:[{id,name,
 		//   reasoning:{efforts:[{id,name,description?}],defaultEffort}}]}], failures? } }
 		//   面板只按返回的 groups/models/efforts 渲染，不写死任何 provider/model 列表。
 		//   加载中/失败给可读状态与「重试」，失败不回退成手填输入。
 		// ═══════════════════════════════════════════════════════════════════
 		var MODEL_CATALOG_TTL_MS = 60000;
 		var modelCatalogState = { at: 0, value: null, error: null, inflight: null };
+		// ★0.3.0-rc.1 兼容（官方 v0.2.3-alpha.3 models-remote）：模型目录调用从 `remote.session.modelCatalog()`
+		//   迁到 `remote.models.catalog()`。双命名空间：0.3 优先 `models.catalog`，旧宿主回退 `session.modelCatalog`；
+		//   返回形状不变（{ ok, value:{ default, groups, failures? } }），错误码前缀 session/ → models/ 只作展示透传。
+		function modelCatalogCaller(ctx) {
+			if (!ctx) return null;
+			// 用 ctx.get(name) 取 remote 命名空间：cordis 对未声明 inject 的服务做属性访问会抛
+			// “cannot get property ... without inject”；而 `remote.models` 在 0.2.2 不存在，
+			// 不能写进静态 inject（否则旧宿主上整插件不激活）⇒ 运行时只读查找、两代兼容。
+			var getSvc = function (name) {
+				try { return typeof ctx.get === "function" ? ctx.get(name) : null; } catch (e) { return null; }
+			};
+			var models = getSvc("remote.models");
+			if (models && typeof models.catalog === "function") {
+				return { path: "models.catalog", call: function () { return models.catalog(); } };
+			}
+			var session = getSvc("remote.session");
+			if (!session) {
+				// 0.2.2 客户端的 ctx.get 若不可用 ⇒ 退回已声明 inject 的直连面（生产现行为）
+				try { session = ctx.remote && ctx.remote.session; } catch (e) { session = null; }
+			}
+			if (session && typeof session.modelCatalog === "function") {
+				return { path: "session.modelCatalog", call: function () { return session.modelCatalog(); } };
+			}
+			return null;
+		}
 		function modelCatalogLoad(ctx) {
-			if (!ctx || !ctx.remote || !ctx.remote.session || typeof ctx.remote.session.modelCatalog !== "function") {
-				return Promise.resolve({ ok: false, error: "宿主未提供模型目录（remote.session.modelCatalog）" });
+			var caller = modelCatalogCaller(ctx);
+			if (!caller) {
+				return Promise.resolve({ ok: false, error: "宿主未提供模型目录（remote.models.catalog / remote.session.modelCatalog 均缺失）" });
 			}
 			var now = Date.now();
 			if (modelCatalogState.value && now - modelCatalogState.at < MODEL_CATALOG_TTL_MS) return Promise.resolve({ ok: true, value: modelCatalogState.value });
 			if (modelCatalogState.inflight) return modelCatalogState.inflight;
-			var p = Promise.resolve().then(function () { return ctx.remote.session.modelCatalog(); }).then(function (res) {
+			var p = Promise.resolve().then(caller.call).then(function (res) {
 				if (res && res.ok === true && res.value && Array.isArray(res.value.groups)) {
 					modelCatalogState = { at: Date.now(), value: res.value, error: null, inflight: null };
 					try {
 						window.__dshTaskqueueDebug = window.__dshTaskqueueDebug || {};
 						window.__dshTaskqueueDebug.modelCatalog = {
 							at: Date.now(),
+							source: caller.path,
 							default: res.value.default || null,
 							groups: res.value.groups.map(function (g) {
 								return { id: g.id, name: g.name || g.id, models: (g.models || []).map(function (m) {
@@ -3562,7 +3589,7 @@ PP_CSS += [
 		function apply(ctx) {
 			// (D, 2026-09-10) 2026-09-09 的临时停用 return 已移除: 服务端已根治重放(E 熔断+终态+claim 驱动),
 			// 客户端恢复"错峰拦截 + 队列面板 + 输入框状态条"。拦截器本身完全防御式(任何异常回退原发送)。
-			pluginCtx = ctx; // v0.16.1: 面板/设置卡的模型目录（remote.session.modelCatalog）读取用
+			pluginCtx = ctx; // v0.16.1: 面板/设置卡的模型目录读取用（0.3.0-rc.1 起 remote.models.catalog，旧宿主回退 remote.session.modelCatalog）
 			injectCss();
 			injectPageCss();
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: zh, en: en }); }, "ui-taskqueue: dictionaries");

@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-host-compat",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "description": "插件共享底座：宿主能力探测、三态降级声明与 seam 纯函数库，并带版本门控的适配开关（旧内核弹层修复、新会话默认团队协作）。",
   "type": "module",
   "main": "lib/index.js",
@@ -33,12 +33,12 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0",
-    "react": "^18.2.0"
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0",
+    "react": "^18.2.0 || ^19.3.1"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -46,7 +46,7 @@
     }
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
     "seams": [
       "sessionEvents",
       "sessionAppend",

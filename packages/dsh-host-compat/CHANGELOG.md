@@ -1,5 +1,13 @@
 # 更新日志
 
+## [0.1.47] - 2026-12-13
+
+### 修复（官方 dsh 0.3.0-rc.1 兼容，仅兼容性修复、无新增功能）
+
+- **会话能力探测按宿主 loader 解析面取 `Session` 类**：0.3.0 把 `Session` 从 `@deepseek-ai/dsh-session` 迁到 `@deepseek-ai/dsh-session-store`，旧探测取 `dsh-session.Session.prototype` 恒为 undefined ⇒ `sessionEvents`/`sessionAppend` 恒判缺，连带 host-compat/cost-ledger/graceful-restart/notify/taskqueue 五个插件误报 DEGRADED。新实现：`dsh-session-store.Session` 优先、`dsh-session.Session` 回退；解析先走插件解析面，失败再以宿主 `@deepseek-ai/dsh` 包目录为锚点新建 require（**不替换插件自身 createRequire 目标**——上一轮实验证实替换会连带打歪宿主版本探测）。
+- **`ADAPTED_HOSTS` 补 `0.3.0-rc.1`**：两个版本门控适配开关默认值（旧内核弹层修复、新会话默认团队协作）在 0.2.2-rc.5 上默认开启；升级到 0.3.0-rc.1 后继续保持默认开启 = **用户可感知默认值不变**。客户端两处开关说明同步改为「0.2.2-rc.5 与 0.3.0-rc.1 默认开启」。
+- VM .18 实测（dsh 0.3.0-rc.1）：host-compat 自报由 DEGRADED 转 OK，5 个真回归插件全部 OK；`host.version=0.3.0-rc.1` 探测正常（未复现上一轮 BLOCKED）。
+
 ## 0.1.46 入口开关归位补丁（2026-12-11）：apply 时给 html 打 data-hc-sidebar-entries 标记，CSS 统一隐藏各插件页/详情段自己的入口行（装了宿主层 ⇒ 唯一配置面＝本页顶部汇总条）；没装本包则无标记、各插件第一屏自己的开关照常显示（降级）。
 
 ## 0.1.45 入口开关归位（2026-12-11）：页面顶部新增「左侧栏入口」汇总条（汇总开关 + 每插件一颗 26px 紧凑开关）；新增 window 级 sidebarEntry 登记表，各消费插件登记自己的 get/subscribe/set（写路径仍归各自插件）；本页 config Tab 的入口大行移除，由汇总条单颗药丸承接。

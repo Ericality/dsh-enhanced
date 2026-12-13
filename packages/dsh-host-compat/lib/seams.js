@@ -261,6 +261,35 @@ function hostSessionModule() {
 	return hostPackage("@deepseek-ai/dsh-session");
 }
 
+/** ★0.3.0-rc.1 适配：`Session` 类迁到 `@deepseek-ai/dsh-session-store`（`dsh-session` 运行时只剩类型与
+ *  事件类型注册表）。探测必须**按宿主 loader 的解析面**取该类：0.3.0 的宿主依赖挂在 `@deepseek-ai/dsh`
+ *  自己的 node_modules 下，从插件位置（`profiles/web/node_modules/@ericality/...`）向上找不到；
+ *  故先试插件解析面（0.2.2 安装树可见），失败再以宿主包目录为锚点新建 require 复解析。
+ *  形态与 `hostPackage` 一致：永不 throw，解析不到返回 null。 */
+function hostSessionStoreModule() {
+	const viaPlugin = hostPackage("@deepseek-ai/dsh-session-store");
+	if (viaPlugin) return viaPlugin;
+	try {
+		const require_ = hostAnchoredRequire();
+		return require_ ? require_("@deepseek-ai/dsh-session-store") : null;
+	} catch {
+		return null;
+	}
+}
+
+/** ★0.3.0-rc.1 适配：**宿主 loader 解析面**的 require —— 以宿主 `@deepseek-ai/dsh` 包所在目录为锚点
+ *  （与 `detectHostVersion` 同一解析目标：`@deepseek-ai/dsh/package.json`），故不需要改插件自身的
+ *  `createRequire` 目标（改它会连带把宿主版本探测一起打歪）。失败返回 null。 */
+function hostAnchoredRequire() {
+	try {
+		const anchor = createRequire(import.meta.url);
+		const manifest = anchor.resolve("@deepseek-ai/dsh/package.json");
+		return createRequire(manifest);
+	} catch {
+		return null;
+	}
+}
+
 /** 宿主版本：`@deepseek-ai/dsh/package.json` 的 version（§3 第 10 行：package.json 或运行时） */
 function detectHostVersion() {
 	try {
@@ -425,8 +454,10 @@ function probeAttachments(ctx) {
 }
 
 function detectCapabilities(ctx) {
-	const session = hostSessionModule();
-	const proto = session?.Session?.prototype;
+	const session = hostSessionModule();                                   // 0.2.2：Session＋事件注册表；0.3.0：仅类型与事件注册表
+	const store = hostSessionStoreModule();                                // 0.3.0-rc.1：Session 类迁到 dsh-session-store
+	const sessionClass = store?.Session ?? session?.Session ?? null;      // 取类：store 优先、dsh-session 回退
+	const proto = sessionClass?.prototype ?? null;
 	// ★ **`#A77` 裁定 (c1)**：宿主包**解析不到** ⇒ 由它承载的 3 个 key **不是"缺"、而是"未取证"**。
 	//   实测血案：`compat-status` 曾把一次瞬时解析失败持久化成 `BLOCKED`（`#A76` 定因件 §5）。
 	//   ⇒ 用符号量 `UNPROBED` 表示"**没能测**"（≠ `false`＝"测了、确实没有"）。
@@ -435,7 +466,9 @@ function detectCapabilities(ctx) {
 	//     · **仅当相邻两次失败都落在 `CONFIRM_WINDOW_MS` 内**（**紧邻**的连续失败）才计入"确认" ⇒ **`missing` / `BLOCKED`**；
 	//       两次失败**相隔过久**（中间无探测）⇒ **不确认**（视同新的瞬时失败 ⇒ 继续 `UNPROBED`，**不得**升 `BLOCKED`）；
 	//     · 任何一次**探测成功**（含惰性复检成功）⇒ **计数归零 ＋ 记号清除**（＝自愈）。
-	const sessionUnresolvable = session === null && sessionPackageUnresolvable();
+	//   ★0.3.0：`Session` 可能来自任一包（store 优先 / dsh-session 回退）⇒ 只有**两处都解析不到**才算"未取证"。
+	const sessionUnresolvable = proto === null
+		&& (packageUnresolvable("@deepseek-ai/dsh-session-store") || packageUnresolvable("@deepseek-ai/dsh-session"));
 	const nowMs = Date.now();
 	if (!sessionUnresolvable) { sessionUnresolvableStrikes = 0; sessionUnresolvableLastAt = 0; }
 	else {
@@ -474,9 +507,8 @@ function detectCapabilities(ctx) {
 	return caps;
 }
 
-/** `@deepseek-ai/dsh-session` 是否**解析不到**（而非"在但坏"）。判据同 `unresolvableSpecifier`。 */
-function sessionPackageUnresolvable() {
-	const spec = "@deepseek-ai/dsh-session";
+/** 宿主包是否**解析不到**（而非"在但坏"）。判据同 `unresolvableSpecifier`。 */
+function packageUnresolvable(spec) {
 	try {
 		testForcedResolveFail(spec);        // 测试注入点：默认恒不进入
 		createRequire(import.meta.url)(spec);

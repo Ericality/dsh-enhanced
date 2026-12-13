@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-fileserve",
-  "version": "0.7.25",
+  "version": "0.7.26",
   "description": "只读工作区文件服务：提供免登录公开区、HTTP Range 流式传输与文件引用工具。",
   "type": "module",
   "main": "lib/index.js",
@@ -32,13 +32,13 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
-    "react": "^18.2.0"
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1 || 0.3.0-rc.1",
+    "react": "^18.2.0 || ^19.3.1"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -46,7 +46,7 @@
     }
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
     "seams": [
       "tools",
       "rpcHandle",

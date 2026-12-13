@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-cost-guard",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "回合结束费用提醒：保守/激进双阈值 + 未来回合预测 + 子 agent 树累计，阈值可在插件配置页调整。",
   "type": "module",
   "main": "lib/index.js",
@@ -30,13 +30,13 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/schemastery": "~3.19.0",
-    "react": "^18.2.0"
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0",
+    "@deepseek-ai/schemastery": "~3.19.0 || ~3.20.0",
+    "react": "^18.2.0 || ^19.3.1"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -44,7 +44,7 @@
     }
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
     "seams": [
       "sessionEvents",
       "sessionAppend",

@@ -1,4 +1,5 @@
 # 更新日志
+## 0.1.32 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；包内版本常量与 package.json 对齐；无功能、UI 与默认值变化。
 
 ## 0.1.31 入口开关归位（2026-12-11）：入口行从「设置」Tab 提回第一屏顶部并压到 28px；登记 sidebarEntry 到宿主适配层顶部汇总条。
 

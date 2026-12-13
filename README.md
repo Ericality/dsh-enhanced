@@ -9,31 +9,37 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.18.3
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.2   # 可选：横幅渲染器
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.18.4
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.3   # 可选：横幅渲染器
 ```
 
 共享库由依赖自动带入；若希望钉住共享库版本，也可在 profile 顶层显式安装同一版本（包管理器复用顶层实装，保持单实例）。装完重启 dsh web 或在插件管理页按提示重载；客户端插件需强刷页面后生效。完整发布顺序、依赖关系与单实例约束见 [DEPENDENCIES.md](DEPENDENCIES.md)。
+
+## 兼容性
+
+- 2026-12-14 批（0.3.0-rc.1 兼容版）：全部包同时支持 **dsh 0.2.2-rc.5 与 dsh 0.3.0-rc.1**，`engines.dsh`、`peerDependencies` 与 `dshCompat.host` 均为双口径声明；cordis `~4.1.0 || ~4.2.0`、dsh-tools `0.2.2-rc.1 || 0.3.0-rc.1`。
+- 在 dsh 0.3.0-rc.1 上，`dsh-host-compat` 的会话能力探测按宿主 loader 解析面自适应（`@deepseek-ai/dsh-session-store` 的 `Session` 优先、`@deepseek-ai/dsh-session` 回退）；`dsh-taskqueue` 的模型目录在 0.3.0 远程服务命名空间下自动回退。
+- 本批为纯兼容批：不新增功能、不改 UI 与默认值。
 
 ## 可安装插件
 
 | 包 | 主要功能 | 版本 |
 |---|---|---|
-| `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.29 |
-| `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.24 |
-| `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.12 |
-| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价 | 0.6.27 |
-| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.25 |
-| `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；桌面壳支持宿主级重启 IPC 时停稳后发 restart 给壳 | 0.4.19 |
-| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.46 |
-| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.24 |
-| `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.25 |
-| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.2 |
-| `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.20 |
-| `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.26 |
-| `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.31 |
-| `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.29 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；运行期启动标识四层回退（宿主代号到 /proc/1 到 pid 加启动时刻） | 0.18.3 |
+| `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.30 |
+| `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.25 |
+| `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.13 |
+| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价 | 0.6.28 |
+| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.26 |
+| `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；桌面壳支持宿主级重启 IPC 时停稳后发 restart 给壳 | 0.4.20 |
+| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.47 |
+| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.25 |
+| `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.26 |
+| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.3 |
+| `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.21 |
+| `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.27 |
+| `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.32 |
+| `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.30 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；运行期启动标识四层回退（宿主代号到 /proc/1 到 pid 加启动时刻） | 0.18.4 |
 
 ## 共享库
 
@@ -41,11 +47,11 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.2   # 可选：�
 
 | 包 | 用途 | 版本 |
 |---|---|---|
-| `@ericality/dsh-banner-kit` | 横幅事件注册与发送助手 | 0.1.5 |
-| `@ericality/dsh-cost-pricing` | 官方定价解析、价格缓存与费用计算 | 0.1.4 |
-| `@ericality/dsh-cost-tier` | 高峰与低谷时段判定、节假日表 | 0.1.2 |
-| `@ericality/dsh-cost-tree` | 按会话血缘汇总子 agent 用量与费用 | 0.1.3 |
-| `@ericality/dsh-reconcile` | 把回合结束变成可重放的对账记录 | 0.1.3 |
+| `@ericality/dsh-banner-kit` | 横幅事件注册与发送助手 | 0.1.6 |
+| `@ericality/dsh-cost-pricing` | 官方定价解析、价格缓存与费用计算 | 0.1.5 |
+| `@ericality/dsh-cost-tier` | 高峰与低谷时段判定、节假日表 | 0.1.3 |
+| `@ericality/dsh-cost-tree` | 按会话血缘汇总子 agent 用量与费用 | 0.1.4 |
+| `@ericality/dsh-reconcile` | 把回合结束变成可重放的对账记录 | 0.1.4 |
 
 ## 私有分发
 
@@ -53,8 +59,8 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.2   # 可选：�
 
 | 包 | 用途 | 版本 |
 |---|---|---|
-| `@ericality/dsh-auth-mfa` | 登录二次验证（MFA/TOTP）管理卡 | 0.2.28 |
-| `@ericality/dsh-memory-curator` | 记忆服务夜间整理：去重合并、消矛盾、抽查、历史会话补录与实体图重建（host-only，判重从严 + 事实保全 + 先写后删） | 0.4.20 |
+| `@ericality/dsh-auth-mfa` | 登录二次验证（MFA/TOTP）管理卡 | 0.2.29 |
+| `@ericality/dsh-memory-curator` | 记忆服务夜间整理：去重合并、消矛盾、抽查、历史会话补录与实体图重建（host-only，判重从严 + 事实保全 + 先写后删） | 0.4.21 |
 
 ## 已废弃
 

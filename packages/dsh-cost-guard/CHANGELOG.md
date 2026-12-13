@@ -1,4 +1,5 @@
 # 更新日志
+## 0.3.13 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；无功能、UI 与默认值变化。
 
 ## 0.3.12 发布对齐（2026-12-11）：把仓库已提交的 UI 内核样式改动补发 npm（停用包，不入 profile bundles；仅版本与样式面，无功能语义变化）。
 

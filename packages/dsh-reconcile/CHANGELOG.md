@@ -1,6 +1,7 @@
 # 更新日志
 
 本文件记录 @ericality/dsh-reconcile 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
+## 0.1.4 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；无功能、UI 与默认值变化。
 
 ## [0.1.3] - 2026-12-06
 

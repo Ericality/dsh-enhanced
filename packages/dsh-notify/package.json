@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-notify",
-  "version": "0.12.20",
+  "version": "0.12.21",
   "description": "通知中枢：多设备与群晖 Chat 推送，按事件类型路由、支持自定义模板，含独立通知页。",
   "type": "module",
   "main": "lib/index.js",
@@ -32,13 +32,13 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/schemastery": "~3.19.0",
-    "react": "^18.2.0"
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0",
+    "@deepseek-ai/schemastery": "~3.19.0 || ~3.20.0",
+    "react": "^18.2.0 || ^19.3.1"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -46,7 +46,7 @@
     }
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
     "seams": [
       "sessionEvents",
       "sessionAppend",

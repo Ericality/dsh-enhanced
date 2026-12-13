@@ -1,4 +1,5 @@
 # 更新日志
+## 0.18.4 dsh 0.3.0-rc.1 兼容（2026-12-14）：模型目录改双命名空间解析 —— `ctx.get("remote.models").catalog()` 优先、`ctx.get("remote.session").modelCatalog()` 回退，不再静态 inject 嵌套服务（0.3.0 下避免 `cannot get property "remote.models" without inject` 崩溃）；engines.dsh / peerDependencies / dshCompat.host 扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」，cordis 与 dsh-tools 同步双口径；无功能、UI 与默认值变化。
 
 ## 0.18.3 短信息行压缩（2026-12-11）：状态 3 行合并为单行状态条（148→48px，−68%）；工具 3 行合并为单行工具栏（148→50px，−66%，搜索/历史条数/新建任务同一行，派发文案提示降为 12px 说明行）；≤480px 工具栏两行收拢、提示隐藏、状态条自动换行不溢出。
 

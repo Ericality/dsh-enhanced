@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-reconcile",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "对账共享库：把回合结束变成可重放的对账，重启后不丢记账、提醒与通知。",
   "type": "module",
   "main": "lib/index.js",
@@ -14,11 +14,11 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0"
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0"
   },
   "files": [
     "lib",
@@ -41,7 +41,7 @@
     "access": "public"
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
     "seams": [],
     "blocked": [],
     "note": "纯函数库：不接触宿主面（无 ctx/无 seam 调用）"

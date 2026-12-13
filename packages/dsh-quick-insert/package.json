@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-quick-insert",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "description": "输入框上方的快捷插入按钮行，点击把文本插入光标处；按钮列表在插件配置页维护。",
   "type": "module",
   "main": "lib/index.js",
@@ -31,13 +31,13 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/schemastery": "~3.19.0",
-    "react": "^18.2.0"
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0",
+    "@deepseek-ai/schemastery": "~3.19.0 || ~3.20.0",
+    "react": "^18.2.0 || ^19.3.1"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -68,7 +68,7 @@
     "access": "public"
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
     "seams": [],
     "blocked": [],
     "note": "仅经 seams.channelFace 注册通道（纯函数面，无 §3 服务键）"

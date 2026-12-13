@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-sessions-cost",
-  "version": "0.3.29",
+  "version": "0.3.30",
   "description": "按时间窗口统计各会话费用，按高峰与低谷分别计价，结果以可折叠横幅展示。",
   "type": "module",
   "main": "lib/index.js",
@@ -29,11 +29,11 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0"
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0"
   },
   "dependencies": {
     "@ericality/dsh-banner-kit": ">=0.1.0 <0.2.0",
@@ -65,7 +65,7 @@
     "access": "public"
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
     "seams": [],
     "blocked": [],
     "note": "仅经 seams.channelFace 注册通道（纯函数面，无 §3 服务键）"
