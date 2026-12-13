@@ -23,13 +23,13 @@
       },
       "versions": [
         {
-          "version": "0.2.29",
-          "publishTimestamp": 1796999692,
+          "version": "0.2.30",
+          "publishTimestamp": 1797179410,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -47,13 +47,13 @@
       },
       "versions": [
         {
-          "version": "8.1.24",
-          "publishTimestamp": 1796999475,
+          "version": "8.1.25",
+          "publishTimestamp": 1797179371,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -71,13 +71,13 @@
       },
       "versions": [
         {
-          "version": "0.3.12",
-          "publishTimestamp": 1797000357,
+          "version": "0.3.13",
+          "publishTimestamp": 1797179577,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -95,13 +95,13 @@
       },
       "versions": [
         {
-          "version": "0.6.27",
-          "publishTimestamp": 1796999807,
+          "version": "0.6.28",
+          "publishTimestamp": 1797179452,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -119,13 +119,13 @@
       },
       "versions": [
         {
-          "version": "0.7.25",
-          "publishTimestamp": 1797004938,
+          "version": "0.7.26",
+          "publishTimestamp": 1797179439,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -143,13 +143,13 @@
       },
       "versions": [
         {
-          "version": "0.4.19",
-          "publishTimestamp": 1797002113,
+          "version": "0.4.20",
+          "publishTimestamp": 1797179418,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -167,13 +167,13 @@
       },
       "versions": [
         {
-          "version": "0.1.46",
-          "publishTimestamp": 1796999053,
+          "version": "0.1.47",
+          "publishTimestamp": 1797179406,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -191,13 +191,13 @@
       },
       "versions": [
         {
-          "version": "0.6.24",
-          "publishTimestamp": 1796999399,
+          "version": "0.6.25",
+          "publishTimestamp": 1797179405,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -215,13 +215,13 @@
       },
       "versions": [
         {
-          "version": "0.12.2",
-          "publishTimestamp": 1796999532,
+          "version": "0.12.3",
+          "publishTimestamp": 1797179449,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -239,13 +239,13 @@
       },
       "versions": [
         {
-          "version": "0.12.20",
-          "publishTimestamp": 1796999575,
+          "version": "0.12.21",
+          "publishTimestamp": 1797179526,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -263,13 +263,13 @@
       },
       "versions": [
         {
-          "version": "0.1.25",
-          "publishTimestamp": 1796999348,
+          "version": "0.1.26",
+          "publishTimestamp": 1797179474,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -287,13 +287,13 @@
       },
       "versions": [
         {
-          "version": "0.3.26",
-          "publishTimestamp": 1796999485,
+          "version": "0.3.27",
+          "publishTimestamp": 1797179552,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -311,13 +311,13 @@
       },
       "versions": [
         {
-          "version": "0.1.31",
-          "publishTimestamp": 1796999359,
+          "version": "0.1.32",
+          "publishTimestamp": 1797179375,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -335,13 +335,13 @@
       },
       "versions": [
         {
-          "version": "0.3.29",
-          "publishTimestamp": 1796999528,
+          "version": "0.3.30",
+          "publishTimestamp": 1797179447,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
@@ -359,13 +359,13 @@
       },
       "versions": [
         {
-          "version": "0.18.3",
-          "publishTimestamp": 1797005487,
+          "version": "0.18.4",
+          "publishTimestamp": 1797179504,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "^0.2.2-rc.1"
+            "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
           }
         }
       ]
