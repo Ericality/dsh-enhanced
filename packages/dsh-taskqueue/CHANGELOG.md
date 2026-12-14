@@ -1,4 +1,6 @@
 # 更新日志
+## 0.18.6 会话面板分栏（2026-12-14）：客户端向官方 0.3.0 会话面板注册「任务队列」静态分栏（conversation.session.panel.section，id=taskqueue、order=130），三行读数＝排队等待／已派发／历史任务；数据走既有队列自有 RPC（queue/list），分栏仅在面板打开时挂载并 30s 轮询，无任务时不渲染；最小案不带停止/派发动作；VM 真实 0.3.0 宿主验证 pageerror 0。
+
 ## 0.18.5 面板新建会话目标任务工作目录修复（2026-12-14）：面板新建任务的默认目标（新建并复用 / 每次派发新建）任务 cwd 不再固定取宿主 process.cwd() —— DSH Desktop 壳以 profile 目录作宿主子进程 cwd，任务会话会落未分组、运行目录与工作区规则也错；现改为优先取入队会话工作目录，取不到再回退唯一注册工作区路径，最后才回落宿主 cwd；多工作区且无会话线索时不猜、保持旧行为；指定会话目标与绑定会话路径不变，engines.dsh 与 peer 范围不变。
 
 ## 0.18.4 dsh 0.3.0-rc.1 兼容（2026-12-14）：模型目录改双命名空间解析 —— `ctx.get("remote.models").catalog()` 优先、`ctx.get("remote.session").modelCatalog()` 回退，不再静态 inject 嵌套服务（0.3.0 下避免 `cannot get property "remote.models" without inject` 崩溃）；engines.dsh / peerDependencies / dshCompat.host 扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」，cordis 与 dsh-tools 同步双口径；无功能、UI 与默认值变化。

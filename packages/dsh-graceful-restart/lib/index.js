@@ -335,6 +335,24 @@ const RESTART_JOURNAL_TMP = `${RESTART_JOURNAL_FILE}.tmp`;
 const RESTART_LAST_CONTINUE_FILE = join(PLUGIN_DATA, "last-continue.json");
 const JOURNAL_SCHEMA = 1;
 const RESUME_SUMMARY = "服务重启 · 断点续跑";
+
+/* ★2026-12-14 互斥（S9 新增约束一）：官方 session-auto-resume 与自有续跑互斥。
+ *   原生只在「进程退出时回合仍开着」的会话上动作（S8 实测：任何 turn/end 都会清掉标记）；
+ *   本插件 journal 里的会话按请求边界收口 ⇒ 正常路径天然互斥。
+ *   兜底：恢复前若发现该会话已有原生续跑消息（source.kind=session-auto-resume）⇒ 跳过自有续跑并留日志。
+ *   只读 agent.session.deriveMessages()，不新增宿主接触点。 */
+const NATIVE_RESUME_SOURCE = "session-auto-resume";
+function nativeResumed(agent) {
+	try {
+		const msgs = agent?.session?.deriveMessages?.() ?? [];
+		for (let i = msgs.length - 1, n = 0; i >= 0 && n < 8; i--, n++) {
+			const kind = msgs[i]?.source?.kind;
+			if (kind === NATIVE_RESUME_SOURCE) return true;
+			if (kind === RESUME_SOURCE_KIND) return false;
+		}
+	} catch { /* 读取失败 ⇒ 按未发现处理（不改变原有恢复行为） */ }
+	return false;
+}
 /** 重启后续跑的启动延迟：等宿主服务就绪（照段0 实验 2.5s 口径）。 */
 const IMMEDIATE_RESUME_DELAY_MS = 2500;
 /** 立即重启的停稳/恢复文案（banner subtitle/statusNote 复用既有注册键，不新增字段）。 */
@@ -1075,16 +1093,26 @@ export const apply = (ctx) => {
 		}
 		await new Promise((r) => setTimeout(r, 300));
 		releaseGate(true);
+		const idleTimedOut = new Set();
 		for (const sid of touched) {
 			const a = agentOf(sid);
-			try { await Promise.race([a?.whenIdle?.() ?? Promise.resolve(), new Promise((r) => setTimeout(r, 8000))]); } catch { /* 超时也继续 */ }
+			let closed = false;
+			try {
+				closed = await Promise.race([
+					(a?.whenIdle?.() ?? Promise.resolve()).then(() => true),
+					new Promise((r) => setTimeout(() => r(false), 8000))
+				]);
+			} catch { closed = false; }
+			// 2026-12-14 互斥硬化：回合未在窗口内收口（硬退）⇒ 标记，交给原生 session-auto-resume 的恢复卡处理
+			if (!closed) idleTimedOut.add(String(sid));
 			try { if (a?.session) await svc("sessions")?.flush?.(a.session); } catch { /* flush 失败不挡退出 */ }
 		}
 		// 5) 恢复清单：等待子会话的父静默加载（silent）；其余被中断会话续跑（continue）
 		const parentHasCancelledChild = (sid) => [...creators.entries()].some(([child, parent]) => parent === sid && gate.cancelled.has(child));
 		const rows = [...touched].map((sid) => ({
 			sessionId: sid, depth: depthOf(sid), rootId: rootOfSession(sid),
-			action: parentHasCancelledChild(sid) ? "silent" : "continue"
+			action: parentHasCancelledChild(sid) ? "silent" : "continue",
+			unsettled: idleTimedOut.has(String(sid)) ? true : undefined
 		}));
 		for (const a of liveAgents()) {
 			const sid = String(a.id ?? "");
@@ -1676,6 +1704,20 @@ export const apply = (ctx) => {
 				}
 				if (!agent) { results.push({ sessionId: sid, depth: 0, action: row.action, ok: false, error: err }); continue; }
 				rootsResolved.set(sid, agent);
+				// 互斥硬化：上次退出时回合未收口（硬退）⇒ 原生恢复卡会接管，跳过自有续跑（避免两边都续）
+				if (row.unsettled === true && row.action !== "silent") {
+					okCount++;
+					results.push({ sessionId: sid, depth: 0, action: row.action, via: "native-unsettled", ok: true });
+					debug(`native-mutex: ${sid.slice(0, 12)} 上次退出时回合未收口 ⇒ 交给原生恢复卡，跳过自有续跑`);
+					continue;
+				}
+				// 互斥兜底：原生 auto-resume 已续跑该会话 ⇒ 跳过自有续跑（S9 新增约束一，2026-12-14）
+				if (row.action !== "silent" && !askSids.has(sid) && nativeResumed(agent)) {
+					okCount++;
+					results.push({ sessionId: sid, depth: 0, action: row.action, via: "native-resumed", ok: true });
+					debug(`native-mutex: ${sid.slice(0, 12)} 已由原生 auto-resume 续跑 ⇒ 跳过自有续跑`);
+					continue;
+				}
 				// 兜底：静默加载后清掉可能残留的计划性结算通知（只删非 completed）
 				const cleaned = cleanPlannedSettledOnAgent(agent);
 				if (askSids.has(sid)) {
@@ -1746,6 +1788,19 @@ export const apply = (ctx) => {
 		}
 		const cardsOk = journal.cardPlanned === true || cardResult.ok >= cardResult.attempted;
 		writeLastContinue({ at: Date.now(), seq: ++resumeSeq, scheduleId: journal.scheduleId ?? null, results, text, summary: RESUME_SUMMARY, sourceKind: RESUME_SOURCE_KIND, cardPlanned: journal.cardPlanned === true, resumedCardOk: cardsOk, resumedCardEmit: cardResult, restoreFailCount: failCount });
+		// 互斥复核（只读、只记日志）：12s 后回看，若同会话同时出现原生续跑消息 ⇒ 记双续跑风险
+		if (results.some((r) => r.via === "resolve-followup")) {
+			const audit = setTimeout(() => {
+				const raced = [];
+				for (const r of results) {
+					if (r.via !== "resolve-followup") continue;
+					const a = rootsResolved.get(String(r.sessionId));
+					if (a && nativeResumed(a)) raced.push(String(r.sessionId).slice(0, 12));
+				}
+				debug(raced.length ? `native-mutex: 双续跑风险 session=${raced.join(",")}（原生与自有续跑消息同时存在）` : "native-mutex: 复核通过，无原生续跑消息共存");
+			}, 12000);
+			audit?.unref?.();
+		}
 		writeRestartJournal(null);
 		pendingImmediateScheduleId = null;
 		// 件C：按原提问原样重问（异步，不阻塞恢复收口；回答到达后注入回答消息让任务继续）。

@@ -1,4 +1,6 @@
 # 更新日志
+## 0.6.29 会话面板分栏（2026-12-14）：客户端向官方 0.3.0 会话面板注册「费用账本」静态分栏（conversation.session.panel.section，id=cost-ledger、order=120），三行读数＝本会话合计／本回合增量／账本记录；数据复用回合卡同一 RPC（cost-ledger/history），分栏仅在面板打开时挂载并 20s 轮询，无记录时不渲染；英文词典同批补齐；不新增宿主接触点、不删横幅链；VM 真实 0.3.0 宿主验证 pageerror 0。
+
 ## 0.6.28 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；无功能、UI 与默认值变化。
 
 ## 0.6.27 入口开关归位（2026-12-11）：登记 sidebarEntry 到宿主适配层顶部汇总条；本页入口行随内核 v12 压到 28px 单行。

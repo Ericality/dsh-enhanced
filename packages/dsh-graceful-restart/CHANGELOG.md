@@ -1,4 +1,6 @@
 # 更新日志
+## 0.4.21 原生续跑互斥硬化（2026-12-14）：① 恢复时若会话已有原生续跑消息（source.kind=session-auto-resume）⇒ 跳过自有续跑并记 native-mutex 日志；② 立即重启记录「回合未在 8s 窗口内收口」的 unsettled 行，开机恢复时跳过自有续跑（交原生恢复卡处理）并记日志；③ 恢复后 12s 只读复核并记双续跑风险日志；只读 agent.session.deriveMessages()，不新增宿主接触点；VM 真实 0.3.0 宿主验证计划性立即重启无 native 标记与 journal 行；硬退 ask 路径端到端样本留待真实硬退见证。
+
 ## 0.4.20 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；无功能、UI 与默认值变化。
 
 ## 0.4.19 桌面宿主级重启通道（2026-12-11）：宿主侧设 DSH_DESKTOP_RESTART_IPC=1 且子进程 IPC 可用时，停稳后发 {type:"restart",reason≤200} 给壳并等壳停旧宿主起新宿主（主进程不变、窗口重载），10 秒未动回退 appExit；旧壳无变量保持原 appExit 不变。与 DeskTopSHA 现行件 lib/index.js sha256 e6265376 逐字节一致。

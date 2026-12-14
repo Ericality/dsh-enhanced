@@ -823,6 +823,65 @@ window.__ModuleLoader__.load({
 
 		}
 
+		/**
+		 * 0.3.0 会话面板分栏（2026-12-14 面板分栏批）：
+		 *   注册到官方 conversation.session.panel.section，把本会话账本摘要（合计/本回合增量/记录数）放到右侧会话面板。
+		 *   数据复用回合卡同一 RPC（cost-ledger/history），不新增宿主接触点；无记录时不渲染，分栏标题随宿主隐藏。
+		 *   刷新：挂载即取 + 20s 轮询（分栏仅在面板打开时挂载，开销与一次只读 RPC 同级）。
+		 */
+		function makePanelSection(ctx, t) {
+			function row(icon, text, trailing, detail) {
+				return React.createElement("div", { "data-session-panel-row": "", key: String(text) },
+					React.createElement("div", { "data-row-part": "body" },
+						React.createElement("span", { "data-row-part": "icon", style: { color: "var(--dsw-alias-label-secondary)" } }, icon),
+						React.createElement("span", { "data-row-part": "content" },
+							React.createElement("span", { "data-row-part": "lines" },
+								React.createElement("span", {}, text),
+								detail ? React.createElement("span", { "data-row-part": "detail" }, detail) : null
+							)
+						)
+					),
+					trailing ? React.createElement("span", { "data-row-part": "trailing" }, trailing) : null
+				);
+			}
+			return function CostLedgerPanelSection(props) {
+				var sid = String((props && props.sessionId) || "");
+				var stateS = React.useState(null);
+				var state = stateS[0];
+				var setState = stateS[1];
+				React.useEffect(function () {
+					if (!sid) return undefined;
+					var alive = true;
+					var timer = null;
+					var conn = null;
+					try { conn = ctx.get("connection"); } catch (e) { conn = null; }
+					function load(first) {
+						fetchLedgerEntries(conn, sid, first !== true).then(function (arr) {
+							if (!alive) return;
+							setState({ arr: Array.isArray(arr) ? arr : [], at: Date.now() });
+							timer = setTimeout(function () { load(false); }, 20000);
+						}, function () {
+							if (!alive) return;
+							timer = setTimeout(function () { load(false); }, 30000);
+						});
+					}
+					load(true);
+					return function () { alive = false; if (timer) clearTimeout(timer); };
+				}, [sid]);
+				var arr = state && Array.isArray(state.arr) ? state.arr : [];
+				if (!arr.length) return null;
+				var last = arr[0] || {};
+				var turn = Number.isInteger(last.t) ? last.t : null;
+				var totalDetail = turn !== null ? t("panel.turn", { turn: turn }) : "";
+				var countDetail = last.clock ? t("panel.latest", { clock: String(last.clock) }) : "";
+				return React.createElement("div", { style: { display: "flex", flexDirection: "column", padding: "0 2px" } },
+					row("¥", t("panel.total"), last.total ? String(last.total) : "—", totalDetail),
+					row("↑", t("panel.delta"), last.delta ? String(last.delta) : "—", ""),
+					row("≡", t("panel.count"), t("panel.rows", { count: arr.length }), countDetail)
+				);
+			};
+		}
+
 		// ---------- 注册 ----------
 		// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3 契约；自持 ui 状态） ──
 		var ppr = (typeof react !== "undefined" ? react : React);
@@ -831,8 +890,8 @@ window.__ModuleLoader__.load({
 		var PANEL_ORDER = 55;
 		var PANEL_NS = "ui-cost-ledger-panel";
 		var PANEL_DICT = {
-			zh: { "page.title": "会话费用账本", "page.sub": "逐回合费用明细与峰谷拆分；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段或本页重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "会话费用账本" },
-			en: { "page.title": "Cost ledger", "page.sub": "Per-turn cost details and peak/off-peak split; same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section or this page. Hidden entries move into the sidebar More menu", "entry.menu": "Cost ledger" }
+			zh: { "page.title": "会话费用账本", "page.sub": "逐回合费用明细与峰谷拆分；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段或本页重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "会话费用账本", "panel.title": "费用账本", "panel.total": "本会话合计", "panel.delta": "本回合增量", "panel.count": "账本记录", "panel.rows": "{count} 条", "panel.turn": "第 {turn} 回合", "panel.latest": "最近 {clock}" },
+			en: { "page.title": "Cost ledger", "page.sub": "Per-turn cost details and peak/off-peak split; same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section or this page. Hidden entries move into the sidebar More menu", "entry.menu": "Cost ledger", "panel.title": "Cost ledger", "panel.total": "Session total", "panel.delta": "This turn", "panel.count": "Records", "panel.rows": "{count}", "panel.turn": "turn {turn}", "panel.latest": "latest {clock}" }
 		};
 		var PP_CSS = [
 			"/* @ui-kernel:page:begin */",
@@ -1098,6 +1157,21 @@ window.__ModuleLoader__.load({
 				});
 			} catch (e) {
 				try { console.warn("[dsh-cost-ledger] turnTail 降级气泡注册跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
+			}
+			// 0.3.0 会话面板分栏（2026-12-14 面板分栏批）：官方右侧会话面板「费用账本」分栏。
+			//   只读展示，折叠/排序/隐藏由宿主统一处理；数据面复用回合卡同一 RPC，不新增宿主接触点。
+			try {
+				var panelSectionT = function (key, params) { try { return ctx.locale.bind(PANEL_NS)(key, params); } catch (e) { return key; } };
+				ctx.slots.inject("conversation.session.panel.section", function () {
+					return ctx.slots.register({
+						name: "conversation.session.panel.section",
+						id: "cost-ledger",
+						order: 120,
+						label: function () { return panelSectionT("panel.title"); }
+					}, makePanelSection(ctx, panelSectionT));
+				});
+			} catch (e) {
+				try { console.warn("[dsh-cost-ledger] 会话面板分栏注册跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
 			}
 		}
 

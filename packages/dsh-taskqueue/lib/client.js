@@ -1941,8 +1941,8 @@ window.__ModuleLoader__.load({
 		var PANEL_ORDER = 45;
 		var PANEL_NS = NS + "-panel";
 		var PANEL_DICT = {
-			zh: { "page.title": "任务队列", "page.sub": "低谷时段自动派发、错峰入队与高峰暂停；任务列表、运行条件与会话绑定在本页管理", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "任务队列" },
-			en: { "page.title": "Task queue", "page.sub": "Off-peak dispatch, departure-mode queueing and peak pause; manage tasks, conditions and session targets here", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Task queue" }
+			zh: { "page.title": "任务队列", "page.sub": "低谷时段自动派发、错峰入队与高峰暂停；任务列表、运行条件与会话绑定在本页管理", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "任务队列", "panel.title": "任务队列", "panel.pending": "排队等待", "panel.sent": "已派发", "panel.history": "历史任务", "panel.rows": "{count} 条", "panel.detailPending": "低谷时段自动派发" },
+			en: { "page.title": "Task queue", "page.sub": "Off-peak dispatch, departure-mode queueing and peak pause; manage tasks, conditions and session targets here", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Task queue", "panel.title": "Task queue", "panel.pending": "Waiting", "panel.sent": "Dispatched", "panel.history": "History", "panel.rows": "{count}", "panel.detailPending": "Auto-dispatch off-peak" }
 		};
 		Object.assign(PANEL_DICT.zh, {
 			"tab.tasks": "任务", "tab.settings": "设置",
@@ -3522,6 +3522,64 @@ PP_CSS += [
 		}
 		// ── 左栏常驻入口与统一页壳结束 ──
 		// ---------- 注册 ----------
+		/**
+		 * 0.3.0 会话面板分栏（2026-12-14 面板分栏批）：把队列三行读数（排队/已派发/历史）放到右侧会话面板。
+		 *   只读分栏，数据走既有队列自有 RPC（queue/list），不新增宿主接触点；
+		 *   分栏仅在面板打开时挂载，挂载即取 + 30s 轮询；无任务时不渲染，分栏标题随宿主隐藏。
+		 */
+		function makePanelSection(controller, t) {
+			function row(icon, text, trailing, detail) {
+				return React.createElement("div", { "data-session-panel-row": "", key: String(text) },
+					React.createElement("div", { "data-row-part": "body" },
+						React.createElement("span", { "data-row-part": "icon", style: { color: "var(--dsw-alias-label-secondary)" } }, icon),
+						React.createElement("span", { "data-row-part": "content" },
+							React.createElement("span", { "data-row-part": "lines" },
+								React.createElement("span", {}, text),
+								detail ? React.createElement("span", { "data-row-part": "detail" }, detail) : null
+							)
+						)
+					),
+					trailing ? React.createElement("span", { "data-row-part": "trailing" }, trailing) : null
+				);
+			}
+			return function TaskQueuePanelSection() {
+				var stateS = React.useState(null);
+				var state = stateS[0];
+				var setState = stateS[1];
+				React.useEffect(function () {
+					var alive = true;
+					var timer = null;
+					function load() {
+						Promise.resolve(controller.listTasks()).then(function (res) {
+							if (!alive) return;
+							var v = res && res.ok && res.value ? res.value : null;
+							setState({ tasks: v && Array.isArray(v.tasks) ? v.tasks : [], at: Date.now() });
+							timer = setTimeout(load, 30000);
+						}, function () {
+							if (!alive) return;
+							timer = setTimeout(load, 30000);
+						});
+					}
+					load();
+					return function () { alive = false; if (timer) clearTimeout(timer); };
+				}, []);
+				var tasks = state && Array.isArray(state.tasks) ? state.tasks : [];
+				if (!tasks.length) return null;
+				var pending = 0, sent = 0, hist = 0;
+				for (var i = 0; i < tasks.length; i++) {
+					var st = tasks[i] && tasks[i].status;
+					if (st === "pending") pending++;
+					else if (st === "dispatched") sent++;
+					else hist++;
+				}
+				return React.createElement("div", { style: { display: "flex", flexDirection: "column", padding: "0 2px" } },
+					row("●", t("panel.pending"), t("panel.rows", { count: pending }), pending > 0 ? t("panel.detailPending") : ""),
+					row("→", t("panel.sent"), t("panel.rows", { count: sent }), ""),
+					row("✓", t("panel.history"), t("panel.rows", { count: hist }), "")
+				);
+			};
+		}
+
 		var inject = ["slots", "locale", "connection", "sessions", "layout", "remote", "remote.session"];
 
 		/* ---------- 横幅链路可用性（2026-12-07 · 任务 #391） ----------
@@ -3709,6 +3767,21 @@ PP_CSS += [
 					inject: cardInjected
 				}, TaskQueueCardWithEntry);
 			});
+			// 0.3.0 会话面板分栏（2026-12-14 面板分栏批）：官方右侧会话面板「任务队列」分栏。
+			//   只读展示，折叠/排序/隐藏由宿主统一处理；数据走既有权队列自有 RPC，不新增宿主接触点。
+			try {
+				var panelSectionT = function (key, params) { try { return ctx.locale.bind(PANEL_NS)(key, params); } catch (e) { return key; } };
+				ctx.slots.inject("conversation.session.panel.section", function () {
+					return ctx.slots.register({
+						name: "conversation.session.panel.section",
+						id: "taskqueue",
+						order: 130,
+						label: function () { return panelSectionT("panel.title"); }
+					}, makePanelSection(controller, panelSectionT));
+				});
+			} catch (e) {
+				try { console.warn("[dsh-taskqueue] 会话面板分栏注册跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
+			}
 		}
 
 		exports.inject = inject;
