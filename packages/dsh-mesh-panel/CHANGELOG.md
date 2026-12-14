@@ -1,4 +1,6 @@
 # 更新日志
+## 0.7.0 公开入口加固与手机设备备注名（2026-12-14）：公开来源默认只开手机访问（/health、/pair*、/ctl/* 对公网来源 403）；支持从 X-Forwarded-For / CF-Connecting-IP 解析真实客户端 IP（仅私有来源采信，XFF 取最右）；手机会话可按真实 IP 绑定（可关）；公开来源的配对请求须勾选“已核对指纹”才可同意，完整公开模式下禁止 autoApprove；公开来源 /health 返回最小字段；手机二维码对外地址改为域名默认 443、IP 才补监听端口（显式端口保留，修 443 反代无法表达的问题）；新增已授权手机备注名（按设备标识持久化，重扫沿用）；新增离线探针 probes/security-gate-test.mjs（24 项）。
+
 ## 0.6.25 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；包内版本常量与 package.json 对齐；无功能、UI 与默认值变化。
 
 ## 0.6.24 入口开关归位（2026-12-11）：登记 sidebarEntry 到宿主适配层顶部汇总条；本页入口行随内核 v12 压到 28px 单行。

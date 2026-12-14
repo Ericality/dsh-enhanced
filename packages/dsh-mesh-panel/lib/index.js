@@ -17,7 +17,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, u
 import { dirname, join } from "node:path";
 import os from "node:os";
 import { createSelfSignedCertificate, displayFingerprint, fingerprintOf, fingerprintPrefix, inspectCertificate } from "./x509.js";
-import { createLanAccess, isPrivateIp, normalizeIp, normalizeLanSettings } from "./lan-access.js";
+import { createLanAccess, isPrivateIp, normalizeDeviceNames, normalizeIp, normalizeLanSettings } from "./lan-access.js";
+import { deriveLanBase, resolveClient } from "./net-access.js";
 
 const requireCjs = createRequire(import.meta.url);
 /** 二维码库：vendored MIT（Kazuhiko Arase）；缺失时降级为文本地址，不抛错。 */
@@ -40,10 +41,10 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.6.25"; // 0.6.5：中继套接字收口（对端断开后的未捕获 EPIPE 拖垮宿主，2026-12-10 事故）
+const VERSION = "0.7.0"; // 0.7.0：公开入口加固（公开来源仅手机访问 + 真实客户端 IP + 设备备注名，2026-12-14）
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
-const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.set-settings"];
+const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.rename", "lan.set-settings"];
 // 件19：DSH_HOME 缺失时兜底到 os.homedir()/.dsh（Windows 桌面常不注入 DSH_HOME）；
 // 兜底仍不可写时由 saveState/probeWritable 如实报错，不再静默假保存。
 const DSH_HOME_ENV = String(process.env.DSH_HOME || "").trim();
@@ -301,6 +302,43 @@ function peerIpOf(req) {
 	const raw = String(req?.socket?.remoteAddress || "").replace(/^::ffff:/, "");
 	return raw || "unknown";
 }
+/** 0.7.0：真实客户端来源解析（反代/隧道透传头只在私有来源时采信，见 lib/net-access.js）。 */
+function requestClient(req) {
+	let trustProxyHeaders = true;
+	try { trustProxyHeaders = ensureState().settings.trustProxyHeaders !== false; } catch {}
+	return resolveClient(peerIpOf(req), req?.headers || {}, { trustProxyHeaders });
+}
+function phoneOnlyPublic() {
+	try { return ensureState().settings.publicAccess === "phone-only"; } catch { return true; }
+}
+function phoneBindRealIp() {
+	try { return ensureState().settings.phoneBindRealIp !== false; } catch { return true; }
+}
+/** 手机访问用的来源地址：绑定真实 IP 时取反代头，否则退回 TCP 来源（旧行为）。 */
+function phoneSourceIp(req) {
+	const info = req?.__meshClient || requestClient(req);
+	return phoneBindRealIp() && info.clientIp ? info.clientIp : peerIpOf(req);
+}
+/** 记录配对来源（供面板提示公网来源，确认时要求额外勾选）。 */
+function sourceOfReq(req) {
+	const ci = req?.__meshClient || requestClient(req);
+	return { ip: ci.clientIp || "", public: ci.publicSource === true, viaProxy: ci.viaProxy === true };
+}
+/** 公开来源被拒的审计日志：同一来源+路径每秒最多一条，避免被刷屏。 */
+const publicBlockLogAt = new Map();
+function logPublicBlock(req, pathname) {
+	try {
+		const ci = req?.__meshClient || requestClient(req);
+		const key = `${ci.clientIp}|${pathname}`;
+		const now = Date.now();
+		if (Number(publicBlockLogAt.get(key) || 0) > now - 1000) return;
+		publicBlockLogAt.set(key, now);
+		if (publicBlockLogAt.size > 200) {
+			for (const [k, at] of publicBlockLogAt) if (now - Number(at) > 60_000) publicBlockLogAt.delete(k);
+		}
+		relayLogAdd("warn", `public-blocked ${pathname} client=${ci.clientIp} sock=${ci.socketIp} viaProxy=${ci.viaProxy}`);
+	} catch {}
+}
 function pruneLimits(db) {
 	const now = Date.now();
 	db.limits ||= { ip: {}, codes: {}, stats: { redemptions: 0, blocked: 0, lockedCodes: 0, lastBlockedAt: null } };
@@ -464,16 +502,34 @@ function isPrivateHost(host) {
 	return false;
 }
 function defaultLanSettings() {
-	return { enabled: false, ...normalizeLanSettings({}) };
+	return { enabled: false, ...normalizeLanSettings({}), deviceNames: {} };
 }
 function defaultSettings() {
-	return { port: numberEnv("MESH_PANEL_PORT", 8470), bind: String(process.env.MESH_PANEL_BIND || "127.0.0.1").trim() || "127.0.0.1", protocol: String(process.env.MESH_PANEL_PROTOCOL || "https").trim() === "http" ? "http" : "https", maxConcurrency: 32, autoApprove: false, guiPort: 0, publicBase: "", lan: defaultLanSettings() };
+	return {
+		port: numberEnv("MESH_PANEL_PORT", 8470),
+		bind: String(process.env.MESH_PANEL_BIND || "127.0.0.1").trim() || "127.0.0.1",
+		protocol: String(process.env.MESH_PANEL_PROTOCOL || "https").trim() === "http" ? "http" : "https",
+		maxConcurrency: 32,
+		autoApprove: false,
+		guiPort: 0,
+		publicBase: "",
+		// 0.7.0 公开入口：phone-only 时公网来源只允许手机票据与已鉴权 GUI，其余路径 403。
+		publicAccess: "phone-only",
+		// 手机会话是否按真实客户端 IP 绑定（反代/隧道场景由透传头解析）；关掉则按 TCP 来源绑定。
+		phoneBindRealIp: true,
+		// 是否从私有来源的请求里采信 X-Forwarded-For / CF-Connecting-IP / X-Real-IP。
+		trustProxyHeaders: true,
+		lan: defaultLanSettings(),
+	};
 }
 /** 手机访问状态机：密钥取本机 secret.key；配置每次从 state.settings.lan 同步。 */
 function ensureLan() {
 	const st = ensureState();
-	if (!lanAccess) lanAccess = createLanAccess({ secret: ensureSecret(), instanceId: st.instanceId, settings: st.settings.lan });
-	else lanAccess.setSettings(st.settings.lan);
+	if (!lanAccess) lanAccess = createLanAccess({ secret: ensureSecret(), instanceId: st.instanceId, settings: st.settings.lan, deviceNames: st.settings.lan.deviceNames });
+	else {
+		lanAccess.setSettings(st.settings.lan);
+		lanAccess.setDeviceNames(st.settings.lan.deviceNames);
+	}
 	return lanAccess;
 }
 function defaultState() {
@@ -498,9 +554,14 @@ function ensureState() {
 	if (typeof state.settings.autoApprove !== "boolean") state.settings.autoApprove = false;
 	state.settings.guiPort = Number(state.settings.guiPort) > 0 && Number(state.settings.guiPort) < 65536 ? Number(state.settings.guiPort) : 0;
 	state.settings.publicBase = normalizePublicBase(state.settings.publicBase);
+	// 0.7.0 公开入口：缺省按最严口径 phone-only；显式选 full 才保留旧行为。
+	state.settings.publicAccess = state.settings.publicAccess === "full" ? "full" : "phone-only";
+	if (state.settings.publicAccess === "full" && state.settings.autoApprove === true) state.settings.autoApprove = false;
+	state.settings.phoneBindRealIp = state.settings.phoneBindRealIp !== false;
+	state.settings.trustProxyHeaders = state.settings.trustProxyHeaders !== false;
 	const lanSrc = state.settings.lan && typeof state.settings.lan === "object" ? state.settings.lan : {};
-	state.settings.lan = { enabled: lanSrc.enabled === true, ...normalizeLanSettings(lanSrc) };
-	state.version = 3;
+	state.settings.lan = { enabled: lanSrc.enabled === true, ...normalizeLanSettings(lanSrc), deviceNames: normalizeDeviceNames(lanSrc.deviceNames) };
+	state.version = 4;
 	state.label ||= String(process.env.MESH_PANEL_LABEL || os.hostname() || "node");
 	for (const [id, node] of Object.entries(state.nodes)) {
 		if (!node || typeof node !== "object" || !node.viewUrl) { delete state.nodes[id]; continue; }
@@ -901,6 +962,25 @@ function advertisedAddress() { return reportedHostOf(String(process.env.MESH_PAN
 function healthValue(req) {
 	const st = ensureState();
 	const fp = certFingerprint();
+	// 0.7.0：公开来源只给探测必需字段，隐藏 label、token/凭据能力与连接来源等敏感信息。
+	const ci = req?.__meshClient || requestClient(req);
+	const minimal = ci && ci.publicSource;
+	if (minimal) {
+		return {
+			nodeId: st.instanceId,
+			fingerprint: fp,
+			certFingerprint: displayFingerprint(fp),
+			certFingerprintPrefix: fingerprintPrefix(fp, 6),
+			version: VERSION,
+			port: listener.port,
+			protocol: listener.protocol,
+			tls: listener.protocol === "https",
+			pinning: "sha256-of-der",
+			address: st.settings.publicBase || advertisedAddress(),
+			publicBase: st.settings.publicBase || "",
+			gui: true,
+		};
+	}
 	return {
 		nodeId: st.instanceId,
 		fingerprint: fp,
@@ -959,6 +1039,7 @@ async function handleB(req, res, pathname) {
 		st.pending[id] = {
 			id,
 			from: { instanceId: String(from.instanceId).slice(0, 80), label: String(from.label || "").slice(0, 60), address: peerEndpoint(from, req.socket?.remoteAddress).viewUrl, reportedAddress: String(from.address || ""), tokenHash: tokenHashOf(from.token), certFingerprint: (cert && cert.fingerprint) || normalizeFp(from.certFingerprint), certPem: String(from.certPem || "") },
+			src: sourceOfReq(req),
 			fingerprint: fingerprint(),
 			at: Date.now(),
 			status: "pending",
@@ -1130,6 +1211,7 @@ async function peerRedeem(code, from, req) {
 			via: "code",
 			codeHash,
 			from: { instanceId: String(from.instanceId).slice(0, 80), label: String(from.label || "peer").slice(0, 60), address: viewUrl, reportedAddress: endpoint.reportedAddress, addressUnreliable: endpoint.addressUnreliable, tokenHash: tokenHashOf(from.token), certFingerprint: peerFp, certPem: peerCert, listenPort: Number(from.listenPort) || 0, protocol: String(from.protocol || "") === "http" ? "http" : "https" },
+			src: sourceOfReq(req),
 			fingerprint: fingerprint(),
 			at: Date.now(),
 			status: "pending",
@@ -1393,7 +1475,19 @@ function markInvalid(node) {
 /* ---------------- A 面：本机面板端点 ---------------- */
 function incomingPending() {
 	const st = ensureState();
-	return Object.entries(st.pending).filter(([, p]) => String(p.status || "").startsWith("pending")).map(([id, p]) => ({ id, label: p.from.label || "?", fingerprint: p.fingerprint || "", certFingerprint: p.from.certFingerprint || "", certFingerprintPrefix: p.from.certFingerprint ? fingerprintPrefix(p.from.certFingerprint, 6) : "", at: p.at, address: p.from.address || "", reportedAddress: p.from.reportedAddress || "", addressUnreliable: Boolean(p.from.addressUnreliable || !p.from.address) }));
+	return Object.entries(st.pending).filter(([, p]) => String(p.status || "").startsWith("pending")).map(([id, p]) => ({
+		id,
+		label: p.from.label || "?",
+		fingerprint: p.fingerprint || "",
+		certFingerprint: p.from.certFingerprint || "",
+		certFingerprintPrefix: p.from.certFingerprint ? fingerprintPrefix(p.from.certFingerprint, 6) : "",
+		at: p.at,
+		address: p.from.address || "",
+		reportedAddress: p.from.reportedAddress || "",
+		addressUnreliable: Boolean(p.from.addressUnreliable || !p.from.address),
+		// 0.7.0：来源信息供面板判断是否为公网请求（公网来源的确认要额外勾选核对）。
+		src: p.src && typeof p.src === "object" ? { ip: String(p.src.ip || ""), public: p.src.public === true, viaProxy: p.src.viaProxy === true } : null,
+	}));
 }
 async function refreshStatus(node) {
 	if (node.revoked) return "revoked";
@@ -1423,7 +1517,12 @@ function lanSettingsView() {
 function settingsView() {
 	const saved = ensureState().settings;
 	const pending = Number(saved.port) !== listener.port || String(saved.bind) !== listener.bind || String(saved.protocol) !== listener.protocol || Number(saved.maxConcurrency) !== listener.maxConcurrency;
-	return { saved: { port: saved.port, bind: saved.bind, protocol: saved.protocol, maxConcurrency: saved.maxConcurrency, autoApprove: Boolean(saved.autoApprove), guiPort: Number(saved.guiPort) || 0, publicBase: saved.publicBase || "", lan: lanSettingsView() }, active: { port: listener.port, bind: listener.bind, protocol: listener.protocol, maxConcurrency: listener.maxConcurrency, autoApprove: Boolean(saved.autoApprove), guiPort: Number(saved.guiPort) || 0, publicBase: saved.publicBase || "", lan: lanSettingsView() }, pending };
+	const shared = { autoApprove: Boolean(saved.autoApprove), guiPort: Number(saved.guiPort) || 0, publicBase: saved.publicBase || "", publicAccess: saved.publicAccess === "full" ? "full" : "phone-only", phoneBindRealIp: saved.phoneBindRealIp !== false, trustProxyHeaders: saved.trustProxyHeaders !== false, lan: lanSettingsView() };
+	return {
+		saved: { port: saved.port, bind: saved.bind, protocol: saved.protocol, maxConcurrency: saved.maxConcurrency, ...shared },
+		active: { port: listener.port, bind: listener.bind, protocol: listener.protocol, maxConcurrency: listener.maxConcurrency, ...shared },
+		pending,
+	};
 }
 async function getView(req) {
 	try { ensureRelay(); } catch {}
@@ -1663,10 +1762,14 @@ async function pairStatus(nodeId) {
 	}
 	return { ok: true, status: "pending" };
 }
-async function approvePending(requestId) {
+async function approvePending(requestId, payload) {
 	const st = ensureState();
 	const p = st.pending[requestId];
 	if (!p || p.status !== "pending") return { ok: false, status: 404, error: { code: "unknown-request" } };
+	// 0.7.0：公网来源的配对请求必须由用户显式勾选“已核对指纹”，避免误点同意即交出控制权。
+	if (p.src && p.src.public === true && payload?.confirmed !== true) {
+		return { ok: false, status: 400, error: { code: "confirm-required", message: "这是公网来源的配对请求：请先核对证书指纹，并勾选确认后再同意" } };
+	}
 	const myToken = newToken();
 	peerState = ensurePeerState();
 	peerState.peers[p.from.instanceId] = { peerId: p.from.instanceId, tokenHash: p.from.tokenHash || "", certFingerprint: p.from.certFingerprint || "", listenPort: Number(p.from.listenPort) || 0, protocol: String(p.from.protocol || "") === "http" ? "http" : "https", createdAt: Date.now() };
@@ -1993,6 +2096,15 @@ async function setSettings(payload) {
 	const protocol = payload?.protocol === "http" ? "http" : "https";
 	const maxConcurrency = Math.min(1024, Math.max(1, Number(payload?.maxConcurrency) || st.settings.maxConcurrency || 32));
 	const autoApprove = Boolean(payload?.autoApprove);
+	const publicAccess = payload?.publicAccess === undefined
+		? (st.settings.publicAccess === "full" ? "full" : "phone-only")
+		: (payload.publicAccess === "full" ? "full" : "phone-only");
+	const phoneBindRealIp = payload?.phoneBindRealIp === undefined ? st.settings.phoneBindRealIp !== false : payload.phoneBindRealIp !== false;
+	const trustProxyHeaders = payload?.trustProxyHeaders === undefined ? st.settings.trustProxyHeaders !== false : payload.trustProxyHeaders !== false;
+	// 0.7.0：完整公开模式下禁止跳过配对确认，避免公网来源自动建链。
+	if (publicAccess === "full" && autoApprove) {
+		return { ok: false, status: 400, error: { code: "unsafe-auto-approve", message: "公开入口为完整模式时不允许打开“配对码直接通过”，请先切成手机专用或关闭该开关" } };
+	}
 	const guiPort = Number(payload?.guiPort) > 0 && Number(payload?.guiPort) < 65536 ? Number(payload.guiPort) : 0;
 	const rawPublicBase = String(payload?.publicBase === undefined || payload?.publicBase === null ? "" : payload.publicBase).trim();
 	const publicBase = normalizePublicBase(rawPublicBase);
@@ -2001,7 +2113,8 @@ async function setSettings(payload) {
 	const lanNext = payload?.lan && typeof payload.lan === "object"
 		? { enabled: payload.lan.enabled === true, ...normalizeLanSettings({ ...st.settings.lan, ...payload.lan }) }
 		: { ...st.settings.lan };
-	const next = { port, bind, protocol, maxConcurrency, autoApprove, guiPort, publicBase, lan: lanNext };
+	lanNext.deviceNames = normalizeDeviceNames(st.settings.lan.deviceNames);
+	const next = { port, bind, protocol, maxConcurrency, autoApprove, guiPort, publicBase, publicAccess, phoneBindRealIp, trustProxyHeaders, lan: lanNext };
 	// 件19：先落盘校验，落不下去就报错回滚，不再“假保存”。
 	st.settings = { ...next };
 	if (!saveState()) {
@@ -2494,7 +2607,7 @@ async function handler(endpoint, payload) {
 		else if (endpoint === "request") result = await requestPair(payload?.nodeId);
 		else if (endpoint === "pair-status") result = await pairStatus(payload?.nodeId);
 		else if (endpoint === "pending") result = { ok: true, pending: incomingPending(), self: selfInfo(null) };
-		else if (endpoint === "approve") result = await approvePending(payload?.requestId);
+		else if (endpoint === "approve") result = await approvePending(payload?.requestId, payload);
 		else if (endpoint === "reject") result = await rejectPending(payload?.requestId);
 		else if (endpoint === "delete") result = await deleteNode(payload?.nodeId);
 		else if (endpoint === "rename") result = await renameNode(payload?.nodeId, payload?.label);
@@ -2511,6 +2624,7 @@ async function handler(endpoint, payload) {
 		else if (endpoint === "lan.get") result = { ok: true, ...lanStatusView() };
 		else if (endpoint === "lan.qr") result = await lanMakeQr();
 		else if (endpoint === "lan.revoke") result = await lanRevoke(payload);
+		else if (endpoint === "lan.rename") result = await lanRename(payload);
 		else if (endpoint === "lan.set-settings") result = await lanSetSettings(payload);
 		else if (endpoint === "ui.get") result = { ok: true, ui: readUiPrefs() };
 		else if (endpoint === "ui.set") {
@@ -2587,13 +2701,8 @@ function lanBaseInfo() {
 	const cfg = ensureState().settings;
 	const override = String(cfg.lan?.hostOverride || "").trim();
 	if (override) {
-		try {
-			const u = new URL(/^[a-z]+:\/\//i.test(override) ? override : `https://${override}`);
-			if (u.protocol === "http:" || u.protocol === "https:") {
-				if (!u.port && Number(listener.port || cfg.port)) u.port = String(Number(listener.port || cfg.port));
-				return { url: u.origin, source: "override", candidates: [] };
-			}
-		} catch {}
+		const derived = deriveLanBase(override, { listenerPort: Number(listener.port || cfg.port) || 0, listenerProtocol: listener.protocol || cfg.protocol });
+		if (derived) return { url: derived.origin, source: "override", portMode: derived.mode, candidates: [] };
 	}
 	if (String(cfg.bind) === "127.0.0.1") return { url: "", source: "loopback-only", candidates: [] };
 	const candidates = privateIpCandidates();
@@ -2645,7 +2754,9 @@ function lanPage(res, code, title, text, hint) {
 /** 鉴权门禁：本机回环、已配对对端证书、手机会话 cookie、一次性直开票据，四者之一才放行 GUI。 */
 function guiGate(req) {
 	const ip = peerIpOf(req);
-	if (isLoopbackIp(ip)) return { ok: true, via: "loopback" };
+	const ci = req?.__meshClient || requestClient(req);
+	// 0.7.0：只有“真回环直连”才免鉴权；经本机反代/隧道（带透传头）的请求不算回环，避免云端隧道把它当本机。
+	if (isLoopbackIp(ip) && ci.viaProxy !== true) return { ok: true, via: "loopback" };
 	const cert = peerCertOf(req);
 	if (cert) {
 		const peer = pairedPeerByCertFp(cert.fingerprint);
@@ -2658,11 +2769,13 @@ function guiGate(req) {
 	}
 	if (ensureState().settings.lan.enabled !== true) return { ok: false, reason: "lan-disabled" };
 	const lan = ensureLan();
-	const state = lan.verify(req.headers.cookie, ip);
+	// 0.7.0：经反代/隧道时用真实客户端 IP 绑定与校验手机会话（可在面板关闭）。
+	const phoneIp = phoneSourceIp(req);
+	const state = lan.verify(req.headers.cookie, phoneIp);
 	if (state.ok) return { ok: true, via: "phone", sessionId: state.sessionId };
 	const ticket = queryOfReq(req).get("ticket") || "";
 	if (ticket) {
-		const redeemed = lan.redeemTicket(ticket, ip, req.headers["user-agent"]);
+		const redeemed = lan.redeemTicket(ticket, phoneIp, req.headers["user-agent"], { allowPublic: true });
 		if (redeemed.ok) return { ok: true, via: "ticket", cookie: redeemed.cookie, redirect: stripTicketParam(req.url) };
 		return { ok: false, reason: redeemed.error?.code || "ticket-invalid" };
 	}
@@ -2694,10 +2807,10 @@ function gateRejectPage(res, gate) {
 function handleLanJoin(req, res) {
 	const cfg = ensureState().settings.lan;
 	if (cfg.enabled !== true) return lanPage(res, 403, "手机访问未开启", "电脑端还没有打开手机局域网访问开关。", "请在电脑端多端互联面板打开手机访问并生成二维码。");
-	const ip = peerIpOf(req);
-	if (!isPrivateIp(ip)) return lanPage(res, 403, "来源不在局域网", "只允许同一局域网的设备访问。");
+	// 0.7.0：公开入口目标——来源不再限定私有地址；授权凭证是一次性二维码票据本身。
+	const ip = phoneSourceIp(req);
 	const token = queryOfReq(req).get("t") || "";
-	const r = ensureLan().redeemQr(token, ip, req.headers["user-agent"]);
+	const r = ensureLan().redeemQr(token, ip, req.headers["user-agent"], { allowPublic: true });
 	if (!r.ok) return lanPage(res, 401, "二维码无效或已过期", r.error?.message || "请回电脑端重新生成二维码。");
 	try { res.setHeader("set-cookie", sessionCookieHeader(r.cookie)); } catch {}
 	try { res.writeHead(302, { location: "/", "cache-control": "no-store" }); } catch {}
@@ -2716,7 +2829,7 @@ async function lanSetSettings(payload) {
 	const raw = payload && payload.lan && typeof payload.lan === "object" ? payload.lan : payload;
 	if (!raw || typeof raw !== "object") return { ok: false, status: 400, error: { code: "bad-request", message: "缺少 lan 对象" } };
 	const merged = { ...st.settings.lan, ...raw };
-	const next = { enabled: raw.enabled === true || (raw.enabled === undefined ? st.settings.lan.enabled === true : false), ...normalizeLanSettings(merged) };
+	const next = { enabled: raw.enabled === true || (raw.enabled === undefined ? st.settings.lan.enabled === true : false), ...normalizeLanSettings(merged), deviceNames: normalizeDeviceNames(st.settings.lan.deviceNames) };
 	const prev = st.settings.lan;
 	st.settings.lan = next;
 	if (!saveState()) { st.settings.lan = prev; return { ok: false, status: 500, error: { code: "state-write-failed", message: "设置未保存（状态文件不可写）" } }; }
@@ -2730,6 +2843,16 @@ async function lanRevoke(payload) {
 	const r = ensureLan().revoke(id);
 	if (!r.ok) return { ok: false, status: 404, error: r.error || { code: "unknown-session" } };
 	return { ok: true, ...lanStatusView() };
+}
+/** 0.7.0：给已授权手机改备注名（按设备标识持久化，重新扫码沿用；空名清除）。 */
+async function lanRename(payload) {
+	const id = String(payload?.id || payload?.fullId || "");
+	if (!id) return { ok: false, status: 400, error: { code: "bad-request", message: "缺少会话 id" } };
+	const r = ensureLan().renameSession(id, payload?.name);
+	if (!r.ok) return { ok: false, status: 404, error: r.error || { code: "unknown-session" } };
+	ensureState().settings.lan.deviceNames = r.deviceNames;
+	if (!saveState()) return { ok: false, status: 500, error: { code: "state-write-failed", message: "备注名未保存（状态文件不可写）" } };
+	return { ok: true, name: r.name, ...lanStatusView() };
 }
 
 /* ---------------- 监听启动与热切换（件19） ---------------- */
@@ -2753,6 +2876,12 @@ function buildListener(cfg, ctx) {
 		res.on("close", () => { listener.inflight = Math.max(0, listener.inflight - 1); });
 		let pathname = "/";
 		try { pathname = new URL(req.url || "/", "http://x").pathname; } catch {}
+		try { req.__meshClient = requestClient(req); } catch {}
+		// 0.7.0 公开入口（phone-only）：公网来源只放行手机票据与已鉴权 GUI；配对、控制面与 /health 一律 403。
+		if (phoneOnlyPublic() && req.__meshClient?.publicSource && (pathname === "/health" || pathname.startsWith("/pair") || pathname.startsWith("/ctl/"))) {
+			logPublicBlock(req, pathname);
+			return jsonReply(res, 403, { ok: false, error: { code: "public-blocked", message: "公开入口仅开放手机访问；配对与控制面已关闭，如确需公网配对请在面板把公开入口切为完整模式" } });
+		}
 		if (pathname === "/lan/join") { handleLanJoin(req, res); return; }
 		if (pathname === "/health" || pathname === "/pair" || pathname.startsWith("/pair/") || pathname.startsWith("/ctl/")) {
 			handleB(req, res, pathname).then((handled) => { if (handled === null) jsonReply(res, 404, { ok: false, error: { code: "not-found" } }); }).catch((err) => jsonReply(res, 500, { ok: false, error: { code: "exception", message: redact(err?.message ?? err) } }));
@@ -2766,6 +2895,7 @@ function buildListener(cfg, ctx) {
 	const onUpgrade = (req, socket, head) => {
 		let pathname = "/";
 		try { pathname = new URL(req.url || "/", "http://x").pathname; } catch {}
+		try { req.__meshClient = requestClient(req); } catch {}
 		if (pathname.startsWith("/ctl/") || pathname.startsWith("/pair") || pathname === "/health" || pathname === "/lan/join") { socket.destroy(); return; }
 		const gate = guiGate(req);
 		if (!gate.ok) { socket.destroy(); return; }

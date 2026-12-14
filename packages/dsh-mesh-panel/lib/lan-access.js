@@ -56,6 +56,32 @@ const DEFAULTS = Object.freeze({
 });
 const LIMITS = Object.freeze({ qrTtlSec: [30, 600], sessionTtlSec: [300, 30 * 24 * 3600], maxSessions: [1, 20] });
 
+/** 设备备注名归一化：去控制字符、压空格、截 24 字；空串表示清除。 */
+export function normalizeDeviceName(raw) {
+	const s = String(raw === undefined || raw === null ? "" : raw)
+		.replace(/[\u0000-\u001f\u007f]/g, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+	return s.slice(0, 24);
+}
+
+/** 设备备注名表归一化：键取设备标识（ua 哈希，16 到 64 位十六进制），值取备注名；最多 48 项。 */
+export function normalizeDeviceNames(raw) {
+	const src = raw && typeof raw === "object" ? raw : {};
+	const out = {};
+	let n = 0;
+	for (const [key, value] of Object.entries(src)) {
+		const k = String(key || "").toLowerCase();
+		if (!/^[0-9a-f]{8,64}$/.test(k)) continue;
+		const name = normalizeDeviceName(value);
+		if (!name) continue;
+		out[k] = name;
+		n += 1;
+		if (n >= 48) break;
+	}
+	return out;
+}
+
 /** 归一化配置：坏值回默认，未知键丢弃。 */
 export function normalizeLanSettings(raw) {
 	const src = raw && typeof raw === "object" ? raw : {};
@@ -80,10 +106,11 @@ export function createLanAccess(opts = {}) {
 	const instanceId = String(opts.instanceId || "inst").slice(0, 40);
 	const cookieName = String(opts.cookieName || `mesh-lan-${sha256Hex(instanceId).slice(0, 8)}`).replace(/[^A-Za-z0-9_-]/g, "");
 	let settings = normalizeLanSettings(opts.settings);
+	let deviceNames = normalizeDeviceNames(opts.deviceNames);
 
 	/** 当前二维码（同一时刻只保留一张，新码顶掉旧码）。 */
 	let qr = null; // { hash, url, expiresAt, createdAt }
-	/** 已签发会话。id -> { ip, ua, createdAt, expiresAt, lastSeenAt } */
+	/** 已签发会话。id -> { ip, ua, name, createdAt, expiresAt, lastSeenAt } */
 	const sessions = new Map();
 	/** 直开一次性票据。hash -> { expiresAt, peerId } */
 	const tickets = new Map();
@@ -124,13 +151,29 @@ export function createLanAccess(opts = {}) {
 		return "";
 	}
 
-	function newSession(ip, ua) {
+	/** 设备标识：同一浏览器 UA 视为同一台设备，用于备注名跨会话沿用。 */
+	function deviceKeyOf(ua) { return sha256Hex(String(ua || "").slice(0, 240)).slice(0, 32); }
+
+	function setDeviceNames(next) { deviceNames = normalizeDeviceNames(next); return { ...deviceNames }; }
+	function deviceNamesView() { return { ...deviceNames }; }
+
+	/**
+	 * 新建手机会话。
+	 * opts.allowPublic=true 时允许公网来源（公开入口经票据授权后使用）；默认仍要求私有/回环来源。
+	 */
+	function newSession(ip, ua, sessionOpts = {}) {
 		purge();
-		if (!isPrivateIp(ip)) return { ok: false, error: { code: "source-not-private", message: "只允许局域网私有地址访问" } };
+		const src = normalizeIp(ip);
+		if (!src) return { ok: false, error: { code: "bad-source", message: "来源地址无效" } };
+		if (!isPrivateIp(src) && sessionOpts.allowPublic !== true) {
+			return { ok: false, error: { code: "source-not-private", message: "只允许局域网私有地址访问" } };
+		}
 		if (sessions.size >= settings.maxSessions) return { ok: false, error: { code: "session-limit", message: `已授权 ${sessions.size} 台手机，请先在面板撤销一台` } };
 		const id = b64url(crypto.randomBytes(32));
 		const t = now();
-		const s = { ip: normalizeIp(ip), ua: String(ua || "").slice(0, 240), createdAt: t, lastSeenAt: t, expiresAt: settings.neverExpire ? null : t + settings.sessionTtlSec * 1000 };
+		const uaText = String(ua || "").slice(0, 240);
+		const key = deviceKeyOf(uaText);
+		const s = { ip: src, ua: uaText, deviceKey: key, name: deviceNames[key] || "", createdAt: t, lastSeenAt: t, expiresAt: settings.neverExpire ? null : t + settings.sessionTtlSec * 1000 };
 		sessions.set(id, s);
 		return { ok: true, id, session: s, cookie: cookieOf(id) };
 	}
@@ -154,13 +197,13 @@ export function createLanAccess(opts = {}) {
 	function clearQr() { qr = null; }
 
 	/** 扫码兑换：token 一次一用；成功后发会话 cookie。 */
-	function redeemQr(token, ip, ua) {
+	function redeemQr(token, ip, ua, redeemOpts = {}) {
 		purge();
 		if (!qr) return { ok: false, error: { code: "no-qr", message: "二维码已过期，请在电脑端刷新后再扫" } };
 		if (!live(qr.expiresAt)) { qr = null; return { ok: false, error: { code: "qr-expired", message: "二维码已过期，请在电脑端刷新后再扫" } }; }
 		if (!safeEqualText(sha256Hex(String(token || "")), qr.hash)) return { ok: false, error: { code: "qr-invalid", message: "二维码无效或已被使用" } };
 		qr = null; // 一次一用：验证通过立即作废
-		const made = newSession(ip, ua);
+		const made = newSession(ip, ua, { allowPublic: redeemOpts.allowPublic === true });
 		if (!made.ok) return made;
 		return { ok: true, sessionId: made.id, cookie: made.cookie, session: made.session };
 	}
@@ -184,7 +227,28 @@ export function createLanAccess(opts = {}) {
 
 	function listSessions() {
 		purge();
-		return [...sessions.entries()].map(([id, s]) => ({ id: id.slice(0, 8) + "…", fullId: id, ip: s.ip, ua: s.ua, createdAt: s.createdAt, lastSeenAt: s.lastSeenAt, expiresAt: s.expiresAt }));
+		return [...sessions.entries()].map(([id, s]) => ({
+			id: id.slice(0, 8) + "…",
+			fullId: id,
+			name: s.name || deviceNames[s.deviceKey] || "",
+			ip: s.ip,
+			ua: s.ua,
+			createdAt: s.createdAt,
+			lastSeenAt: s.lastSeenAt,
+			expiresAt: s.expiresAt,
+		}));
+	}
+	/** 给已授权会话改备注名；空名字表示清除。名称按设备标识持久化，重新扫码后沿用。 */
+	function renameSession(id, name) {
+		purge();
+		const key = String(id || "");
+		const s = sessions.get(key);
+		if (!s) return { ok: false, error: { code: "unknown-session", message: "会话不存在或已过期" } };
+		const clean = normalizeDeviceName(name);
+		s.name = clean;
+		if (clean) deviceNames[s.deviceKey] = clean;
+		else delete deviceNames[s.deviceKey];
+		return { ok: true, name: clean, deviceNames: { ...deviceNames } };
 	}
 	function revoke(id) {
 		if (id === "all") { sessions.clear(); return { ok: true, revoked: "all" }; }
@@ -200,19 +264,22 @@ export function createLanAccess(opts = {}) {
 		tickets.set(sha256Hex(token), { expiresAt: t + 60_000, peerId: String(peerId || "") });
 		return { ok: true, ticket: token, expiresAt: t + 60_000 };
 	}
-	function redeemTicket(token, ip, ua) {
+	function redeemTicket(token, ip, ua, redeemOpts = {}) {
 		purge();
 		const hash = sha256Hex(String(token || ""));
 		const rec = tickets.get(hash);
 		if (!rec || rec.expiresAt <= now()) return { ok: false, error: { code: "ticket-invalid", message: "跳转票据无效或已过期" } };
 		tickets.delete(hash);
-		return newSession(ip, ua);
+		return newSession(ip, ua, { allowPublic: redeemOpts.allowPublic === true });
 	}
 
 	return {
 		cookieName,
 		settingsView,
 		setSettings,
+		setDeviceNames,
+		deviceNamesView,
+		renameSession,
 		issueQr,
 		currentQr,
 		clearQr,

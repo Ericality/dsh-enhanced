@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
 		var h = React.createElement;
 
 		// 构建时写入的客户端版本（服务端版本在 view.version 里；两者一起显示，升级没落地时一眼可见）。
-		var CLIENT_VERSION = "0.6.24";
+		var CLIENT_VERSION = "0.7.0";
 		var PANEL_ID = "mesh-panel";
 		var EMPTY_FORM = { host: "", port: "", protocol: "auto", label: "", peerId: "", controlBase: "", viewUrl: "", advanced: false };
 		var ERR_TEXT = { "fingerprint-mismatch": "证书指纹不符，已拒绝连接（不降级明文）", "no-pin": "未钉住对端证书指纹，请先点“生成配对码”并核对指纹", "pin-corrupt": "本机保存的指纹与证书不一致，请重新配对", "insecure-transport": "对端已钉住 https 指纹，拒绝明文连接", "rate-limited": "配对尝试过于频繁，请 1 分钟后再试", "code-locked": "该配对码错误次数过多，已作废，请重新生成", "unknown-code": "配对码不存在", "code-used": "配对码已使用", "code-expired": "配对码已过期", "busy": "请求过多，请稍后再试", "token-rejected": "对端不认旧 token（401），已拒绝强制信任；请重新配对", "no-old-pin": "本机没有旧指纹，强制信任不适用；请重新配对", "not-https": "明文 http 节点没有证书可信任", "authorization-invalid": "授权无效（401），需重新配对", "address-unavailable": "对端地址不可用，请补地址" };
@@ -628,12 +628,16 @@ window.__ModuleLoader__.load({
 				var expandedNodes = expandedNodesS[0];
 				var setExpandedNodes = expandedNodesS[1];
 				function toggleNodeDetail(id) { var nx = copyObject(expandedNodes); nx[id] = !expandedNodes[id]; setExpandedNodes(nx); }
-				var cfgS = ppr.useState({ port: "", bind: "127.0.0.1", protocol: "https", maxConcurrency: "32", autoApprove: false, guiPort: "0", publicBase: "" });
+				var cfgS = ppr.useState({ port: "", bind: "127.0.0.1", protocol: "https", maxConcurrency: "32", autoApprove: false, guiPort: "0", publicBase: "", publicAccess: "phone-only", phoneBindRealIp: true, trustProxyHeaders: true });
 				var cfg = cfgS[0];
 				var setCfg = cfgS[1];
 				var dirtyRef = React.useRef(false);
 				var lanCfgS = ppr.useState({ enabled: false, qrTtlSec: "60", sessionTtlSec: "28800", neverExpire: false, maxSessions: "5", hostOverride: "" });
 				var lanCfg = lanCfgS[0], setLanCfg = lanCfgS[1];
+				var lanRenameS = ppr.useState({ id: "", value: "" });
+				var lanRename = lanRenameS[0], setLanRename = lanRenameS[1];
+				var pendingOkS = ppr.useState({});
+				var pendingOk = pendingOkS[0], setPendingOk = pendingOkS[1];
 				var lanDirty = React.useRef(false);
 				var lanQrS = ppr.useState(null);
 				var lanQr = lanQrS[0], setLanQr = lanQrS[1];
@@ -680,7 +684,7 @@ window.__ModuleLoader__.load({
 				var savedSig = view && view.settings && view.settings.saved ? JSON.stringify(view.settings.saved) : "";
 				ppr.useEffect(function () {
 					if (view && view.settings && view.settings.saved && !dirtyRef.current) {
-						setCfg({ port: String(view.settings.saved.port), bind: view.settings.saved.bind, protocol: view.settings.saved.protocol, maxConcurrency: String(view.settings.saved.maxConcurrency || 32), autoApprove: Boolean(view.settings.saved.autoApprove), guiPort: String(view.settings.saved.guiPort || 0), publicBase: String(view.settings.saved.publicBase || "") });
+						setCfg({ port: String(view.settings.saved.port), bind: view.settings.saved.bind, protocol: view.settings.saved.protocol, maxConcurrency: String(view.settings.saved.maxConcurrency || 32), autoApprove: Boolean(view.settings.saved.autoApprove), guiPort: String(view.settings.saved.guiPort || 0), publicBase: String(view.settings.saved.publicBase || ""), publicAccess: view.settings.saved.publicAccess === "full" ? "full" : "phone-only", phoneBindRealIp: view.settings.saved.phoneBindRealIp !== false, trustProxyHeaders: view.settings.saved.trustProxyHeaders !== false });
 					}
 				}, [savedSig]);
 				var lanSig = view && view.lan && view.lan.settings ? JSON.stringify(view.lan.settings) + "|" + String(view.lan.enabled) : "";
@@ -805,9 +809,9 @@ window.__ModuleLoader__.load({
 						else setErr("请求失败（" + errText(res) + "）");
 					});
 				}
-				function onApprove(requestId) {
+				function onApprove(requestId, confirmed) {
 					setBusy(true); setErr(""); setMsg("");
-					call("approve", { requestId: requestId }).then(function (res) {
+					call("approve", { requestId: requestId, confirmed: Boolean(confirmed) }).then(function (res) {
 						setBusy(false);
 						if (res && res.ok) { setMsg("已确认配对"); refresh(); }
 						else setErr("确认失败（" + errText(res) + "）");
@@ -968,7 +972,7 @@ window.__ModuleLoader__.load({
 				}
 				function onSaveSettings() {
 					setBusy(true); setErr(""); setMsg("");
-					call("set-settings", { port: cfg.port, bind: cfg.bind, protocol: cfg.protocol, maxConcurrency: cfg.maxConcurrency, autoApprove: cfg.autoApprove, guiPort: cfg.guiPort, publicBase: cfg.publicBase }).then(function (res) {
+					call("set-settings", { port: cfg.port, bind: cfg.bind, protocol: cfg.protocol, maxConcurrency: cfg.maxConcurrency, autoApprove: cfg.autoApprove, guiPort: cfg.guiPort, publicBase: cfg.publicBase, publicAccess: cfg.publicAccess, phoneBindRealIp: Boolean(cfg.phoneBindRealIp), trustProxyHeaders: Boolean(cfg.trustProxyHeaders) }).then(function (res) {
 						setBusy(false);
 						if (res && res.ok) {
 							dirtyRef.current = false;
@@ -1020,6 +1024,18 @@ window.__ModuleLoader__.load({
 						setLanBusy(false);
 						if (res && res.ok) { setLanMsg(id === "all" ? "已撤销全部手机" : "已撤销该手机"); refresh(); }
 						else setErr(errText(res));
+					});
+				}
+				function startLanRename(s) {
+					setLanRename({ id: s.fullId, value: String(s.name || "") });
+				}
+				function saveLanRename() {
+					if (!lanRename.id) return;
+					setLanBusy(true); setErr(""); setLanMsg("");
+					call("lan.rename", { id: lanRename.id, name: String(lanRename.value || "") }).then(function (res) {
+						setLanBusy(false);
+						if (res && res.ok) { setLanRename({ id: "", value: "" }); setLanMsg("备注名已保存"); refresh(); }
+						else setErr("备注名保存失败（" + errText(res) + "）");
 					});
 				}
 				function onProbe(id) {
@@ -1242,9 +1258,18 @@ window.__ModuleLoader__.load({
 						]),
 						h("p", { className: "cfg-hint", key: "fp" }, "证书指纹 " + String(p.certFingerprintPrefix || "（未提供）") + " …"),
 						h("p", { className: "cfg-hint", key: "addr" }, "地址 " + (p.addressUnreliable ? "不可用（对端自报 " + String(p.reportedAddress || "-") + "，仅供参考）" : String(p.address || "-")) + " · 实例 " + String(p.fingerprint || "-")),
+						p.src
+							? h("p", { className: "cfg-hint", key: "src", "data-tone": p.src.public ? "error" : "muted" }, "来源 IP " + String(p.src.ip || "-") + (p.src.viaProxy ? "（经反向代理/隧道）" : "") + (p.src.public ? " · 公网来源" : " · 局域网来源"))
+							: null,
 						h("p", { className: "cfg-hint", key: "note" }, "确认前双方都显示未配对；拒绝则不会建立。同意前请核对上面的证书指纹前缀与对方本机证书一致。"),
+						p.src && p.src.public
+							? h("label", { className: "cfg-hint", key: "ok", "data-mesh-pending-confirm": p.id }, [
+								h("input", { key: "i", type: "checkbox", checked: Boolean(pendingOk[p.id]), onChange: function () { var nx = copyObject(pendingOk); nx[p.id] = !pendingOk[p.id]; setPendingOk(nx); } }, " "),
+								"我已核对对端证书指纹前缀，确认这不是陌生人发起的配对请求"
+							])
+							: null,
 						h("div", { className: "cfg-head", key: "act" }, [
-							h("button", { key: "a", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "approve:" + p.id, disabled: busy, onClick: function () { onApprove(p.id); } }, "同意并建立"),
+							h("button", { key: "a", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "approve:" + p.id, disabled: busy || Boolean(p.src && p.src.public && !pendingOk[p.id]), onClick: function () { onApprove(p.id, p.src && p.src.public ? Boolean(pendingOk[p.id]) : true); } }, "同意并建立"),
 							h("button", { key: "r", type: "button", className: "cfg-btn cfg-btn-danger", "data-mesh-act": "reject:" + p.id, disabled: busy, onClick: function () { onReject(p.id); } }, "拒绝")
 						])
 					]);
@@ -1330,6 +1355,35 @@ window.__ModuleLoader__.load({
 									])
 								]),
 								h("p", { className: "cfg-hint", key: "d" }, "配对码直接通过（跳过对方确认，默认关）")
+							]),
+							cfgField("publicAccess", null, [
+								cfgHead("h", "公开入口", h("select", {
+									key: "i", className: "cfg-select mesh-select", "data-mesh-set": "publicAccess", value: cfg.publicAccess,
+									onChange: function (e) { var n = copyObject(cfg); n.publicAccess = e.target.value; dirtyRef.current = true; setCfg(n); }
+								}, [h("option", { key: "a", value: "phone-only" }, "手机专用（推荐：公网只开手机访问）"), h("option", { key: "b", value: "full" }, "完整（保留配对/控制面入口，不推荐）")]))
+							]),
+							cfg.publicAccess === "full"
+								? h("div", { className: "cfg-note", "data-tone": "error", key: "pa-warn", "data-mesh-public-full": "1" }, "已选完整公开入口：/health、配对与控制面对公网可达，请只使用自有反代/隧道并保持配对确认开启；反代终结 TLS 时的对端配对仍不支持（本版未做反代节点模式）。")
+								: h("p", { className: "cfg-hint", key: "pa-hint" }, "手机专用：公网来源只允许手机二维码票据与已授权界面；/health、配对与控制面一律 403。"),
+							cfgField("phoneBindRealIp", null, [
+								h("div", { className: "cfg-head", key: "h" }, [
+									h("span", { className: "cfg-label", key: "l" }, "手机绑定真实 IP"),
+									h("span", { className: "cfg-switch-line", key: "s" }, [
+										cfgSwitch("sw2", Boolean(cfg.phoneBindRealIp), function () { var n = copyObject(cfg); n.phoneBindRealIp = !cfg.phoneBindRealIp; dirtyRef.current = true; setCfg(n); }, "经反代时用真实客户端 IP 绑定手机会话", { "data-mesh-set": "phoneBindRealIp" }),
+										h("span", { key: "x" }, cfg.phoneBindRealIp ? "开" : "关")
+									])
+								]),
+								h("p", { className: "cfg-hint", key: "d2" }, "开启后从 X-Forwarded-For / CF-Connecting-IP 取真实客户端 IP，换 IP 即失效；关闭则退回按 TCP 来源绑定（旧行为）。")
+							]),
+							cfgField("trustProxyHeaders", null, [
+								h("div", { className: "cfg-head", key: "h" }, [
+									h("span", { className: "cfg-label", key: "l" }, "信任反代头"),
+									h("span", { className: "cfg-switch-line", key: "s" }, [
+										cfgSwitch("sw3", Boolean(cfg.trustProxyHeaders), function () { var n = copyObject(cfg); n.trustProxyHeaders = !cfg.trustProxyHeaders; dirtyRef.current = true; setCfg(n); }, "从私有来源采信 X-Forwarded-For / CF-Connecting-IP", { "data-mesh-set": "trustProxyHeaders" }),
+										h("span", { key: "x" }, cfg.trustProxyHeaders ? "开" : "关")
+									])
+								]),
+								h("p", { className: "cfg-hint", key: "d3" }, "只在 TCP 来源是私有/回环地址时采信透传头；公网直连一律按 socket 地址判定，防伪造。")
 							])
 						]),
 						h("div", { className: "cfg-actions", key: "actions" }, [
@@ -1387,10 +1441,22 @@ window.__ModuleLoader__.load({
 								h("div", { className: "cfg-list", key: "list" }, sessions.map(function (s) {
 									return h("div", { key: "s" + s.id, className: "cfg-row", "data-mesh-lan-session": s.id }, [
 										h("div", { className: "cfg-row-main", key: "m" }, [
-											h("div", { className: "cfg-row-t", key: "a" }, "手机 " + String(s.id) + " · IP " + String(s.ip)),
+											lanRename.id === s.fullId
+												? h("div", { className: "cfg-head", key: "e" }, [
+													h("input", {
+														key: "i", className: "cfg-input", "data-mesh-lan-rename": s.id, value: lanRename.value, maxLength: 24, placeholder: "设备备注名，如 我的 iPhone",
+														onChange: function (e) { setLanRename({ id: lanRename.id, value: e.target.value }); }
+													}),
+													h("button", { key: "s", type: "button", className: "cfg-btn cfg-btn-sm cfg-btn-primary", "data-mesh-lan-act": "rename-save", disabled: lanBusy, onClick: saveLanRename }, "保存"),
+													h("button", { key: "c", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-lan-act": "rename-cancel", disabled: lanBusy, onClick: function () { setLanRename({ id: "", value: "" }); } }, "取消")
+												])
+												: h("div", { className: "cfg-row-t", key: "a" }, (s.name ? String(s.name) : "手机 " + String(s.id)) + " · IP " + String(s.ip)),
 											h("div", { className: "cfg-row-d", key: "b" }, "有效期至 " + (s.expiresAt ? new Date(s.expiresAt).toLocaleString() : "永久"))
 										]),
-										h("button", { key: "d", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-lan-act": "revoke", disabled: lanBusy, onClick: function () { onLanRevoke(s.fullId); } }, "撤销")
+										h("div", { className: "cfg-head", key: "act" }, [
+											lanRename.id === s.fullId ? null : h("button", { key: "n", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-lan-act": "rename", disabled: lanBusy, onClick: function () { startLanRename(s); } }, "改名"),
+											h("button", { key: "d", type: "button", className: "cfg-btn cfg-btn-sm", "data-mesh-lan-act": "revoke", disabled: lanBusy, onClick: function () { onLanRevoke(s.fullId); } }, "撤销")
+										])
 									]);
 								}))
 							])
@@ -1402,9 +1468,10 @@ window.__ModuleLoader__.load({
 							]),
 							cfgField("hostOverride", null, [
 								cfgHead("h", "对外地址", h("input", {
-									key: "i", className: "cfg-input mesh-wide", "data-mesh-lan-set": "hostOverride", value: lanCfg.hostOverride, placeholder: "https://mesh.example.com:8470",
+									key: "i", className: "cfg-input mesh-wide", "data-mesh-lan-set": "hostOverride", value: lanCfg.hostOverride, placeholder: "https://域名（443 反代/隧道）或 https://IP:8470",
 									onChange: function (e) { onLanPatch("hostOverride", e.target.value); }
-								}))
+								})),
+								h("p", { className: "cfg-hint", key: "d" }, "域名不写端口按标准 443（反向代理或 Cloudflare Tunnel）；IP 不写端口按监听端口补全；要指定端口就显式写 :端口。")
 							]),
 							cfgField("qrTtlSec", null, [
 								cfgHead("h", "二维码刷新", h("select", {
