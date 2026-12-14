@@ -2593,6 +2593,14 @@ PP_CSS += [
 			}
 			return { list: list, map: snap.byId || {} };
 		}
+		/** v0.18.5：面板新建会话目标的工作区线索 —— 取会话列表快照的当前会话 id（服务端按该会话 cwd 建任务会话并 attach 工作区） */
+		function tqContextSessionId(props) {
+			try {
+				var snap = props && typeof props.getSessions === "function" ? props.getSessions() : null;
+				var cur = snap && snap.current;
+				return typeof cur === "string" && cur ? cur : null;
+			} catch (e) { return null; }
+		}
 		function tqMatches(task, query, sessMap, fallbackShort, t) {
 			if (!query) return true;
 			var hay = String(task.id) + " " + String(task.content || "") + " " + String(task.statusText || "") + " " + String(task.whenText || "") + " " + String(task.sessionShort || "") + " " + String(task.sessionId || "") + " " + tqTargetText(task, sessMap, fallbackShort, t) + " " + tqCondText(task, t) + " " + tqModelText(task, t);
@@ -2948,6 +2956,11 @@ PP_CSS += [
 				var built = tqPayloadFromForm(ed);
 				if (built.error) { toast(t(built.error === "needModel" ? "toast.needModel" : "toast.needRepeat")); return; }
 				var patch = Object.assign({ id: ed.id }, built.payload);
+				// v0.18.5：新建会话目标带入队会话 id ⇒ 服务端按该会话 cwd 建任务会话并 attach 工作区
+				if (patch.target && patch.target.mode !== "session") {
+					var editContextSessionId = tqContextSessionId(props);
+					if (editContextSessionId) patch.sessionId = editContextSessionId;
+				}
 				Promise.resolve(props.editTask ? props.editTask(patch) : null).then(function (res) {
 					if (res && res.ok) { upd({ editing: null }); toast(tqFmt(t("toast.saved"), ed.id)); load(); }
 					else toast(failText(res));
@@ -2962,6 +2975,11 @@ PP_CSS += [
 				var built = tqPayloadFromForm(f);
 				if (built.error) { toast(t(built.error === "needModel" ? "toast.needModel" : "toast.needRepeat")); return; }
 				var payload = built.payload;
+				// v0.18.5：新建会话目标带入队会话 id ⇒ 服务端按该会话 cwd 建任务会话并 attach 工作区
+				if (payload.target && payload.target.mode !== "session") {
+					var contextSessionId = tqContextSessionId(props);
+					if (contextSessionId) payload.sessionId = contextSessionId;
+				}
 				upd({ busy: true });
 				Promise.resolve(props.addTaskEx ? props.addTaskEx(payload) : null).then(function (res) {
 					if (!aliveRef.current) return;

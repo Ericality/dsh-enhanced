@@ -1873,6 +1873,45 @@ async function renameQueueSessionForCancel(task) {
 		}
 	}
 
+	// ---------- 任务会话 cwd 线索 (v0.18.5) ----------
+	// 面板"新建会话"目标此前只按 process.cwd() 兜底。DSH Desktop 壳把 profile 目录作为宿主子进程 cwd
+	// (app.asar/lib/main.js: activeProject = paths.profile, spawn cwd = projectDir) ⇒ 任务会话 cwd 恒为
+	// <DSH_HOME>/profiles/desktop, resolveByPath 匹配不到任何工作区 ⇒ 侧栏未分组, 且运行目录与工作区规则都错。
+	// 现改口径: 入队会话的 cwd 优先, 其次唯一注册工作区路径, 最后才回落宿主 cwd。binding 语义不变。
+	function contextSessionCwd(sessionId) {
+		if (!sessionId) return null;
+		try {
+			const agent = ctx.agents?.get?.(sessionId) ?? null;
+			const session = agent?.session ?? null;
+			if (!session) return null;
+			try {
+				const wd = ctx.get?.("workingDirectory");
+				const dir = wd && typeof wd.get === "function" ? wd.get(session) : null;
+				if (typeof dir === "string" && dir.length > 0) return dir;
+			} catch { /* 旧宿主无 workingDirectory ⇒ 回落 header.cwd */ }
+			const headerCwd = session.header?.cwd;
+			return typeof headerCwd === "string" && headerCwd.length > 0 ? headerCwd : null;
+		} catch { return null; }
+	}
+	function onlyWorkspaceCwd() {
+		try {
+			const registry = ctx.get?.("workspaceRegistry");
+			const list = registry && typeof registry.list === "function" ? registry.list() : [];
+			if (Array.isArray(list) && list.length === 1) {
+				const path = list[0]?.path;
+				if (typeof path === "string" && path.length > 0) return path;
+			}
+		} catch { /* 无工作区服务 ⇒ 不猜 */ }
+		return null;
+	}
+	function resolveTaskCwd(contextSessionId, fallback) {
+		const fromSession = contextSessionCwd(contextSessionId);
+		if (fromSession) return fromSession;
+		const fromWorkspace = onlyWorkspaceCwd();
+		if (fromWorkspace) return fromWorkspace;
+		return fallback ?? process.cwd();
+	}
+
 	// ---------- 会话日志读取 (v0.8.4, 0.1.2 适配) ----------
 	// ⚠️ 0.1.2-rc.1 起宿主 `Session` **没有 `events` 属性**了 (dsh-session: 只有
 	// header/surface/seq/eventAt/snapshotEvents()/ownEvents())。历史上有 5 处读
@@ -4223,6 +4262,9 @@ async function renameQueueSessionForCancel(task) {
 					targetRes = normalizePanelTarget(payload);
 					if (targetRes.error) return { ok: false, error: { code: "bad-request", message: targetRes.error } };
 				}
+				// v0.18.5: 面板编辑同样把入队会话 id 作为新建会话目标的 cwd 线索（指定会话目标不受影响）
+				const contextSessionId = payload?.sessionId && targetRes.target && targetRes.target.mode !== "session"
+					? String(payload.sessionId) : null;
 				let repeatRes = { repeat: null, error: null };
 				if (hasRepeat) {
 					repeatRes = normalizeRepeatPayload(payload.repeat);
@@ -4271,7 +4313,7 @@ async function renameQueueSessionForCancel(task) {
 							delete t.taskSession;
 							delete t.sessionSerial;
 							t.targetMode = targetRes.target.mode; // new_once | new_each
-							t.cwd = t.cwd ?? process.cwd();
+							t.cwd = resolveTaskCwd(contextSessionId, t.cwd);
 						}
 					}
 					if (hasRepeat) {
@@ -4579,6 +4621,9 @@ async function renameQueueSessionForCancel(task) {
 				if (!targetRes.target && !sessionId) {
 					return { ok: false, error: { code: "bad-request", message: "需要 sessionId(当前会话) 或 target" } };
 				}
+				// v0.18.5: 非指定会话目标时 payload.sessionId 只作 cwd 线索, 不改变绑定语义
+				const contextSessionId = targetRes.target && targetRes.target.mode !== "session" && typeof payload?.sessionId === "string"
+					? payload.sessionId : null;
 				const at = trigRes.trigger === "at" ? trigRes.at : null;
 				const when = trigRes.trigger === "restart" ? "restart" : null;
 				// v0.16.0 新增载荷（additive）：repeat / deferToOffpeak / model / template
@@ -4642,7 +4687,7 @@ async function renameQueueSessionForCancel(task) {
 							delete t.ownSession;
 							delete t.taskSession;
 							delete t.confirmMessageId;
-							t.cwd = t.cwd ?? process.cwd();
+							t.cwd = t.cwd ?? resolveTaskCwd(contextSessionId);
 						}
 					}
 					if (t && templateRes.template) {
