@@ -92,6 +92,9 @@ export const INSERT_TEMPLATES = Object.freeze([
 
 /** 预设固定插件行（不含规则注入行与预算守卫行，二者由注册时按配置生成）。 */
 const ASSISTANT_BASE_PLUGINS = Object.freeze([
+	// 日期上下文（2026-12-14 加）：官方 clock 行，按需在步骤上注入当前时间、浏览器时区与经过时长；
+	// 0.2.2 与 0.3.0 宿主都带 @deepseek-ai/dsh-time-context，双版本可用（latest-reminder 仅 0.3.0 有，故不用）。
+	{ id: "time-context", name: "@deepseek-ai/dsh-time-context" },
 	{ id: "tool-web", name: "@deepseek-ai/dsh-tool-web", config: { fetch: true, searchTimeoutMs: 60000 } },
 	{ id: "tool-ask-user", name: "@deepseek-ai/dsh-tool-ask-user" },
 	{ id: "tool-fs", name: "@deepseek-ai/dsh-tool-fs", config: { applyPatch: false } },
