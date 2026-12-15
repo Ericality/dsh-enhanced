@@ -791,7 +791,7 @@ export async function apply(ctx) {
 	// 契约 r8/§2.3：host-compat 可用 ⇒ report()；不可用 ⇒ 自写分片兜底（禁静默）；永不 throw、不影响主通道。
 	void (async () => {
 		const HC_ID = "dsh-sessions-cost";
-		const HC_VERSION = "0.3.30";
+		const HC_VERSION = "0.3.31";
 		try {
 			const hcSeams = await import("@ericality/dsh-host-compat/seams").catch(() => null);
 			const hcCompat = await import("@ericality/dsh-host-compat").catch(() => null);

@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.12.4";
+		var NB_CLIENT_VER = "0.12.5";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 		/** 2026-12-08（重启卡选项线）：服务端版本（`notice/list` 的 `want.version` 回包 `serverVersion`）。
 		 *  与 NB_CLIENT_VER 不一致 ⇒ 页面跑的是旧客户端 bundle（浏览器缓存/未刷新）⇒ 重启卡面板内提示刷新。
@@ -8742,8 +8742,8 @@ React.useEffect(function () {
 			".cfg-tab[aria-selected=\"true\"]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),var(--pp-tab-on))}",
 			".cfg-seg{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l4,4%),var(--pp-seg-bg))}",
 			".cfg-empty,.cfg-note{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
-			"body{--pp-l0:20%;--pp-l1:10%;--pp-l2:8%;--pp-l3:6%;--pp-l4:4%;--pp-l5:2%}",
-			"body[data-ds-dark-theme]{--pp-l0:40%;--pp-l1:30%;--pp-l2:25%;--pp-l3:20%;--pp-l4:15%;--pp-l5:10%}",
+			"body{--pp-l0:0%;--pp-l1:10%;--pp-l2:8%;--pp-l3:6%;--pp-l4:4%;--pp-l5:2%}",
+			"body[data-ds-dark-theme]{--pp-l0:0%;--pp-l1:30%;--pp-l2:25%;--pp-l3:20%;--pp-l4:15%;--pp-l5:10%}",
 			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 48%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 16%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-warn)}",
 			".cfg-note[data-tone=error]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-error)}",
 			".cfg-note[data-tone=ok]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 42%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 13%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-ok)}",

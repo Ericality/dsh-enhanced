@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
 		var h = React.createElement;
 
 		// 构建时写入的客户端版本（服务端版本在 view.version 里；两者一起显示，升级没落地时一眼可见）。
-		var CLIENT_VERSION = "0.7.0";
+		var CLIENT_VERSION = "0.7.2";
 		var PANEL_ID = "mesh-panel";
 		var EMPTY_FORM = { host: "", port: "", protocol: "auto", label: "", peerId: "", controlBase: "", viewUrl: "", advanced: false };
 		var ERR_TEXT = { "fingerprint-mismatch": "证书指纹不符，已拒绝连接（不降级明文）", "no-pin": "未钉住对端证书指纹，请先点“生成配对码”并核对指纹", "pin-corrupt": "本机保存的指纹与证书不一致，请重新配对", "insecure-transport": "对端已钉住 https 指纹，拒绝明文连接", "rate-limited": "配对尝试过于频繁，请 1 分钟后再试", "code-locked": "该配对码错误次数过多，已作废，请重新生成", "unknown-code": "配对码不存在", "code-used": "配对码已使用", "code-expired": "配对码已过期", "busy": "请求过多，请稍后再试", "token-rejected": "对端不认旧 token（401），已拒绝强制信任；请重新配对", "no-old-pin": "本机没有旧指纹，强制信任不适用；请重新配对", "not-https": "明文 http 节点没有证书可信任", "authorization-invalid": "授权无效（401），需重新配对", "address-unavailable": "对端地址不可用，请补地址" };
@@ -72,7 +72,7 @@ window.__ModuleLoader__.load({
 			".dsh-pp-entry-title{font-size:12.5px;line-height:18px}",
 			".dsh-pp-entry-desc{font-size:11px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
 			"@media (max-width:480px){.dsh-pp-entry{padding:5px 10px;margin-bottom:8px}.dsh-pp-entry-desc{display:none}}",
-			".dsh-pp-page{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l0,20%),transparent)}",
+			".dsh-pp-page{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l0,0%),transparent)}",
 			".cfg-card{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l1,10%),transparent)}",
 			".dsh-pp-page .cfg-card{background:transparent !important;border-color:transparent !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important}",
 			".cfg-card.nt-root,.cfg-card.nt-page{background:transparent !important;border-color:transparent !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important}",
@@ -331,8 +331,8 @@ window.__ModuleLoader__.load({
 			".cfg-tab[aria-selected=\"true\"]{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),var(--pp-tab-on))}",
 			".cfg-seg{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l4,4%),var(--pp-seg-bg))}",
 			".cfg-empty,.cfg-note{background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) var(--pp-l5,2%),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 45%,transparent))}",
-			"body{--pp-l0:20%;--pp-l1:10%;--pp-l2:8%;--pp-l3:6%;--pp-l4:4%;--pp-l5:2%}",
-			"body[data-ds-dark-theme]{--pp-l0:40%;--pp-l1:30%;--pp-l2:25%;--pp-l3:20%;--pp-l4:15%;--pp-l5:10%}",
+			"body{--pp-l0:0%;--pp-l1:10%;--pp-l2:8%;--pp-l3:6%;--pp-l4:4%;--pp-l5:2%}",
+			"body[data-ds-dark-theme]{--pp-l0:0%;--pp-l1:30%;--pp-l2:25%;--pp-l3:20%;--pp-l4:15%;--pp-l5:10%}",
 			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 48%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 16%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-warn)}",
 			".cfg-note[data-tone=error]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-error)}",
 			".cfg-note[data-tone=ok]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 42%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 13%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,transparent));color:var(--pp-state-ok)}",
@@ -646,6 +646,16 @@ window.__ModuleLoader__.load({
 				var lanMsgS = ppr.useState("");
 				var lanMsg = lanMsgS[0], setLanMsg = lanMsgS[1];
 				var lanQrShown = React.useRef(false);
+				// 0.7.1 唤醒对端：唤醒设置（token 只进不出，服务端只回 hasToken）+ 每节点唤醒中状态。
+				var wakeDirty = React.useRef(false);
+				var wakeCfgS = ppr.useState({ url: "", token: "", entity: "script.pc_wake", hasToken: false });
+				var wakeCfg = wakeCfgS[0], setWakeCfg = wakeCfgS[1];
+				var wakeBusyS = ppr.useState(false);
+				var wakeBusy = wakeBusyS[0], setWakeBusy = wakeBusyS[1];
+				var wakeMsgS = ppr.useState("");
+				var wakeMsg = wakeMsgS[0], setWakeMsg = wakeMsgS[1];
+				var wakingS = ppr.useState({});
+				var waking = wakingS[0], setWaking = wakingS[1];
 				var trustS = ppr.useState({});
 				var trust = trustS[0];
 				var setTrust = trustS[1];
@@ -694,6 +704,13 @@ window.__ModuleLoader__.load({
 						setLanCfg({ enabled: Boolean(view.lan.enabled), qrTtlSec: String(s2.qrTtlSec), sessionTtlSec: String(s2.sessionTtlSec), neverExpire: Boolean(s2.neverExpire), maxSessions: String(s2.maxSessions), hostOverride: String(s2.hostOverride || "") });
 					}
 				}, [lanSig]);
+				var wakeSig = view && view.settings && view.settings.wake ? JSON.stringify(view.settings.wake) : "";
+				ppr.useEffect(function () {
+					if (view && view.settings && view.settings.wake && !wakeDirty.current) {
+						var w = view.settings.wake;
+						setWakeCfg({ url: String(w.url || ""), token: "", entity: String(w.entity || "script.pc_wake"), hasToken: Boolean(w.hasToken) });
+					}
+				}, [wakeSig]);
 				ppr.useEffect(function () {
 					var enabled = Boolean(view && view.lan && view.lan.enabled);
 					if (!enabled) return undefined;
@@ -1000,6 +1017,30 @@ window.__ModuleLoader__.load({
 						else setErr(errText(res));
 					});
 				}
+				function onWakeField(key, value) {
+					var n = copyObject(wakeCfg);
+					n[key] = value;
+					wakeDirty.current = true;
+					setWakeCfg(n);
+				}
+				// 唤醒设置单独保存：只发 wake 子键（服务端识别为独立保存，不重建监听、不动其他设置）。
+				// 令牌框留空=不发送 token（保持已存令牌）；非空才写入。
+				function onSaveWake() {
+					setWakeBusy(true); setErr(""); setWakeMsg("");
+					var patch = { url: String(wakeCfg.url || ""), entity: String(wakeCfg.entity || "") };
+					var tok = String(wakeCfg.token || "").trim();
+					if (tok) patch.token = tok;
+					call("set-settings", { wake: patch }).then(function (res) {
+						setWakeBusy(false);
+						if (res && res.ok) {
+							wakeDirty.current = false;
+							var w = res.value && res.value.wake;
+							setWakeCfg({ url: String((w && w.url) || ""), token: "", entity: String((w && w.entity) || "script.pc_wake"), hasToken: Boolean(w && w.hasToken) });
+							setWakeMsg("唤醒设置已保存");
+							refresh();
+						} else setErr("唤醒设置保存失败（" + errText(res) + "）");
+					});
+				}
 				function onToggleLan() {
 					var next = !Boolean(lanCfg.enabled);
 					onLanPatch("enabled", next);
@@ -1048,6 +1089,19 @@ window.__ModuleLoader__.load({
 							setMsg("连通性：" + auth + " · " + String(v.latencyMs || 0) + "ms · 对端 v" + String(v.version || "?") + " · " + String(v.protocol || ""));
 							refresh();
 						} else setErr("连通性测试失败：" + errText(res));
+					});
+				}
+				// 0.7.1：唤醒对端（只发本机 HA 脚本请求；按钮仅非在线节点显示）。
+				function onWake(id) {
+					setErr(""); setMsg("");
+					setWaking(function (prev) { var n = copyObject(prev); n[id] = true; return n; });
+					call("wake", { nodeId: id }).then(function (res) {
+						setWaking(function (prev) { var n = copyObject(prev); n[id] = false; return n; });
+						if (res && res.ok) {
+							var v = res.value || {};
+							setMsg("已发送唤醒指令（" + String(v.entity || "script.pc_wake") + "）：对端开机需要几十秒，稍后可点“测试连通”");
+						} else setErr("唤醒失败（" + errText(res) + "）");
+						refresh();
 					});
 				}
 				function onDelete(id) {
@@ -1394,6 +1448,45 @@ window.__ModuleLoader__.load({
 								? h("span", { className: "cfg-status", "data-tone": "error", "data-mesh-proto-warn": "1", key: "pw" }, "将关闭 TLS：配对码与 token 明文传输，仅用于排障并尽快改回 https。")
 								: null,
 							h("button", { key: "save", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-act": "save-settings", disabled: busy, onClick: onSaveSettings }, "保存设置")
+						])
+					]);
+				}
+
+				/** 唤醒设置（0.7.1）：本机 Home Assistant 脚本；对端离线时由节点动作条“唤醒对端”触发。 */
+				function wakeSection() {
+					return cfgSection("wake", { "data-mesh-wake": "1" }, [
+						h("div", { className: "cfg-section-head", key: "head" }, [
+							h("span", { className: "cfg-section-t", key: "t" }, "唤醒设置"),
+							h("span", { className: "cfg-badge", key: "b", "data-tone": wakeCfg.hasToken ? "ok" : "warn", "data-mesh-wake-state": wakeCfg.hasToken ? "configured" : "unconfigured" }, wakeCfg.hasToken ? "令牌已保存" : "未配置")
+						]),
+						h("p", { className: "cfg-hint", key: "desc" }, "通过本机 Home Assistant 的脚本唤醒睡眠中的对端电脑：对端离线时，对端卡片动作条会出现「唤醒对端」。"),
+						h("div", { className: "cfg-fields", key: "fields" }, [
+							cfgField("url", null, [
+								cfgHead("h", "HA 地址", h("input", {
+									key: "i", className: "cfg-input mesh-wide", "data-mesh-wake-set": "url", value: wakeCfg.url, placeholder: "如 http://192.168.36.64",
+									onChange: function (e) { onWakeField("url", e.target.value); }
+								})),
+								h("p", { className: "cfg-hint", key: "d" }, "Home Assistant 根地址（不要带 /api）；不写协议时按 http 补全。")
+							]),
+							cfgField("token", null, [
+								cfgHead("h", "长期令牌", h("input", {
+									key: "i", type: "password", className: "cfg-input mesh-wide", "data-mesh-wake-set": "token", autoComplete: "new-password",
+									value: wakeCfg.token, placeholder: wakeCfg.hasToken ? "已保存，留空不改" : "HA 长期访问令牌",
+									onChange: function (e) { onWakeField("token", e.target.value); }
+								})),
+								h("p", { className: "cfg-hint", key: "d" }, wakeCfg.hasToken ? "已保存令牌（不回显）：留空保存表示不修改。" : "在 HA「用户资料 → 长期访问令牌」里创建。")
+							]),
+							cfgField("entity", null, [
+								cfgHead("h", "脚本实体", h("input", {
+									key: "i", className: "cfg-input mesh-wide", "data-mesh-wake-set": "entity", value: wakeCfg.entity, placeholder: "script.pc_wake",
+									onChange: function (e) { onWakeField("entity", e.target.value); }
+								})),
+								h("p", { className: "cfg-hint", key: "d" }, "调用 script.turn_on 时传入的 entity_id，默认 script.pc_wake。")
+							])
+						]),
+						h("div", { className: "cfg-actions", key: "actions" }, [
+							wakeMsg ? h("span", { className: "cfg-status", "data-tone": "ok", "data-mesh-wake-msg": "1", key: "msg" }, wakeMsg) : null,
+							h("button", { key: "save", type: "button", className: "cfg-btn cfg-btn-primary", "data-mesh-wake-act": "save", disabled: wakeBusy, onClick: onSaveWake }, wakeBusy ? "保存中…" : "保存唤醒设置")
 						])
 					]);
 				}
@@ -1745,6 +1838,10 @@ window.__ModuleLoader__.load({
 							cfgBtn("code", "code:" + id, "生成配对码", { onClick: function () { onCode(id); } }),
 							cfgBtn("request", "request:" + id, "请求对方确认", { onClick: function () { onRequest(id); } }),
 							cfgBtn("reconnect", "reconnect:" + id, "重连", { onClick: function () { onReconnect(id); } }),
+							// 0.7.1：仅非在线节点显示唤醒入口；危险操作“删除”保持在动作条最后。
+							String(node.status || "") !== "online" && !node.revoked
+								? cfgBtn("wake", "wake:" + id, waking[id] ? "唤醒中…" : "唤醒对端", { onClick: function () { onWake(id); }, disabled: busy || Boolean(waking[id]) })
+								: null,
 							cfgBtn("delete", "delete:" + id, "删除", { variant: "cfg-btn-danger", onClick: function () { onDelete(id); } })
 						])
 						]) : null
@@ -1778,7 +1875,7 @@ window.__ModuleLoader__.load({
 						])
 						: null,
 					meshTabBar,
-					meshPanel("overview", [listenerSection(), pendingSection(), settingsSection()]),
+					meshPanel("overview", [listenerSection(), pendingSection(), settingsSection(), wakeSection()]),
 					meshPanel("lan", [lanSection()]),
 					meshPanel("peers", [cfgSection("nodes", null, [
 						h("div", { className: "cfg-section-head", key: "head" }, [

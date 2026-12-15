@@ -236,7 +236,15 @@ function initialToolPolicy(id, preset) {
 	return normalizeToolPolicy(undefined, id);
 }
 
-/** v1 数据迁移：rules.md → rules.json；补齐 schema 2 与 budget/tools；剔除动态生成行。 */
+/** 问答助手补日期上下文行（2026-12-14）：已装数据没有该行时插到 plugins 首位，随后写回。 */
+function ensureTimeContextRow(id, plugins) {
+	if (id !== "assistant") return false;
+	if (plugins.some((row) => String(row?.name ?? "") === "@deepseek-ai/dsh-time-context")) return false;
+	plugins.unshift({ id: "time-context", name: "@deepseek-ai/dsh-time-context" });
+	return true;
+}
+
+/** v1 数据迁移：rules.md → rules.json；补齐 schema 2 与 budget/tools；剔除动态生成行；补日期上下文行。 */
 function migratePreset(id, raw) {
 	const preset = raw && typeof raw === "object" ? raw : {};
 	const hadTools = preset.tools !== undefined && preset.tools !== null && typeof preset.tools === "object";
@@ -248,6 +256,7 @@ function migratePreset(id, raw) {
 		tools: initialToolPolicy(id, preset),
 		plugins: stripManagedRows(preset.plugins)
 	};
+	const timeContextAdded = ensureTimeContextRow(id, next.plugins);
 	if (!existsSync(rulesJsonFile(id))) {
 		const legacyFile = legacyRulesFile(id);
 		if (existsSync(legacyFile)) {
@@ -262,9 +271,9 @@ function migratePreset(id, raw) {
 			writeJsonAtomic(rulesJsonFile(id), JSON.parse(JSON.stringify(DEFAULT_RULES)));
 		}
 	}
-	if (preset.schema !== 2 || !hadTools) {
+	if (preset.schema !== 2 || !hadTools || timeContextAdded) {
 		try { writeJsonAtomic(presetFile(id), next); }
-		catch (err) { warn(null, `预设 ${id} 工具策略迁移写盘失败: ${String(err?.message ?? err)}`); }
+		catch (err) { warn(null, `预设 ${id} 数据迁移写盘失败: ${String(err?.message ?? err)}`); }
 	}
 	return next;
 }

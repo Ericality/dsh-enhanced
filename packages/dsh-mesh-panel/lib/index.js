@@ -41,10 +41,10 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.7.0"; // 0.7.0：公开入口加固（公开来源仅手机访问 + 真实客户端 IP + 设备备注名，2026-12-14）
+const VERSION = "0.7.2"; // 0.7.1：对端卡片“唤醒对端”——经本机 HA pc_wake 脚本唤醒睡眠对端（2026-12-14）
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
-const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.rename", "lan.set-settings"];
+const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "wake", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.rename", "lan.set-settings"];
 // 件19：DSH_HOME 缺失时兜底到 os.homedir()/.dsh（Windows 桌面常不注入 DSH_HOME）；
 // 兜底仍不可写时由 saveState/probeWritable 如实报错，不再静默假保存。
 const DSH_HOME_ENV = String(process.env.DSH_HOME || "").trim();
@@ -501,6 +501,45 @@ function isPrivateHost(host) {
 	if (m) { const n = Number(m[1]); return n >= 16 && n <= 31; }
 	return false;
 }
+/* ---------------- 0.7.1 唤醒对端（本机 Home Assistant 脚本） ---------------- */
+/** 默认脚本实体：HA 里把“WOL/开机”封装成 script.pc_wake，由本面板调 script.turn_on。 */
+const WAKE_ENTITY_DEFAULT = "script.pc_wake";
+function defaultWakeSettings() {
+	return { url: "", token: "", entity: WAKE_ENTITY_DEFAULT };
+}
+/** HA 地址归一：接受带/不带协议（默认 http）、接受尾斜杠与路径，落盘只保留 origin。 */
+function normalizeWakeUrl(raw) {
+	const s = String(raw === undefined || raw === null ? "" : raw).trim();
+	if (!s) return "";
+	try {
+		const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `http://${s}`);
+		if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+		if (!u.hostname) return "";
+		return u.origin;
+	} catch { return ""; }
+}
+function normalizeWakeEntity(raw) {
+	const s = String(raw === undefined || raw === null ? "" : raw).trim().slice(0, 128);
+	return s || WAKE_ENTITY_DEFAULT;
+}
+/**
+ * 把面板传来的 wake 子键合并进目标配置（就地写）。
+ * url/entity 直接覆盖；token 仅在显式传入字符串时写（空串=清空），clearToken=true 也清空；
+ * 不传 token 键表示保持已存令牌不变（面板令牌框留空保存的语义）。
+ */
+function applyWakePatch(target, patch) {
+	if (!target || typeof target !== "object" || !patch || typeof patch !== "object") return { ok: true, changed: false };
+	if (patch.url !== undefined) {
+		const raw = String(patch.url ?? "").trim();
+		const url = normalizeWakeUrl(raw);
+		if (raw && !url) return { ok: false, error: { code: "bad-wake-url", message: "HA 地址只能是 http(s) 地址（可留空）" } };
+		target.url = url;
+	}
+	if (patch.entity !== undefined) target.entity = normalizeWakeEntity(patch.entity);
+	if (patch.clearToken === true) target.token = "";
+	else if (typeof patch.token === "string") target.token = patch.token.trim();
+	return { ok: true, changed: true };
+}
 function defaultLanSettings() {
 	return { enabled: false, ...normalizeLanSettings({}), deviceNames: {} };
 }
@@ -520,6 +559,7 @@ function defaultSettings() {
 		// 是否从私有来源的请求里采信 X-Forwarded-For / CF-Connecting-IP / X-Real-IP。
 		trustProxyHeaders: true,
 		lan: defaultLanSettings(),
+		wake: defaultWakeSettings(),
 	};
 }
 /** 手机访问状态机：密钥取本机 secret.key；配置每次从 state.settings.lan 同步。 */
@@ -561,6 +601,11 @@ function ensureState() {
 	state.settings.trustProxyHeaders = state.settings.trustProxyHeaders !== false;
 	const lanSrc = state.settings.lan && typeof state.settings.lan === "object" ? state.settings.lan : {};
 	state.settings.lan = { enabled: lanSrc.enabled === true, ...normalizeLanSettings(lanSrc), deviceNames: normalizeDeviceNames(lanSrc.deviceNames) };
+	// 0.7.1 迁移：旧 state 没有 wake 键时补默认；令牌落盘是 tokenSealed（出站凭据封存），载入时解回内存态 token。
+	const wakeSrc = state.settings.wake && typeof state.settings.wake === "object" ? state.settings.wake : {};
+	const wakePlainToken = typeof wakeSrc.token === "string" ? wakeSrc.token.trim() : "";
+	const wakeSealedToken = wakePlainToken ? "" : openValue(wakeSrc.tokenSealed);
+	state.settings.wake = { url: normalizeWakeUrl(wakeSrc.url), token: wakePlainToken || wakeSealedToken, entity: normalizeWakeEntity(wakeSrc.entity) };
 	state.version = 4;
 	state.label ||= String(process.env.MESH_PANEL_LABEL || os.hostname() || "node");
 	for (const [id, node] of Object.entries(state.nodes)) {
@@ -593,6 +638,12 @@ function serializableState() {
 	for (const p of Object.values(copy.pending || {})) {
 		if (p?.result?.token) { p.result.tokenSealed = sealValue(p.result.token); delete p.result.token; }
 		if (p?.from?.token) delete p.from.token;
+	}
+	// 0.7.1：HA 长期令牌也是出站凭据，落盘前用本机 secret.key 封存（内存态仍是 settings.wake.token）。
+	const wake = copy.settings && copy.settings.wake;
+	if (wake && typeof wake === "object") {
+		if (wake.token) wake.tokenSealed = sealValue(wake.token);
+		delete wake.token;
 	}
 	return copy;
 }
@@ -1514,6 +1565,11 @@ function lanSettingsView() {
 	const st = ensureState();
 	return { enabled: st.settings.lan.enabled === true, ...normalizeLanSettings(st.settings.lan) };
 }
+/** 0.7.1 唤醒设置视图：令牌不回传明文，只回 hasToken（面板据此显示“已保存，留空不改”）。 */
+function wakeSettingsView() {
+	const saved = ensureState().settings.wake || defaultWakeSettings();
+	return { url: String(saved.url || ""), entity: String(saved.entity || WAKE_ENTITY_DEFAULT), hasToken: Boolean(saved.token) };
+}
 function settingsView() {
 	const saved = ensureState().settings;
 	const pending = Number(saved.port) !== listener.port || String(saved.bind) !== listener.bind || String(saved.protocol) !== listener.protocol || Number(saved.maxConcurrency) !== listener.maxConcurrency;
@@ -1522,6 +1578,7 @@ function settingsView() {
 		saved: { port: saved.port, bind: saved.bind, protocol: saved.protocol, maxConcurrency: saved.maxConcurrency, ...shared },
 		active: { port: listener.port, bind: listener.bind, protocol: listener.protocol, maxConcurrency: listener.maxConcurrency, ...shared },
 		pending,
+		wake: wakeSettingsView(),
 	};
 }
 async function getView(req) {
@@ -1901,6 +1958,31 @@ async function probeNode(nodeId) {
 	return { ok: true, reachable: true, authorized, latencyMs, version: String(health.version || ""), protocol: String(health.protocol || node.protocol), certFingerprint: node.certFingerprint || tlsFingerprint, certFingerprintPrefix: tlsFingerprint ? fingerprintPrefix(tlsFingerprint, 6) : "", status: node.status };
 }
 /**
+ * 0.7.1 唤醒对端：只经本机 Home Assistant 调 script.turn_on（不直连对端、不开新端口、不依赖对端在线）。
+ * 配置缺失返回 wake-not-configured；网络/HTTP 失败返回 wake-failed；成功只报 { via:"ha", entity }。
+ */
+async function wakeNode(nodeId) {
+	const node = findNode(nodeId);
+	if (!node) return { ok: false, status: 404, error: { code: "unknown-node" } };
+	const cfg = ensureState().settings.wake || defaultWakeSettings();
+	if (!cfg.url || !cfg.token) return { ok: false, status: 400, error: { code: "wake-not-configured", message: "未配置唤醒（填 HA 地址与令牌）" } };
+	const entity = String(cfg.entity || WAKE_ENTITY_DEFAULT);
+	const haUrl = `${String(cfg.url).replace(/\/+$/, "")}/api/services/script/turn_on`;
+	try {
+		const res = await fetch(haUrl, {
+			method: "POST",
+			headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },
+			body: JSON.stringify({ entity_id: entity }),
+			signal: AbortSignal.timeout(8000),
+		});
+		if (!res.ok) return { ok: false, status: 502, error: { code: "wake-failed", message: `HA 返回 HTTP ${res.status}（检查地址、令牌与脚本实体）` } };
+		return { ok: true, via: "ha", entity };
+	} catch (err) {
+		const message = err?.name === "TimeoutError" ? "唤醒请求超时（8000ms），检查 HA 地址与网络" : `唤醒请求失败：${redact(err?.message ?? err)}`;
+		return { ok: false, status: 502, error: { code: "wake-failed", message } };
+	}
+}
+/**
  * 判据 1（连接来源）：对端主动连到本机时，用它的来源地址 + 配对时登记的 listenPort/protocol 作为自动地址候选。
  * 写回前仍要拿旧 token 调一次 /ctl/health：200 才写，401 一律不写。
  */
@@ -2089,6 +2171,19 @@ async function getSettings() {
 }
 async function setSettings(payload) {
 	const st = ensureState();
+	// 0.7.1：面板“唤醒设置”卡是独立子键，可单独保存（不带监听字段时不触发监听重建，也不动现有字段）。
+	const wakePatch = payload?.wake && typeof payload.wake === "object" ? payload.wake : null;
+	const wakeOnly = Boolean(wakePatch) && payload?.port === undefined && payload?.bind === undefined;
+	if (wakeOnly) {
+		const wakePrev = { ...st.settings.wake };
+		const applied = applyWakePatch(st.settings.wake, wakePatch);
+		if (!applied.ok) return { ok: false, status: 400, error: applied.error };
+		if (!saveState()) {
+			st.settings.wake = wakePrev;
+			return { ok: false, status: 500, error: { code: "state-write-failed", message: `未保存：${lastSaveError || "状态文件不可写"}（${STATE_FILE}）`, details: { file: STATE_FILE, writable: false, error: lastSaveError } } };
+		}
+		return await getSettings();
+	}
 	const port = Number(payload?.port);
 	if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, status: 400, error: { code: "bad-port", message: "端口需为 1 到 65535" } };
 	const bind = String(payload?.bind || "").trim();
@@ -2114,7 +2209,10 @@ async function setSettings(payload) {
 		? { enabled: payload.lan.enabled === true, ...normalizeLanSettings({ ...st.settings.lan, ...payload.lan }) }
 		: { ...st.settings.lan };
 	lanNext.deviceNames = normalizeDeviceNames(st.settings.lan.deviceNames);
-	const next = { port, bind, protocol, maxConcurrency, autoApprove, guiPort, publicBase, publicAccess, phoneBindRealIp, trustProxyHeaders, lan: lanNext };
+	const wakeNext = { ...st.settings.wake };
+	const wakeApplied = wakePatch ? applyWakePatch(wakeNext, wakePatch) : { ok: true };
+	if (!wakeApplied.ok) return { ok: false, status: 400, error: wakeApplied.error };
+	const next = { port, bind, protocol, maxConcurrency, autoApprove, guiPort, publicBase, publicAccess, phoneBindRealIp, trustProxyHeaders, lan: lanNext, wake: wakeNext };
 	// 件19：先落盘校验，落不下去就报错回滚，不再“假保存”。
 	st.settings = { ...next };
 	if (!saveState()) {
@@ -2616,6 +2714,7 @@ async function handler(endpoint, payload) {
 		else if (endpoint === "open") result = await openNode(payload?.nodeId);
 		else if (endpoint === "reconnect") result = await reconnectNode(payload?.nodeId);
 		else if (endpoint === "probe") result = await probeNode(payload?.nodeId);
+		else if (endpoint === "wake") result = await wakeNode(payload?.nodeId);
 		else if (endpoint === "set-address") result = await setAddress(payload?.nodeId, payload);
 		else if (endpoint === "trust-check") result = await trustCheck(payload?.nodeId);
 		else if (endpoint === "trust-cert") result = await trustCert(payload?.nodeId);

@@ -9,8 +9,8 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.20.0
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.4   # 可选：横幅渲染器
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.20.1
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：横幅渲染器
 ```
 
 共享库由依赖自动带入；若希望钉住共享库版本，也可在 profile 顶层显式安装同一版本（包管理器复用顶层实装，保持单实例）。装完重启 dsh web 或在插件管理页按提示重载；客户端插件需强刷页面后生效。完整发布顺序、依赖关系与单实例约束见 [DEPENDENCIES.md](DEPENDENCIES.md)。
@@ -21,26 +21,27 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.4   # 可选：�
 - 在 dsh 0.3.0-rc.1 上，`dsh-host-compat` 的会话能力探测按宿主 loader 解析面自适应（`@deepseek-ai/dsh-session-store` 的 `Session` 优先、`@deepseek-ai/dsh-session` 回退）；`dsh-taskqueue` 的模型目录在 0.3.0 远程服务命名空间下自动回退。
 - 2026-12-15（0.3.0-rc.2 前置）：`dsh-host-compat` 0.1.48 的 `ADAPTED_HOSTS` 已含 `0.3.0-rc.2`，两个版本门控适配开关在 rc.2 上默认保持开启；r6 `agentTeams` 探测/判定对齐 0.3.x TeamService。`dsh-notify` 0.12.22 子 agent 会话标题回退 `subagent/descriptor.label` 或父会话标题，不再把整机 compat 拖成 DEGRADED；0.12.23 在 apply 后短时重探可选 agentTeams，避免重启后启动时序假阴。
 - 本批为纯兼容批：不新增功能、不改 UI 与默认值。
+- 2026-12-16：共享 UI 内核 `--pp-l0` 深浅默认改为 0%——插件页整块强调色底关闭（透出壁纸/宿主底），卡片与输入框描边、行底、界面透明度不变；功能不变。
 
 ## 可安装插件
 
 | 包 | 主要功能 | 版本 |
 |---|---|---|
-| `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.30 |
-| `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.25 |
-| `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.13 |
-| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏 | 0.6.29 |
-| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.26 |
-| `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志 | 0.4.21 |
-| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.48 |
-| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.25 |
-| `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.26 |
-| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.4 |
-| `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.23 |
-| `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.27 |
-| `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.32 |
-| `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.30 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏 | 0.20.0 |
+| `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.31 |
+| `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.26 |
+| `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.14 |
+| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏 | 0.6.30 |
+| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.27 |
+| `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志 | 0.4.22 |
+| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.49 |
+| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.7.2 |
+| `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.28 |
+| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.5 |
+| `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.24 |
+| `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.28 |
+| `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.33 |
+| `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.31 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏 | 0.20.1 |
 
 ## 共享库
 
@@ -60,7 +61,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.4   # 可选：�
 
 | 包 | 用途 | 版本 |
 |---|---|---|
-| `@ericality/dsh-auth-mfa` | 登录二次验证（MFA/TOTP）管理卡 | 0.2.29 |
+| `@ericality/dsh-auth-mfa` | 登录二次验证（MFA/TOTP）管理卡 | 0.2.30 |
 | `@ericality/dsh-memory-curator` | 记忆服务夜间整理：去重合并、消矛盾、抽查、历史会话补录与实体图重建（host-only，判重从严 + 事实保全 + 先写后删） | 0.4.21 |
 
 ## 已废弃
