@@ -1,4 +1,10 @@
 # 更新日志
+## 0.12.23 Agent Teams 启动时序误报修复（2026-12-15）
+
+### 修复
+- **启动时序假阴（遗留 270）**：生产重启后 notify 的 apply 期探测可能早于 agentTeams 服务就绪，把可选 agentTeams 写成「未接入」并长期留在状态面板（功能不受影响，但需热重载 notify 才清）。现若唯一缺的是可选 agentTeams，在 apply 后按 1.2s / 3s / 7s 重探；服务就绪即刷新分片与聚合（状态 OK、note 去掉该句），始终缺失则保持原 note。无新增能力键、无 UI 变化、默认行为不变。
+- 判据：evidence/2026-12-15-三端适配与rc2首批/probes/notify-agentteams-boot-retry-test.mjs（桩宿主：首探缺 agentTeams → 后探就绪 ⇒ 第二次 report 为 OK 且 note 不含该句；前像 0.12.22 不重探必红）；回归 notify-subagent-title-test 16/0、notify-agentteams-test 26/0。
+
 ## 0.12.22 子 agent 标题兜底与 Agent Teams 判定恢复（2026-12-15）
 
 ### 修复

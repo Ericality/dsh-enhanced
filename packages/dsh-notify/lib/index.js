@@ -3584,7 +3584,7 @@ export async function apply(ctx, config) {
 	const capBlocked = capBlockedProbe ?? capMissing.filter((k) => BLOCKING.includes(k));
 	// v0.11.8（2026-12-01 独立性修复）：`agentTeams` 服务只在装了官方 agent-team 组合包的 profile 里才有；
 	// 缺它只停"团队成员判定"（已回退 subagent.done），属**可选接入**而非能力故障 ⇒ 不计 missing、不判降级，
-	// note 如实注明；装了组合包并重启后自动恢复（本判定只在 apply 期做一次，与宿主组合一致）。
+	// note 如实注明；装了组合包并重启后自动恢复。0.12.23 起若唯一缺的是可选 agentTeams，apply 后短暂重探，避免启动时序假阴。
 	let agentTeamsOptional = false;
 	if (capMissing.length === 1 && capMissing[0] === "agentTeams" && capBlocked.length === 0) {
 		agentTeamsOptional = true;
@@ -3593,11 +3593,39 @@ export async function apply(ctx, config) {
 	}
 	let capState = capStateProbe ?? (capBlocked.length ? "BLOCKED" : (capMissing.length ? "DEGRADED" : "OK"));
 	const capNote = capState === "OK" ? "" : "缺 eventTypeRegistry ⇒ 总结横幅停用(写未注册类型会让会话无法加载) · 缺 sessionAppend ⇒ 横幅不注入(外部推送照发) · 缺 rpcHandle ⇒ /notify-hub 设置卡停用(推送按已存配置继续) · 缺 commands ⇒ /notify-test 不可用 · 缺 sessionEvents ⇒ 会话标题/提问读取面停用(标题如实降级为会话短 id，不静默)";
-	const finalNote = (capBlocked.length ? `${capNote}${capNote ? " ｜ " : ""}路径级阻断(仅停该能力对应路径): ${capBlocked.join(", ")}` : capNote) + (agentTeamsOptional ? `${capBlocked.length || capNote ? " ｜ " : ""}Agent Teams 服务未接入（可选）：团队成员判定回退 subagent.done，外部推送与横幅不受影响` : "") + (readySubState !== "absent" ? `${capNote || agentTeamsOptional ? " ｜ " : ""}就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}` : ""); // 阻断清单＋可选接入＋就绪订阅状态并入面板文案
+	let finalNote = (capBlocked.length ? `${capNote}${capNote ? " ｜ " : ""}路径级阻断(仅停该能力对应路径): ${capBlocked.join(", ")}` : capNote) + (agentTeamsOptional ? `${capBlocked.length || capNote ? " ｜ " : ""}Agent Teams 服务未接入（可选）：团队成员判定回退 subagent.done，外部推送与横幅不受影响` : "") + (readySubState !== "absent" ? `${capNote || agentTeamsOptional ? " ｜ " : ""}就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}` : ""); // 阻断清单＋可选接入＋就绪订阅状态并入面板文案
 	if (capState !== "OK") ctx.logger?.warn?.(`dsh-notify: 适配状态 ${capState} — 缺能力 [${capMissing.join(", ")}] 阻断 [${capBlocked.join(", ")}]; ${finalNote}`);
 	const capEntry = { id: PLUGIN_ID, version: PLUGIN_VERSION, state: capState, missing: capMissing, blocked: capBlocked, note: finalNote };
 	const reporter = typeof compat?.report === "function" ? compat : (typeof seams?.report === "function" ? seams : null);
 	if (reporter) { try { reporter.report(capEntry); } catch { writeShard(ctx, capEntry); } } else writeShard(ctx, capEntry);
+	// 0.12.23（遗留 270）：apply 期探测可能早于 agentTeams 服务就绪（2026-12-15 重启首测实证），
+	// 若唯一缺的是可选 agentTeams，稍后重探；服务就绪则刷新分片/聚合，避免面板在下次重启后长期假报。
+	// 服务始终缺失（未装 agent-team 组合包）时保持初始 note，行为与旧版一致。
+	if (agentTeamsOptional && prober) {
+		const retryDelays = [1200, 3000, 7000];
+		const retry = (attempt) => {
+			if (attempt >= retryDelays.length) return;
+			const timer = setTimeout(() => {
+				try {
+					const r = prober.probe(REQUIRES, PLUGIN_ID, PLUGIN_VERSION, ctx, BLOCKING);
+					const miss = Array.isArray(r?.missing) ? r.missing.filter((k) => REQUIRES.includes(k)) : [];
+					const blk = Array.isArray(r?.blocked) ? r.blocked.filter((k) => REQUIRES.includes(k)) : [];
+					if (r?.state === "OK" && miss.length === 0 && blk.length === 0) {
+						const note = readySubState !== "absent" ? `就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}` : "";
+						const entry = { ...capEntry, state: "OK", missing: [], blocked: [], note };
+						capEntry.state = "OK"; capEntry.missing = []; capEntry.blocked = []; capEntry.note = note;
+						finalNote = note;
+						try { ctx.logger?.info?.("dsh-notify: agentTeams 已就绪 → 状态分片已刷新"); } catch { /* ignore */ }
+						try { if (reporter) reporter.report(entry); else writeShard(ctx, entry); } catch { /* ignore */ }
+						return;
+					}
+				} catch { /* 单次重探异常 → 继续下一次 */ }
+				retry(attempt + 1);
+			}, retryDelays[attempt]);
+			try { ctx.effect?.(() => () => clearTimeout(timer), `dsh-notify.agentTeamsRetry.${attempt}`); } catch { /* 旧 ctx 无 effect */ }
+		};
+		retry(0);
+	}
 	// RD-37: reconcile 动态加载失败时的降级上报 (§4.10 report) —— state 只降不升 (OK ⇒ DEGRADED)；
 	// `reason` 是 additive 元信息 (host-compat 只持久化 §5 分片 8 键) ⇒ 同时写进 note 以便面板可读。
 	reportDegraded = (reason) => {

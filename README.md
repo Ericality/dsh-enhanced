@@ -19,7 +19,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.3   # 可选：�
 
 - 2026-12-14 批（0.3.0-rc.1 兼容版）：全部包同时支持 **dsh 0.2.2-rc.5 与 dsh 0.3.0-rc.1**，`engines.dsh`、`peerDependencies` 与 `dshCompat.host` 均为双口径声明；cordis `~4.1.0 || ~4.2.0`、dsh-tools `0.2.2-rc.1 || 0.3.0-rc.1`。
 - 在 dsh 0.3.0-rc.1 上，`dsh-host-compat` 的会话能力探测按宿主 loader 解析面自适应（`@deepseek-ai/dsh-session-store` 的 `Session` 优先、`@deepseek-ai/dsh-session` 回退）；`dsh-taskqueue` 的模型目录在 0.3.0 远程服务命名空间下自动回退。
-- 2026-12-15（0.3.0-rc.2 前置）：`dsh-host-compat` 0.1.48 的 `ADAPTED_HOSTS` 已含 `0.3.0-rc.2`，两个版本门控适配开关在 rc.2 上默认保持开启；r6 `agentTeams` 探测/判定对齐 0.3.x TeamService。`dsh-notify` 0.12.22 子 agent 会话标题回退 `subagent/descriptor.label` 或父会话标题，不再把整机 compat 拖成 DEGRADED。
+- 2026-12-15（0.3.0-rc.2 前置）：`dsh-host-compat` 0.1.48 的 `ADAPTED_HOSTS` 已含 `0.3.0-rc.2`，两个版本门控适配开关在 rc.2 上默认保持开启；r6 `agentTeams` 探测/判定对齐 0.3.x TeamService。`dsh-notify` 0.12.22 子 agent 会话标题回退 `subagent/descriptor.label` 或父会话标题，不再把整机 compat 拖成 DEGRADED；0.12.23 在 apply 后短时重探可选 agentTeams，避免重启后启动时序假阴。
 - 本批为纯兼容批：不新增功能、不改 UI 与默认值。
 
 ## 可安装插件
@@ -36,7 +36,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.3   # 可选：�
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.25 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.26 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.3 |
-| `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.22 |
+| `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.23 |
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.27 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.32 |
 | `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.30 |
