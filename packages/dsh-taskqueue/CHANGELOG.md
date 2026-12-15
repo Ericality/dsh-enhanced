@@ -1,4 +1,8 @@
 # 更新日志
+## 0.20.0 空 turn 转正 / 入队明确反馈 / 自动任务会话重命名提示（2026-12-15，#423 第3项后续）：blank 入队确认 turn 改为空 turn（仅 `turn/start`+`turn/end`，不调模型/0 token；preset 级 `time-context` 用入队/claim 时重排 C1 handler 到 pre-step 最外层压住）；客户端新增零 token ack（成功绿「已入队 #N · 等低谷时段派发」/失败琥珀「入队失败 · 已按正常发送（高峰价）」、发送失败红；回退只发一次、非高峰不误报）；入队横幅标题/首行明确「已入队 · 不是发送失败」；`renameHintPolicy=newSessionFirst` 扩到入队转正/ownSession 自动任务会话首次派发（`isAutoSessionFirstDispatch`；已有会话/第二条/重复后续不追加；诊断不再被 60s 桶吞）；`AGENTS.md` 会话标题自动更新规则；配套 notice-banner 0.12.4。含 0.19.0 图片附件编辑/待办口径/取消文案。
+
+## 0.19.0 图片附件编辑与待办口径（2026-12-15，#423）：图片附件支持编辑增删 —— `/queue edit` 新增可选 `attachments` 全量列表（`{type,keep:<原下标>}` 保留原附件、`{type:"image",mediaType,data,name?}` 新增；`[]` 清空；不传 = 不改附件）；面板编辑表单回填原附件（标「已有」可移除）、支持选择/拖拽/粘贴新增，保存按全量列表提交；越界/重复 keep、keep+data 混用回 bad-request，缺附件能力回 attachment-unavailable，编辑回包 additive 增 `attachmentCount`。待办口径：没有指定派发日期与条件的 pending 任务即待办，不算排队任务 —— list 行增 `todo`、待办行 `statusText=待办`/`whenText=未设下发条件`，响应增 `todoCount`/`queuedCount`；排队计数、列表、横幅、`/queue list`、`queue_list` 把待办单列；面板状态条增「待办」、筛选增「待办」、分区拆为排队任务/待办/已派发（已派发不再混在排队里）、会话面板分栏增「待办」一行；notice-banner 队列卡同步显示待办标签/编号/计数（0.12.4）。取消按钮文案区分：行按钮「取消任务」、编辑按钮「取消编辑」、新建弹层「取消新建」、确认「确认取消任务」。顺带修：`/queue add` 取号改 `nextTaskId`（只有待办时旧写法会算出 0）。状态文件 schemaVersion 不升；旧任务无新字段按原行为读。
+
 ## 0.18.6 会话面板分栏（2026-12-14）：客户端向官方 0.3.0 会话面板注册「任务队列」静态分栏（conversation.session.panel.section，id=taskqueue、order=130），三行读数＝排队等待／已派发／历史任务；数据走既有队列自有 RPC（queue/list），分栏仅在面板打开时挂载并 30s 轮询，无任务时不渲染；最小案不带停止/派发动作；VM 真实 0.3.0 宿主验证 pageerror 0。
 
 ## 0.18.5 面板新建会话目标任务工作目录修复（2026-12-14）：面板新建任务的默认目标（新建并复用 / 每次派发新建）任务 cwd 不再固定取宿主 process.cwd() —— DSH Desktop 壳以 profile 目录作宿主子进程 cwd，任务会话会落未分组、运行目录与工作区规则也错；现改为优先取入队会话工作目录，取不到再回退唯一注册工作区路径，最后才回落宿主 cwd；多工作区且无会话线索时不猜、保持旧行为；指定会话目标与绑定会话路径不变，engines.dsh 与 peer 范围不变。

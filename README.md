@@ -9,8 +9,8 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.18.6
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.3   # 可选：横幅渲染器
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.20.0
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.4   # 可选：横幅渲染器
 ```
 
 共享库由依赖自动带入；若希望钉住共享库版本，也可在 profile 顶层显式安装同一版本（包管理器复用顶层实装，保持单实例）。装完重启 dsh web 或在插件管理页按提示重载；客户端插件需强刷页面后生效。完整发布顺序、依赖关系与单实例约束见 [DEPENDENCIES.md](DEPENDENCIES.md)。
@@ -35,12 +35,12 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.3   # 可选：�
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.48 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.6.25 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.26 |
-| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.3 |
+| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.4 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.23 |
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.27 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.32 |
 | `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.30 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；运行期启动标识四层回退（宿主代号到 /proc/1 到 pid 加启动时刻）；官方会话面板新增队列分栏 | 0.18.6 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏 | 0.20.0 |
 
 ## 共享库
 

@@ -129,10 +129,33 @@ window.__ModuleLoader__.load({
 			atPickerConfirm: "确定",
 			atPickerCancel: "取消",
 			renameHintTitle: "末尾重命名提示",
-			renameHintOn: "开（仅新建会话的第一条派发）",
+			renameHintOn: "开（任务新建/转正会话的第一条派发）",
 			renameHintOff: "关（默认，不追加）",
-			renameHintAria: "末尾重命名提示开关：开 = 只有新建会话的第一条派发在末尾追加重命名提示；关（默认）= 任何派发都不追加",
-			renameHintHint: "默认关：派发消息不追加全局结尾文案（默认即「请用 session_rename 重命名会话」提示）。开启后仅当任务新建了会话、且是该会话的第一条派发时追加；绑定已有会话、对话中入队的任务不追加。全局/类型级结尾文案统一受本开关控制；只有创建任务时手动覆写的任务级结尾文案优先级更高、照常派发。",
+			renameHintAria: "末尾重命名提示开关：开 = 任务新建的会话（含入队时新建/确认转正、专属会话、new_once/new_each 首次）第一条派发在末尾追加重命名提示；关（默认）= 任何派发都不追加",
+			renameHintHint: "默认关：派发消息不追加全局结尾文案（默认即「请按会话内容更新会话标题」提示）。开启后：任务新建的会话——含入队时新建/确认转正、专属会话、new_once/new_each 首次——在第一条派发追加；已有用户会话、同会话后续派发/重复任务后续不追加。全局/类型级结尾文案统一受本开关控制；创建任务时手动覆写的任务级结尾文案优先级更高、照常派发。",
+			// v0.19.x（#423 §4.2 入队明确反馈）：发送后立即 ack（零模型/零 token；自绘 toast）
+			"ack.queuedTitle": "已入队 #%s · %s",
+			"ack.queuedTitleNoId": "已入队 · %s",
+			"ack.queuedWhenOffpeak": "等低谷时段派发",
+			"ack.queuedWhenAt": "定时派发",
+			"ack.queuedWhenRestart": "重启后派发",
+			"ack.queuedDetail": "已保存，不是发送失败；到点自动派发，无需在对话里等回复",
+			"ack.enqueueFailedTitle": "入队失败 · 已按正常发送（高峰价）",
+			"ack.enqueueFailedDetail": "原因：%s；已改走普通发送，请等待回复",
+			"ack.capabilityFailedTitle": "错峰状态不可用 · 已按正常发送",
+			"ack.capabilityFailedDetail": "原因：%s；无法确认是否已入队，已按普通消息发送，请留意是否收到回复",
+			"ack.attachFailedTitle": "附件未入队 · 已按正常发送（高峰价）",
+			"ack.attachFailedDetail": "原因：%s；已改走普通发送，请等待回复",
+			"ack.attachReasonSerialize": "图片序列化失败",
+			"ack.attachReasonNonImage": "含非图片附件（文件不能随任务入队）",
+			"ack.attachReasonNoSerialize": "宿主不支持附件序列化",
+			"ack.attachReasonPromptLayer": "当前入口不支持附件入队",
+			"ack.capabilityUnavailable": "错峰能力不可用",
+			"ack.capabilityStatusUnavailable": "错峰状态读取失败",
+			"ack.sendFailedTitle": "发送失败",
+			"ack.sendFailedDetail": "原因：%s；消息未发送，请重试",
+			"ack.unknownReason": "未知错误",
+			"ack.closeLabel": "关闭提示",
 			// ★批4 ②（`#A294` 用户裁「可以常显 放到设置里面」）：时段口径行**常显** —— 健康时也显示，
 			//   受限/未知时点名受限项 ＋「当前保守按高峰处理」（禁静默、禁"报 OK 而功能坏"）。
 			tierOk: "时段口径：正常 · %s",
@@ -214,10 +237,33 @@ window.__ModuleLoader__.load({
 			atPickerConfirm: "OK",
 			atPickerCancel: "Cancel",
 			renameHintTitle: "Trailing rename hint",
-			renameHintOn: "On (first dispatch of a new session only)",
+			renameHintOn: "On (first dispatch of a task-created session)",
 			renameHintOff: "Off (default, append nothing)",
-			renameHintAria: "Trailing rename-hint switch: on = append the rename hint only to the first dispatch of a newly created session; off (default) = never append",
-			renameHintHint: "Off by default: dispatched messages do not append the global suffix (by default the \"use session_rename to rename this session\" hint). When on, it is appended only when the task created the session and this is that session\'s first dispatch. Tasks bound to existing sessions and tasks queued during a conversation are not affected. Global/type-level suffixes are governed by this switch; only a per-task suffix override (written when the task is created) takes precedence and is always dispatched.",
+			renameHintAria: "Trailing rename-hint switch: on = append the rename hint only to the first dispatch of a session created by a task (enqueue-time new/confirmed, dedicated sessions, first new_once/new_each); off (default) = never append",
+			renameHintHint: "Off by default: dispatched messages do not append the global suffix (the \"update the session title from current content\" hint). When on, it is appended only to the first dispatch of a task-created session (enqueue-time new/confirmed sessions, dedicated sessions, first new_once/new_each dispatch). Existing user sessions and later dispatches/repeats in the same session are not affected. Global/type-level suffixes are governed by this switch; a per-task suffix override (written when the task is created) takes precedence and is always dispatched.",
+			// v0.19.x (#423 §4.2): immediate queue ack (zero model / zero token, self-drawn toast)
+			"ack.queuedTitle": "Queued #%s · %s",
+			"ack.queuedTitleNoId": "Queued · %s",
+			"ack.queuedWhenOffpeak": "dispatches off-peak",
+			"ack.queuedWhenAt": "dispatches at the scheduled time",
+			"ack.queuedWhenRestart": "dispatches after restart",
+			"ack.queuedDetail": "Saved — not a send failure; it will dispatch automatically, no reply is coming here",
+			"ack.enqueueFailedTitle": "Queue failed · sent normally (peak pricing)",
+			"ack.enqueueFailedDetail": "Reason: %s; sent as a normal message, wait for the reply",
+			"ack.capabilityFailedTitle": "Off-peak status unavailable · sent normally",
+			"ack.capabilityFailedDetail": "Reason: %s; could not confirm whether it was queued, sent as a normal message — watch for a reply",
+			"ack.attachFailedTitle": "Attachment not queued · sent normally (peak pricing)",
+			"ack.attachFailedDetail": "Reason: %s; sent as a normal message, wait for the reply",
+			"ack.attachReasonSerialize": "image serialization failed",
+			"ack.attachReasonNonImage": "non-image attachment (files cannot be queued)",
+			"ack.attachReasonNoSerialize": "host does not support attachment serialization",
+			"ack.attachReasonPromptLayer": "this entry does not support queued attachments",
+			"ack.capabilityUnavailable": "off-peak capability unavailable",
+			"ack.capabilityStatusUnavailable": "failed to read off-peak status",
+			"ack.sendFailedTitle": "Send failed",
+			"ack.sendFailedDetail": "Reason: %s; message not sent, please retry",
+			"ack.unknownReason": "unknown error",
+			"ack.closeLabel": "Dismiss",
 			tierOk: "Hours: normal · %s",
 			tierDegraded: "Hours unknown; treated as peak for now (limited: %s)",
 			tierMissing: "Hours unknown; treated as peak for now (cost-tier not loaded: %s)",
@@ -609,6 +655,20 @@ window.__ModuleLoader__.load({
 			".dsh-tq-attach-drop{position:relative;border-radius:10px;transition:box-shadow .15s}",
 			".dsh-tq-attach-drop[data-drag=\"on\"]{box-shadow:0 0 0 2px var(--lp-accent,#4176e6), inset 0 0 0 9999px rgba(65,118,230,.06)}",
 			".dsh-tq-attach-drop[data-drag=\"on\"]:after{content:attr(data-drop-text);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(65,118,230,.10);color:var(--dsw-alias-label-primary);font-size:13px;pointer-events:none}",
+			// v0.19.x（#423 §4.2 入队明确反馈）：对话内即时 ack toast（自绘 DOM；0.2.2/0.3.0 同稳、零模型）
+			".dsh-tq-ack{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:3000;display:none;align-items:flex-start;gap:9px;max-width:min(560px,calc(100vw - 24px));box-sizing:border-box;background:rgba(17,23,34,.96);color:#eef2f8;border:1px solid rgba(255,255,255,.14);border-left:4px solid #34d399;border-radius:12px;padding:10px 12px;box-shadow:0 10px 34px rgba(0,0,0,.32);font-size:13px;line-height:1.5;text-align:left}",
+			".dsh-tq-ack[data-tone=\"warn\"]{border-left-color:#f59e0b}",
+			".dsh-tq-ack[data-tone=\"err\"]{border-left-color:#ef4444}",
+			".dsh-tq-ack-icon{flex:none;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:#34d399;color:#052e1b;margin-top:1px}",
+			".dsh-tq-ack[data-tone=\"warn\"] .dsh-tq-ack-icon{background:#f59e0b;color:#3b2200}",
+			".dsh-tq-ack[data-tone=\"err\"] .dsh-tq-ack-icon{background:#ef4444;color:#fff}",
+			".dsh-tq-ack-body{flex:1 1 auto;min-width:0}",
+			".dsh-tq-ack-title{font-weight:700;font-size:13px;line-height:19px;word-break:break-word}",
+			".dsh-tq-ack-detail{font-size:12px;line-height:17px;color:#cbd5e1;margin-top:2px;word-break:break-word}",
+			".dsh-tq-ack-close{flex:none;border:0;background:transparent;color:#94a3b8;font-size:16px;line-height:1;cursor:pointer;padding:2px 4px;margin:-2px -2px 0 0;border-radius:6px}",
+			".dsh-tq-ack-close:hover{color:#fff;background:rgba(255,255,255,.10)}",
+			".dsh-tq-ack-close:focus-visible{outline:2px solid #7aaaff;outline-offset:1px}",
+			"@media (max-width:480px){.dsh-tq-ack{top:56px;left:8px;right:8px;transform:none;max-width:none;padding:8px 10px;gap:7px}.dsh-tq-ack-title{font-size:12.5px;line-height:18px}.dsh-tq-ack-detail{font-size:11.5px;line-height:16px}}",
 		].join("");
 
 		function injectCss() {
@@ -789,6 +849,18 @@ window.__ModuleLoader__.load({
 		//     b) 药丸渲染时用 useSession hook / 槽 inject 工厂第一参(会话 id) 捕获实例;
 		//     c) `window.__dshTaskqueueDebug` + /queue RPC diag (无浏览器控制台也能远程确认是否装上)。
 		var patchedPromptProtos = new WeakSet();
+		// v0.19.x（#423 §4.2）：sendSession 入队失败回退 origSend 时登记 session ⇒ prompt 层不再二次拦截
+		//   （避免 add 被发两次与双份失败 ack；回退结束即删除）。
+		var fallbackSessions = new WeakSet();
+		var fallbackIds = new Set();
+		function markFallback(session) {
+			try { if (session) fallbackSessions.add(session); } catch (e) { /* ignore */ }
+			try { var sid = session && (session.sessionId || session.id); if (sid) fallbackIds.add(String(sid)); } catch (e2) { /* ignore */ }
+		}
+		function unmarkFallback(session) {
+			try { if (session) fallbackSessions.delete(session); } catch (e) { /* ignore */ }
+			try { var sid = session && (session.sessionId || session.id); if (sid) fallbackIds.delete(String(sid)); } catch (e2) { /* ignore */ }
+		}
 		// controller 绑定键: 放在被包装原型的标记属性上 (每次 apply 重新指向当前 controller,
 		// 避免插件热重载/重复 apply 后旧 controller 的 60s 状态缓存残留)
 		var CTL_KEY = "__dshTaskqueueOffpeakCtl";
@@ -853,6 +925,153 @@ window.__ModuleLoader__.load({
 				else if (controller && typeof controller.report === "function") controller.report(event, detail || {});
 			} catch (e) { /* 诊断不影响功能 */ }
 		}
+		// ---------- v0.19.x（#423 §4.2 入队明确反馈）：零模型/零 token 的自绘 ack ----------
+		// 目标：发送后立刻让用户知道「已入队 / 入队失败已转普通发送 / 发送失败」；不依赖宿主 Toast primitives
+		//   （0.2.2 与 0.3.0 两代都稳、不新增跨包契约），只改客户端 DOM + 注入样式。
+		//   成功=绿（已入队 #N · 何时派发），失败=琥珀（入队失败，已按正常发送）/ 红（发送失败），标题与颜色都可区分。
+		var ackT = null; // apply 里绑定 ctx.locale.bind(NS)；未绑定（离线 harness）时回落 zh 词典
+		var ackState = { key: "", at: 0, timer: null };
+		var ACK_DEDUPE_MS = 1500;
+		function ackStr(key, a, b) {
+			var s = "";
+			try { if (typeof ackT === "function") s = ackT(key); } catch (e) { s = ""; }
+			if (!s || s === key) { try { s = zh[key] || key; } catch (e2) { s = key; } }
+			if (a !== undefined && a !== null) { s = s.replace("%s", String(a)); if (b !== undefined && b !== null) s = s.replace("%s", String(b)); }
+			return s;
+		}
+		function ackReason(err) {
+			try {
+				if (!err) return ackStr("ack.unknownReason");
+				var msg = typeof err === "string" ? err : (err.message || err.code || "");
+				msg = String(msg || "").replace(/\s+/g, " ").trim();
+				// 不把凭据/令牌写进用户可见 ack（error.message 一般不含；再兜一层）
+				msg = msg.replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer ***")
+					.replace(/\bsk-[A-Za-z0-9_\-]{8,}\b/g, "sk-***")
+					.replace(/((?:token|api[_-]?key|authorization|password|secret)\s*[:=]\s*)[^\s,;"']+/gi, "$1***");
+				return msg ? msg.slice(0, 120) : ackStr("ack.unknownReason");
+			} catch (e) { return ackStr("ack.unknownReason"); }
+		}
+		/** 上次已知状态是否处于「开 + 高峰」——只在此时 mode.get 偶发失败才提示状态不可用，避免非高峰误报 */
+		function lastKnownInterceptOn(ctl) {
+			try {
+				var st = ctl && ctl.store && typeof ctl.store.getSnapshot === "function" ? ctl.store.getSnapshot() : null;
+				return !!(st && st.enabled === true && st.peak === true);
+			} catch (e) { return false; }
+		}
+		function ensureAckEl() {
+			try {
+				if (typeof document === "undefined" || !document.body) return null;
+				var el = document.getElementById("dsh-taskqueue-ack");
+				if (el) return el;
+				el = document.createElement("div");
+				el.id = "dsh-taskqueue-ack";
+				el.className = "dsh-tq-ack";
+				el.setAttribute("data-tq-ack", "ok");
+				el.setAttribute("data-tone", "ok");
+				el.setAttribute("role", "status");
+				el.setAttribute("aria-live", "polite");
+				el.setAttribute("aria-atomic", "true");
+				var icon = document.createElement("span");
+				icon.className = "dsh-tq-ack-icon";
+				icon.setAttribute("aria-hidden", "true");
+				var bodyEl = document.createElement("div");
+				bodyEl.className = "dsh-tq-ack-body";
+				var titleEl = document.createElement("div");
+				titleEl.className = "dsh-tq-ack-title";
+				var detailEl = document.createElement("div");
+				detailEl.className = "dsh-tq-ack-detail";
+				bodyEl.appendChild(titleEl);
+				bodyEl.appendChild(detailEl);
+				var closeBtn = document.createElement("button");
+				closeBtn.type = "button";
+				closeBtn.className = "dsh-tq-ack-close";
+				closeBtn.setAttribute("aria-label", ackStr("ack.closeLabel"));
+				closeBtn.textContent = "×";
+				closeBtn.addEventListener("click", function () { hideAck(); });
+				el.appendChild(icon);
+				el.appendChild(bodyEl);
+				el.appendChild(closeBtn);
+				(document.body || document.documentElement).appendChild(el);
+				return el;
+			} catch (e) { return null; }
+		}
+		function hideAck() {
+			try {
+				if (ackState.timer) { clearTimeout(ackState.timer); ackState.timer = null; }
+				var el = document.getElementById("dsh-taskqueue-ack");
+				if (el) el.style.display = "none";
+				ackState.key = "";
+			} catch (e) { /* ignore */ }
+		}
+		/**
+		 * @param {"ok"|"warn"|"err"} tone 成功/回退/发送失败（颜色 + 图标 + role 同时区分）
+		 * @param {string} title 标题（必须以「已入队 / 入队失败 / 发送失败」等结论词开头）
+		 * @param {string} detail 副行（原因/后续动作）
+		 * @param {{ms?:number,taskId?:number}} [opts]
+		 */
+		function showAck(tone, title, detail, opts) {
+			try {
+				var t = tone === "warn" || tone === "err" ? tone : "ok";
+				var key = t + "|" + title + "|" + (detail || "");
+				var now = Date.now();
+				if (ackState.key === key && now - ackState.at < ACK_DEDUPE_MS) return;
+				ackState.key = key;
+				ackState.at = now;
+				// 先落诊断镜像（无 DOM 的离线 harness 也能读 lastAck 判据），再管 DOM 展示
+				try { debugState.lastAck = { tone: t, title: title, detail: detail || "", at: now, taskId: (opts && opts.taskId) !== undefined ? opts.taskId : null }; } catch (e2) { /* ignore */ }
+				var el = ensureAckEl();
+				if (!el) return;
+				el.setAttribute("data-tone", t);
+				el.setAttribute("data-tq-ack", t);
+				el.setAttribute("role", t === "ok" ? "status" : "alert");
+				el.setAttribute("aria-live", t === "ok" ? "polite" : "assertive");
+				var icon = el.querySelector(".dsh-tq-ack-icon");
+				if (icon) icon.textContent = t === "ok" ? "✓" : t === "warn" ? "!" : "✕";
+				var titleEl = el.querySelector(".dsh-tq-ack-title");
+				if (titleEl) titleEl.textContent = title;
+				var detailEl = el.querySelector(".dsh-tq-ack-detail");
+				if (detailEl) { detailEl.textContent = detail || ""; detailEl.style.display = detail ? "" : "none"; }
+				el.style.display = "flex";
+				if (ackState.timer) clearTimeout(ackState.timer);
+				ackState.timer = setTimeout(function () { hideAck(); }, (opts && opts.ms) || (t === "ok" ? 8000 : 12000));
+			} catch (e) { /* ack 失败绝不影响发送 */ }
+		}
+		function ackQueued(value) {
+			var id = value && value.id;
+			var whenRaw = String((value && value.when) || "");
+			var whenShort = /低谷/.test(whenRaw) ? ackStr("ack.queuedWhenOffpeak")
+				: /重启/.test(whenRaw) ? ackStr("ack.queuedWhenRestart")
+					: /于 |定时/.test(whenRaw) ? ackStr("ack.queuedWhenAt")
+						: ackStr("ack.queuedWhenOffpeak");
+			var title = (id === undefined || id === null)
+				? ackStr("ack.queuedTitleNoId", whenShort)
+				: ackStr("ack.queuedTitle", id, whenShort);
+			showAck("ok", title, ackStr("ack.queuedDetail"), { ms: 8000, taskId: id });
+		}
+		function ackEnqueueFailed(reason) {
+			showAck("warn", ackStr("ack.enqueueFailedTitle"), ackStr("ack.enqueueFailedDetail", reason || ackStr("ack.unknownReason")), { ms: 12000 });
+		}
+		function ackCapabilityFailed(reason) {
+			showAck("warn", ackStr("ack.capabilityFailedTitle"), ackStr("ack.capabilityFailedDetail", reason || ackStr("ack.capabilityStatusUnavailable")), { ms: 12000 });
+		}
+		function ackAttachFailed(reason) {
+			showAck("warn", ackStr("ack.attachFailedTitle"), ackStr("ack.attachFailedDetail", reason || ackStr("ack.attachReasonSerialize")), { ms: 12000 });
+		}
+		function ackSendFailed(reason) {
+			showAck("err", ackStr("ack.sendFailedTitle"), ackStr("ack.sendFailedDetail", reason || ackStr("ack.unknownReason")), { ms: 12000 });
+		}
+		/** 回退正常发送前的统一失败 ack（按失败类型选标题/原因，不静默） */
+		function notifyFallback(fb) {
+			if (!fb) return;
+			if (fb.kind === "attach") ackAttachFailed(fb.reason);
+			else if (fb.kind === "capability") ackCapabilityFailed(fb.reason);
+			else ackEnqueueFailed(fb.reason);
+		}
+		function attachSkipReason(why) {
+			if (why === "non-image") return ackStr("ack.attachReasonNonImage");
+			if (why === "no-serialize") return ackStr("ack.attachReasonNoSerialize");
+			return ackStr("ack.attachReasonSerialize");
+		}
 		/** 取会话实例: sessions 服务优先 (不依赖是否已渲染), 兜底用槽位捕获到的实例 */
 		function acquireSession(ctx, sessionId, fallback) {
 			var sessions = ctx.get("sessions");
@@ -899,35 +1118,64 @@ window.__ModuleLoader__.load({
 			if (!patchedPromptProtos.has(proto)) {
 				var origPrompt = proto.prompt;
 				proto.prompt = async function (content, mode, signal, requestId) {
+					// v0.19.x（#423 §4.2）：sendSession 入队失败回退 origSend 期间跳过拦截（防二次 add / 重复 ack）
+					try {
+						var fbSid = this && (this.sessionId || this.id);
+						if (fallbackSessions.has(this) || (fbSid && fallbackIds.has(String(fbSid)))) return origPrompt.call(this, content, mode, signal, requestId);
+					} catch (e0) { /* ignore */ }
 					var ctl = this[CTL_KEY];
+					var fallbackReason = null; // {kind:"enqueue"|"capability"|"attach", reason}
+					var attemptIntercept = false; // 是否确实进入入队尝试（决定 catch 时是否报“入队失败”，避免非高峰误报）
 					try {
 						// 只拦截: 开关开 + 高峰 + 纯文本 (无图片) + 非空 + 本会话未豁免
-						var status = ctl ? await ctl.getStatus() : null;
-						if (status && status.enabled === true && status.peak === true) {
-							var parts = Array.isArray(content) ? content : [];
-							// v0.18.0：任何非文本块（image/file）都不进"纯文本入队"，原样放行给宿主（避免附件被静默丢弃）
-							var hasAttachment = parts.some(function (p) { return p && p.type !== "text"; });
-							var text = parts.filter(function (p) { return p && p.type === "text" && typeof p.text === "string"; })
-								.map(function (p) { return p.text; }).join("").trim();
-							var sessionId = this && (this.sessionId || this.id);
-							if (!hasAttachment && text !== "" && sessionId) {
-								// v0.8.0: 豁免会话 (服务端持久化 exempt map) 高峰照常发送
-								var exempt = !!(status.exempt && status.exempt[sessionId] === true);
-								if (!exempt) {
-									var res = await ctl.addTask(text, sessionId);
-									if (res && res.ok) {
-										// engaged = 服务端把该 blank 会话转正了 (发了确认 turn, 防 GUI 复用新会话导致串台)
-										diag(ctl, "hit.queued", { sessionId: sessionId, chars: text.length, debug: status.debug, taskId: res.value && res.value.id, engaged: !!(res.value && res.value.engaged) });
-										// 模拟 prompt 成功 (composer 清空输入框; 队列横幅由服务端注入, 消息不进 LLM)
-										return { ok: true, value: { accepted: true } };
+						if (ctl) {
+							var status = null;
+							try { status = await ctl.getStatus(); } catch (eS) { status = null; }
+							if (!status) {
+								// v0.19.x：状态读不到时只有「上次已知为开+高峰」才提示中性“错峰状态不可用”；否则静默透传（不误报）
+								if (lastKnownInterceptOn(ctl)) fallbackReason = { kind: "capability", reason: ackStr("ack.capabilityStatusUnavailable") };
+							} else if (status.enabled === true && status.peak === true) {
+								var parts = Array.isArray(content) ? content : [];
+								// v0.18.0：任何非文本块（image/file）都不进"纯文本入队"，原样放行给宿主（避免附件被静默丢弃）
+								var hasAttachment = parts.some(function (p) { return p && p.type !== "text"; });
+								var text = parts.filter(function (p) { return p && p.type === "text" && typeof p.text === "string"; })
+									.map(function (p) { return p.text; }).join("").trim();
+								var sessionId = this && (this.sessionId || this.id);
+								if (hasAttachment) {
+									// v0.19.x：附件不能经 prompt 层入队 ⇒ 明确告知已按正常发送（不静默）
+									fallbackReason = { kind: "attach", reason: ackStr("ack.attachReasonPromptLayer") };
+								} else if (text !== "" && sessionId) {
+									// v0.8.0: 豁免会话 (服务端持久化 exempt map) 高峰照常发送
+									var exempt = !!(status.exempt && status.exempt[sessionId] === true);
+									if (!exempt) {
+										attemptIntercept = true;
+										var res = await ctl.addTask(text, sessionId);
+										if (res && res.ok) {
+											// engaged = 服务端把该 blank 会话转正了 (发了确认 turn, 防 GUI 复用新会话导致串台)
+											diag(ctl, "hit.queued", { sessionId: sessionId, chars: text.length, debug: status.debug, taskId: res.value && res.value.id, engaged: !!(res.value && res.value.engaged) });
+											// v0.19.x：入队成功立即 ack（零模型；C1 后无确认回复时这是即时反馈）
+											ackQueued(res.value);
+											// 模拟 prompt 成功 (composer 清空输入框; 队列横幅由服务端注入, 消息不进 LLM)
+											return { ok: true, value: { accepted: true } };
+										}
+										diag(ctl, "hit.add-failed", { sessionId: sessionId, error: (res && res.error) || null });
+										fallbackReason = { kind: "enqueue", reason: ackReason(res && res.error) };
+										// 入队失败 → 不静默吞消息, 回退正常发送（先给明确失败 ack）
 									}
-									diag(ctl, "hit.add-failed", { sessionId: sessionId, error: (res && res.error) || null });
-									// 入队失败 → 不静默吞消息, 回退正常发送
 								}
 							}
 						}
-					} catch (e) { diag(ctl, "hit.error", { error: String((e && e.message) || e) }); }
-					return origPrompt.call(this, content, mode, signal, requestId);
+					} catch (e) {
+						diag(ctl, "hit.error", { error: String((e && e.message) || e) });
+						if (attemptIntercept) fallbackReason = fallbackReason || { kind: "enqueue", reason: ackReason(e) };
+					}
+					if (fallbackReason) notifyFallback(fallbackReason);
+					try {
+						return await origPrompt.call(this, content, mode, signal, requestId);
+					} catch (e) {
+						ackSendFailed(ackReason(e));
+						throw e;
+					}
 				};
 				patchedPromptProtos.add(proto);
 				diag(controller, "interceptor.installed", { why: why });
@@ -966,52 +1214,79 @@ window.__ModuleLoader__.load({
 				//   否则宿主升级依赖第 6 参的路径（如附件/回执）会静默丢参。
 				proto.sendSession = async function (session, text, imageIds, mode, signal, accept) {
 					var ctl = this[CTL_KEY] || controller;
+					var fallbackReason = null; // {kind:"enqueue"|"capability"|"attach", reason}
+					var attemptIntercept = false; // 是否确实进入入队尝试（决定 catch 时是否报“入队失败”，避免非高峰误报）
 					try {
 						var ids = Array.isArray(imageIds) ? imageIds : [];
 						var body = typeof text === "string" ? text.trim() : "";
 						if (body !== "") {
-							var status = ctl ? await ctl.getStatus() : null;
-							if (status && status.enabled === true && status.peak === true) {
-								var sessionId = session && (session.sessionId || session.id);
-								var exempt = !!(status.exempt && sessionId && status.exempt[sessionId] === true);
-								if (sessionId && !exempt) {
-									// v0.18.0（任务队列附件支持）：带附件也入队（仅图片；文件回执无法跨消息持久化 ⇒ 原样直发）
-									var attachParts = [];
-									var attachSkip = "";
-									if (ids.length) {
-										try {
-											if (typeof this.serializeDraftAttachments !== "function") attachSkip = "no-serialize";
-											else {
-												var ser = await this.serializeDraftAttachments(ids);
-												var parts = ser && Array.isArray(ser.attachments) ? ser.attachments : (Array.isArray(ser) ? ser : null);
-												if (!parts) attachSkip = "bad-parts";
-												else if (parts.some(function (p) { return !p || p.type !== "image" || typeof p.data !== "string" || !p.data; })) attachSkip = "non-image";
-												else attachParts = parts.map(function (p) { return { type: "image", mediaType: p.mediaType, data: p.data, name: p.name }; });
-											}
-										} catch (e) { attachSkip = "serialize-failed"; }
-									}
-									if (!ids.length || attachSkip === "") {
-										var payload = { content: body, sessionId: sessionId };
-										if (attachParts.length) payload.attachments = attachParts;
-										var res = await ctl.addTaskEx(payload);
-										if (res && res.ok) {
-											diag(ctl, "hit.queued", {
-												sessionId: sessionId, chars: body.length, debug: status.debug,
-												attachments: attachParts.length,
-												taskId: res.value && res.value.id, engaged: !!(res.value && res.value.engaged),
-												via: ids.length ? "sendSession-attachments" : "sendSession" // v0.8.5: 未建本地 echo (无幽灵消息)
-											});
-											return { kind: "success" }; // 官方 composer 只判 kind
+							if (ctl) {
+								var status = null;
+								try { status = await ctl.getStatus(); } catch (eS) { status = null; }
+								if (!status) {
+									// v0.19.x：状态读不到时只有「上次已知为开+高峰」才提示中性“错峰状态不可用”；否则静默透传（不误报）
+									if (lastKnownInterceptOn(ctl)) fallbackReason = { kind: "capability", reason: ackStr("ack.capabilityStatusUnavailable") };
+								} else if (status.enabled === true && status.peak === true) {
+									var sessionId = session && (session.sessionId || session.id);
+									var exempt = !!(status.exempt && sessionId && status.exempt[sessionId] === true);
+									if (sessionId && !exempt) {
+										attemptIntercept = true;
+										// v0.18.0（任务队列附件支持）：带附件也入队（仅图片；文件回执无法跨消息持久化 ⇒ 原样直发）
+										var attachParts = [];
+										var attachSkip = "";
+										if (ids.length) {
+											try {
+												if (typeof this.serializeDraftAttachments !== "function") attachSkip = "no-serialize";
+												else {
+													var ser = await this.serializeDraftAttachments(ids);
+													var parts = ser && Array.isArray(ser.attachments) ? ser.attachments : (Array.isArray(ser) ? ser : null);
+													if (!parts) attachSkip = "bad-parts";
+													else if (parts.some(function (p) { return !p || p.type !== "image" || typeof p.data !== "string" || !p.data; })) attachSkip = "non-image";
+													else attachParts = parts.map(function (p) { return { type: "image", mediaType: p.mediaType, data: p.data, name: p.name }; });
+												}
+											} catch (e) { attachSkip = "serialize-failed"; }
 										}
-										diag(ctl, "hit.add-failed", { sessionId: sessionId, via: "sendSession", attachments: attachParts.length, error: (res && res.error) || null });
-									} else {
-										diag(ctl, "hit.attach-pass-through", { sessionId: sessionId, why: attachSkip, count: ids.length });
+										if (!ids.length || attachSkip === "") {
+											var payload = { content: body, sessionId: sessionId };
+											if (attachParts.length) payload.attachments = attachParts;
+											var res = await ctl.addTaskEx(payload);
+											if (res && res.ok) {
+												diag(ctl, "hit.queued", {
+													sessionId: sessionId, chars: body.length, debug: status.debug,
+													attachments: attachParts.length,
+													taskId: res.value && res.value.id, engaged: !!(res.value && res.value.engaged),
+													via: ids.length ? "sendSession-attachments" : "sendSession" // v0.8.5: 未建本地 echo (无幽灵消息)
+												});
+												// v0.19.x（#423 §4.2）：入队成功立即 ack（零模型；C1 后无确认回复时这是唯一即时反馈）
+												ackQueued(res.value);
+												return { kind: "success" }; // 官方 composer 只判 kind
+											}
+											diag(ctl, "hit.add-failed", { sessionId: sessionId, via: "sendSession", attachments: attachParts.length, error: (res && res.error) || null });
+											fallbackReason = { kind: "enqueue", reason: ackReason(res && res.error) };
+										} else {
+											diag(ctl, "hit.attach-pass-through", { sessionId: sessionId, why: attachSkip, count: ids.length });
+											// v0.19.x：附件不能入队 ⇒ 明确告知已按正常发送（不静默）
+											fallbackReason = { kind: "attach", reason: attachSkipReason(attachSkip) };
+										}
 									}
 								}
 							}
 						}
-					} catch (e) { diag(ctl, "hit.error", { via: "sendSession", error: String((e && e.message) || e) }); }
-					return origSend.call(this, session, text, imageIds, mode, signal, accept);
+					} catch (e) {
+						diag(ctl, "hit.error", { via: "sendSession", error: String((e && e.message) || e) });
+						if (attemptIntercept) fallbackReason = fallbackReason || { kind: "enqueue", reason: ackReason(e) };
+					}
+					if (fallbackReason) notifyFallback(fallbackReason);
+					// 回退正常发送：登记 session 让 prompt 层跳过二次拦截；origSend 失败则明确报发送失败再抛回宿主
+					markFallback(session);
+					try {
+						return await origSend.call(this, session, text, imageIds, mode, signal, accept);
+					} catch (e) {
+						ackSendFailed(ackReason(e));
+						throw e;
+					} finally {
+						unmarkFallback(session);
+					}
 				};
 				patchedSendProtos.add(proto);
 				try { debugState.conversationRef = conversation; } catch (e) { /* 调试引用失败忽略 */ }
@@ -1941,30 +2216,31 @@ window.__ModuleLoader__.load({
 		var PANEL_ORDER = 45;
 		var PANEL_NS = NS + "-panel";
 		var PANEL_DICT = {
-			zh: { "page.title": "任务队列", "page.sub": "低谷时段自动派发、错峰入队与高峰暂停；任务列表、运行条件与会话绑定在本页管理", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "任务队列", "panel.title": "任务队列", "panel.pending": "排队等待", "panel.sent": "已派发", "panel.history": "历史任务", "panel.rows": "{count} 条", "panel.detailPending": "低谷时段自动派发" },
-			en: { "page.title": "Task queue", "page.sub": "Off-peak dispatch, departure-mode queueing and peak pause; manage tasks, conditions and session targets here", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Task queue", "panel.title": "Task queue", "panel.pending": "Waiting", "panel.sent": "Dispatched", "panel.history": "History", "panel.rows": "{count}", "panel.detailPending": "Auto-dispatch off-peak" }
+			zh: { "page.title": "任务队列", "page.sub": "低谷时段自动派发、错峰入队与高峰暂停；任务列表、运行条件与会话绑定在本页管理", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "任务队列", "panel.title": "任务队列", "panel.pending": "排队等待", "panel.todo": "待办", "panel.sent": "已派发", "panel.history": "历史任务", "panel.rows": "{count} 条", "panel.detailPending": "低谷时段自动派发", "panel.detailTodo": "未设下发条件，不自动派发" },
+			en: { "page.title": "Task queue", "page.sub": "Off-peak dispatch, departure-mode queueing and peak pause; manage tasks, conditions and session targets here", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Task queue", "panel.title": "Task queue", "panel.pending": "Waiting", "panel.todo": "Todos", "panel.sent": "Dispatched", "panel.history": "History", "panel.rows": "{count}", "panel.detailPending": "Auto-dispatch off-peak", "panel.detailTodo": "No dispatch condition; never auto-runs" }
 		};
 		Object.assign(PANEL_DICT.zh, {
 			"tab.tasks": "任务", "tab.settings": "设置",
 			"tasks.loading": "队列读取中…", "tasks.error": "队列读取失败：",
 			"tasks.new": "＋ 新建任务", "tasks.search": "搜索任务内容 / 会话标题 / 编号",
-			"tasks.filter.all": "全部", "tasks.filter.pending": "排队中", "tasks.filter.sent": "已派发", "tasks.filter.history": "历史",
+			"tasks.filter.all": "全部", "tasks.filter.pending": "排队中", "tasks.filter.todo": "待办", "tasks.filter.sent": "已派发", "tasks.filter.history": "历史",
 			"tasks.empty": "没有符合条件的任务", "tasks.historyEmpty": "没有符合条件的历史记录",
 			"tasks.historyCount": "历史记录", "tasks.loadMore": "加载更多", "tasks.sizeAll": "历史全部",
 			"tasks.sizeLabel": "历史", "tasks.sizeUnit": "条",
-			"tasks.edit": "编辑", "tasks.cancel": "取消", "tasks.run": "立即派发", "tasks.save": "保存", "tasks.cancelEdit": "取消编辑",
+			"tasks.edit": "编辑", "tasks.cancel": "取消任务", "tasks.run": "立即派发", "tasks.save": "保存", "tasks.cancelEdit": "取消编辑",
 			"tasks.cond": "运行条件", "tasks.target": "目标会话", "tasks.created": "创建", "tasks.contentLabel": "任务内容",
 			"tasks.editHint": "保存后按新条件重新排队（只对排队中的任务开放）",
 			"tasks.cond.offpeak": "等低谷自动派发", "tasks.cond.at": "指定时间", "tasks.cond.restart": "容器重启后", "tasks.cond.none": "暂不下发（待办）",
 			"tasks.newSession": "新建会话", "tasks.pickSession": "复用已有会话", "tasks.pendingCreated": "待创建（到点派发时建）",
 			"tasks.ownedSession": "队列会话", "tasks.waiting": "排队中", "tasks.offpeak": "等低谷", "tasks.sentQueue": "已派发 · 排队发送中",
 			"new.title": "新建任务", "new.contentPlaceholder": "到点后作为一条用户消息派发给目标会话…",
-			"new.triggerLabel": "运行条件", "new.targetLabel": "目标会话", "new.submit": "创建任务", "new.cancel": "取消",
+			"new.triggerLabel": "运行条件", "new.targetLabel": "目标会话", "new.submit": "创建任务", "new.cancel": "取消新建",
 			"new.targetNew": "新建会话（默认）", "new.targetPick": "复用已有会话", "new.pick": "选择会话",
 			"new.triggerOffpeakDesc": "高峰期间不派发，进入低谷后派发", "new.triggerAtDesc": "到点派发，不受高低峰规则影响",
 			"new.triggerRestartDesc": "下次容器重启后的首个低谷派发", "new.hint": "派发文案沿用「设置 · 派发消息文案」",
 			"tasks.attachments": "图片附件", "tasks.attachAdd": "＋ 添加图片", "tasks.attachHint": "PNG/JPEG/WebP/GIF，单张 ≤10MB，最多 10 张",
-			"tasks.attachEditHint": "编辑只保留原附件（暂不支持增删）",
+			"tasks.attachEditHint": "可增删图片，保存后生效（最多 10 张）",
+			"tasks.attachExisting": "已有",
 			"tasks.attachDropHint": "松开即添加到附件（也可直接粘贴截图）",
 			"toast.badAttachment": "有图片格式不支持或读取失败，已忽略", "toast.tooManyAttachments": "最多添加 10 张图片",
 			"toast.attachUnavailable": "附件能力暂不可用（中间件缺能力）：已不创建任务，请直接发送或改用纯文字任务",
@@ -1974,8 +2250,10 @@ window.__ModuleLoader__.load({
 			"cancel.owned": "该任务的会话由队列创建：取消后会把会话标题改为「已取消：任务 #%s」（纯代码，不调模型，不改内容）。",
 			"cancel.deferred": "该任务还没有创建会话（到点派发时才建）：取消后不会创建会话，也不需要改名。",
 			"cancel.user": "目标是你自己的对话：取消只移除任务，不改会话标题、不删除会话。",
-			"cancel.keep": "保留任务", "cancel.confirm": "确认取消",
-			"toast.created": "任务 #%s 已创建", "toast.saved": "任务 #%s 已保存", "toast.cancelled": "任务 #%s 已取消", "toast.ran": "任务 #%s 已立即派发",
+			"cancel.keep": "保留任务", "cancel.confirm": "确认取消任务",
+			"toast.created": "已入队 #%s · 等待派发", "toast.saved": "任务 #%s 已保存", "toast.cancelled": "任务 #%s 已取消", "toast.ran": "任务 #%s 已立即派发",
+			"toast.addFailed": "入队失败：",
+			"toast.todoCreated": "待办已创建", "toast.todoSaved": "待办已保存", "toast.todoCancelled": "待办已移除",
 			"toast.needContent": "先填任务内容", "toast.needTime": "先选时间", "toast.needSession": "先选择会话",
 			"toast.failed": "操作失败：", "toast.loaded": "已加载更多",
 			// v0.16.0: 目标三态 / 重复与推迟 / 模型与模板
@@ -2009,13 +2287,15 @@ window.__ModuleLoader__.load({
 			"tasks.statusTitle": "状态",
 			"tasks.statusTime": "当前时段", "tasks.statusTimePeak": "当前高峰", "tasks.statusTimeOffpeak": "当前平峰",
 			"tasks.statusCounts": "队列计数",
-			"tasks.countPending": "排队中", "tasks.countSent": "已派发", "tasks.countHistory": "历史",
+			"tasks.countPending": "排队中", "tasks.countTodo": "待办", "tasks.countSent": "已派发", "tasks.countHistory": "历史",
 			"tasks.statusFallback": "兜底会话",
 			"tasks.toolsTitle": "工具",
 			"tasks.searchLabel": "搜索",
 			"tasks.sizeRowLabel": "历史条数",
 			"tasks.filterLabel": "筛选",
-			"tasks.pendingTitle": "待办列表",
+			"tasks.pendingTitle": "排队任务",
+			"tasks.todoTitle": "待办",
+			"tasks.sentTitle": "已派发",
 			"tasks.historyTitle": "历史记录",
 			"offpeakTitle": "错峰调度",
 			"offpeakHint": "三项开关相互独立；每次点击先现读服务端真值再取反，避免首点空转。",
@@ -2037,23 +2317,24 @@ window.__ModuleLoader__.load({
 			"tab.tasks": "Tasks", "tab.settings": "Settings",
 			"tasks.loading": "Loading queue…", "tasks.error": "Queue read failed: ",
 			"tasks.new": "+ New task", "tasks.search": "Search content / session title / id",
-			"tasks.filter.all": "All", "tasks.filter.pending": "Queued", "tasks.filter.sent": "Dispatched", "tasks.filter.history": "History",
+			"tasks.filter.all": "All", "tasks.filter.pending": "Queued", "tasks.filter.todo": "Todos", "tasks.filter.sent": "Dispatched", "tasks.filter.history": "History",
 			"tasks.empty": "No matching tasks", "tasks.historyEmpty": "No matching history",
 			"tasks.historyCount": "History", "tasks.loadMore": "Load more", "tasks.sizeAll": "All history",
 			"tasks.sizeLabel": "History", "tasks.sizeUnit": "rows",
-			"tasks.edit": "Edit", "tasks.cancel": "Cancel", "tasks.run": "Run now", "tasks.save": "Save", "tasks.cancelEdit": "Discard",
+			"tasks.edit": "Edit", "tasks.cancel": "Cancel task", "tasks.run": "Run now", "tasks.save": "Save", "tasks.cancelEdit": "Discard",
 			"tasks.cond": "Condition", "tasks.target": "Target", "tasks.created": "Created", "tasks.contentLabel": "Task content",
 			"tasks.editHint": "Saving re-queues the task with the new condition (pending tasks only)",
 			"tasks.cond.offpeak": "Next off-peak", "tasks.cond.at": "Specific time", "tasks.cond.restart": "After container restart", "tasks.cond.none": "No condition (todo)",
 			"tasks.newSession": "New session", "tasks.pickSession": "Existing session", "tasks.pendingCreated": "to be created at dispatch",
 			"tasks.ownedSession": "queue session", "tasks.waiting": "Queued", "tasks.offpeak": "off-peak", "tasks.sentQueue": "Dispatched · in inbox",
 			"new.title": "New task", "new.contentPlaceholder": "Delivered as a user message when due…",
-			"new.triggerLabel": "Condition", "new.targetLabel": "Target", "new.submit": "Create", "new.cancel": "Cancel",
+			"new.triggerLabel": "Condition", "new.targetLabel": "Target", "new.submit": "Create", "new.cancel": "Cancel creation",
 			"new.targetNew": "New session (default)", "new.targetPick": "Existing session", "new.pick": "Pick session",
 			"new.triggerOffpeakDesc": "Hold during peak, dispatch after off-peak starts", "new.triggerAtDesc": "Dispatch at the specified time",
 			"new.triggerRestartDesc": "First off-peak dispatch after the next container restart", "new.hint": "Dispatch text follows Settings · dispatch templates",
 			"tasks.attachments": "Images", "tasks.attachAdd": "+ Add images", "tasks.attachHint": "PNG/JPEG/WebP/GIF, ≤10MB each, up to 10",
-			"tasks.attachEditHint": "Editing keeps the original attachments (add/remove not supported yet)",
+			"tasks.attachEditHint": "Add or remove images; changes apply on save (up to 10)",
+			"tasks.attachExisting": "existing",
 			"tasks.attachDropHint": "Drop to attach images (or paste a screenshot)",
 			"toast.badAttachment": "Some images were unsupported or unreadable and were skipped", "toast.tooManyAttachments": "Up to 10 images",
 			"toast.attachUnavailable": "Attachment capability is unavailable (middleware missing): task not created; send directly or use text-only",
@@ -2063,8 +2344,10 @@ window.__ModuleLoader__.load({
 			"cancel.owned": "This session was created by the queue: its title will be changed to 「已取消：任务 #%s」 (code only, no model call, content untouched).",
 			"cancel.deferred": "This task has no session yet (created at dispatch): canceling will not create one and needs no rename.",
 			"cancel.user": "The target is your own conversation: canceling only removes the task; title and session are kept.",
-			"cancel.keep": "Keep task", "cancel.confirm": "Cancel task",
-			"toast.created": "Task #%s created", "toast.saved": "Task #%s saved", "toast.cancelled": "Task #%s canceled", "toast.ran": "Task #%s dispatched",
+			"cancel.keep": "Keep task", "cancel.confirm": "Confirm cancel",
+			"toast.created": "Queued #%s · waiting for dispatch", "toast.saved": "Task #%s saved", "toast.cancelled": "Task #%s canceled", "toast.ran": "Task #%s dispatched",
+			"toast.addFailed": "Enqueue failed: ",
+			"toast.todoCreated": "Todo created", "toast.todoSaved": "Todo saved", "toast.todoCancelled": "Todo removed",
 			"toast.needContent": "Enter task content first", "toast.needTime": "Pick a time first", "toast.needSession": "Pick a session first",
 			"toast.failed": "Action failed: ", "toast.loaded": "Loaded more",
 			"toast.needModel": "Model override needs both provider and model",
@@ -2096,13 +2379,15 @@ window.__ModuleLoader__.load({
 			"tasks.statusTitle": "Status",
 			"tasks.statusTime": "Current window", "tasks.statusTimePeak": "peak now", "tasks.statusTimeOffpeak": "off-peak now",
 			"tasks.statusCounts": "Queue counts",
-			"tasks.countPending": "queued", "tasks.countSent": "dispatched", "tasks.countHistory": "history",
+			"tasks.countPending": "queued", "tasks.countTodo": "todos", "tasks.countSent": "dispatched", "tasks.countHistory": "history",
 			"tasks.statusFallback": "Fallback session",
 			"tasks.toolsTitle": "Tools",
 			"tasks.searchLabel": "Search",
 			"tasks.sizeRowLabel": "History rows",
 			"tasks.filterLabel": "Filter",
-			"tasks.pendingTitle": "Pending list",
+			"tasks.pendingTitle": "Queued tasks",
+			"tasks.todoTitle": "Todos",
+			"tasks.sentTitle": "Dispatched",
 			"tasks.historyTitle": "History",
 			"offpeakTitle": "Off-peak scheduling",
 			"offpeakHint": "The three switches are independent; each click re-reads the server truth before flipping to avoid a no-op first click.",
@@ -2240,7 +2525,10 @@ PP_CSS += [
 			".dsh-tq-empty{border:1px dashed var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:12px;padding:26px 16px;text-align:center;color:var(--dsw-alias-label-tertiary,#6b7280);font-size:12.5px}",
 			".dsh-tq-err{border:1px solid rgba(248,113,113,.35);background:rgba(248,113,113,.08);border-radius:9px;padding:8px 11px;font-size:12.5px;color:#dc2626;margin:0 0 10px}",
 			".dsh-tq-loadmore{display:flex;justify-content:center;margin:10px 0 0}",
-			".dsh-tq-toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:rgba(17,23,34,.94);color:#e8edf5;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px 14px;font-size:12.5px;z-index:80;max-width:90vw}",
+			".dsh-tq-toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:rgba(17,23,34,.94);color:#e8edf5;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px 14px;font-size:12.5px;z-index:80;max-width:90vw;box-sizing:border-box}",
+			// v0.19.x（#423 §4.2）：面板 toast 成功/失败同源不同色调（成功绿 / 失败红），与对话 ack 口径一致
+			".dsh-tq-toast[data-tone=\"ok\"]{border-color:rgba(52,211,153,.55)}",
+			".dsh-tq-toast[data-tone=\"err\"]{border-color:rgba(248,113,113,.7);background:rgba(48,17,20,.96)}",
 			".dsh-tq-mask{position:fixed;inset:0;background:rgba(5,9,15,.55);display:flex;align-items:center;justify-content:center;padding:18px;z-index:70}",
 			".dsh-tq-modal{width:min(560px,96vw);max-height:86vh;overflow:auto;background:var(--dsw-alias-bg-base,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.35);color:var(--dsw-alias-label-primary,#0f1115)}",
 			".dsh-tq-modal-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));font-size:14px;font-weight:600}",
@@ -2348,9 +2636,19 @@ PP_CSS += [
 			if (isNaN(d.getTime())) return "";
 			return d.getFullYear() + "-" + tqPad2(d.getMonth() + 1) + "-" + tqPad2(d.getDate()) + "T" + tqPad2(d.getHours()) + ":" + tqPad2(d.getMinutes());
 		}
+		/** v0.19.0（#423）：pending 且无下发条件即待办（待办不算排队任务）。兼容服务端 todo 字段与旧 trigger=none/负号草稿号口径。 */
+		function tqIsTodo(task) {
+			return !!task && task.status === "pending" && (task.todo === true || task.trigger === "none" || (typeof task.id === "number" && task.id < 0));
+		}
+		/** 附件字节人类可读（面板回显用）。 */
+		function tqSizeText(n) {
+			if (typeof n !== "number" || !isFinite(n) || n <= 0) return "";
+			if (n >= 1048576) return (n / 1048576).toFixed(1) + "MB";
+			return Math.max(1, Math.round(n / 1024)) + "KB";
+		}
 		function tqTagOf(task) {
 			if (task.status === "pending") {
-				if (task.trigger === "none" || (typeof task.id === "number" && task.id < 0)) return { tone: "draft", text: "待办 · 未设条件" };
+				if (tqIsTodo(task)) return { tone: "draft", text: "待办 · 未设条件" };
 				if (task.trigger === "restart") return { tone: "restart", text: task.whenText === "重启后 · 待派发" ? "待派发 · 重启后" : "等待容器重启" };
 				if (task.scheduledAt) return { tone: "time", text: "等待指定时间" };
 				return { tone: "wait", text: "排队中 · 等低谷" };
@@ -2383,7 +2681,7 @@ PP_CSS += [
 			return text;
 		}
 		function tqCondText(task, t) {
-			if (task.trigger === "none" || (typeof task.id === "number" && task.id < 0)) return "未设下发条件（待办）";
+			if (tqIsTodo(task)) return "未设下发条件（待办）";
 			if (task.trigger === "restart") return "容器重启后";
 			if (task.scheduledAt) {
 				var text = "指定时间 · " + tqTime(task.scheduledAt);
@@ -2713,8 +3011,22 @@ PP_CSS += [
 				modelEffort: model.reasoningEffort || "",
 				tplPrefix: typeof tpl.prefix === "string" ? tpl.prefix : "",
 				tplSuffix: typeof tpl.suffix === "string" ? tpl.suffix : "",
-				// v0.18.0（附件支持）：新建表单携带待入队图片；编辑只读回显原附件数（不支持增删）
-				attachments: [],
+				// v0.19.0（#423 图片更新删除）：编辑表单回填原附件（keep=原下标），可增删后随 edit.attachments 全量提交；新建表单为空
+				id: task && task.id !== undefined && task.id !== null ? task.id : undefined,
+				attachments: (function () {
+					var items = task && task.attachments && Array.isArray(task.attachments.items) ? task.attachments.items : [];
+					var out = [];
+					for (var ai = 0; ai < items.length; ai++) {
+						var it = items[ai] || {};
+						out.push({
+							kind: "existing", keep: ai,
+							type: it.type === "file" ? "file" : "image",
+							name: typeof it.name === "string" ? it.name : "",
+							bytes: Number.isFinite(it.bytes) ? it.bytes : null
+						});
+					}
+					return out;
+				})(),
 				attachmentCount: task && task.attachments && Number.isFinite(task.attachments.count) ? task.attachments.count : 0
 			};
 		}
@@ -2738,9 +3050,10 @@ PP_CSS += [
 				if (prefix !== "") out.template.prefix = prefix;
 				if (suffix !== "") out.template.suffix = suffix;
 			} else out.template = null;
-			// v0.18.0（附件支持）：新建任务的图片附件 → RPC add.attachments（编辑不改附件）
-			var attPayload = tqAttachmentPayload(f.attachments);
-			if (attPayload.length) out.attachments = attPayload;
+			// v0.19.0（#423 图片更新删除）：编辑提交附件全量列表（keep 保留 + 新图；[] 表示清空）；新建仅在非空时带 attachments
+			var isEdit = f.id !== undefined && f.id !== null;
+			var attPayload = tqAttachmentPayload(f.attachments || []);
+			if (isEdit || attPayload.length) out.attachments = attPayload;
 			if (f.trigger === "at") {
 				if (f.repeatOn) {
 					var v = Number(f.repeatValue);
@@ -2782,12 +3095,18 @@ PP_CSS += [
 				} catch (e) { resolve({ ok: false, reason: "read" }); }
 			});
 		}
-		/** 表单附件列表 → RPC attachments（只保留图片；空 data/非法媒体类型剔除）。 */
+		/** 表单附件列表 → RPC attachments：保留项 `{type,keep}`；新图 `{type:"image",mediaType,data,name?}`（空 data/非法媒体类型剔除）。 */
 		function tqAttachmentPayload(list) {
 			var out = [];
 			if (!list || !list.length) return out;
 			for (var i = 0; i < list.length; i++) {
 				var a = list[i];
+				if (!a) continue;
+				var keep = a.keep;
+				if (typeof keep === "number" && isFinite(keep) && keep >= 0 && Math.floor(keep) === keep) {
+					out.push({ type: a.type === "file" ? "file" : "image", keep: keep });
+					continue;
+				}
 				if (!a || typeof a.data !== "string" || a.data === "") continue;
 				if (TQ_ATTACH_MEDIA.indexOf(String(a.mediaType || "")) < 0) continue;
 				var item = { type: "image", mediaType: a.mediaType, data: a.data };
@@ -2867,7 +3186,7 @@ PP_CSS += [
 
 		function TaskQueuePanel(props) {
 			var t = props.pageT || props.t;
-			var uiState = React.useState({ loading: true, error: null, value: null, query: "", filter: "all", size: 20, shown: 20, editing: null, modal: null, form: null, pick: null, cancel: null, busy: false, toast: "", atPicker: null });
+			var uiState = React.useState({ loading: true, error: null, value: null, query: "", filter: "all", size: 20, shown: 20, editing: null, modal: null, form: null, pick: null, cancel: null, busy: false, toast: "", toastTone: "ok", atPicker: null });
 			var ui = uiState[0];
 			function upd(patch) {
 				uiState[1](function (prev) { return Object.assign({}, prev, typeof patch === "function" ? patch(prev) : patch); });
@@ -2890,10 +3209,11 @@ PP_CSS += [
 				aliveRef.current = true;
 				return function () { aliveRef.current = false; if (toastTimer.current) clearTimeout(toastTimer.current); };
 			}, []);
-			function toast(text) {
-				upd({ toast: text });
+			function toast(text, tone) {
+				// v0.19.x（#423 §4.2）：成功/失败 toast 同源但带色调（data-tone），失败文案以「入队失败：」开头
+				upd({ toast: text, toastTone: tone === "err" ? "err" : "ok" });
 				if (toastTimer.current) clearTimeout(toastTimer.current);
-				toastTimer.current = setTimeout(function () { upd({ toast: "" }); }, 2200);
+				toastTimer.current = setTimeout(function () { upd({ toast: "", toastTone: "ok" }); }, 3200);
 			}
 			function load() {
 				return Promise.resolve().then(function () { return props.listTasks ? props.listTasks() : null; }).then(function (res) {
@@ -2928,6 +3248,8 @@ PP_CSS += [
 			}, []);
 
 			function failText(res) { return (t("toast.failed") || "") + ((res && res.error && res.error.message) || ""); }
+			// v0.19.x：新建任务失败的专用前缀（与“已入队”成功文案可区分；编辑/取消/派发等仍用“操作失败：”）
+			function addFailText(res) { return (t("toast.addFailed") || "入队失败：") + ((res && res.error && res.error.message) || ""); }
 			function openNew() {
 				var f = tqTaskForm(null);
 				f.deferToOffpeak = true; // 新建表单默认开启（旧任务缺字段仍按关闭读取）
@@ -2935,13 +3257,13 @@ PP_CSS += [
 			}
 			function openEdit(task) {
 				Promise.resolve(props.editStart ? props.editStart(task.id) : { ok: true }).then(function (res) {
-					if (!res || res.ok !== true) { toast(failText(res)); return; }
+					if (!res || res.ok !== true) { toast(failText(res), "err"); return; }
 					var sess = tqSessions(props);
 					var f = tqTaskForm(task);
 					f.id = task.id;
 					f.sessionTitle = task.sessionId && sess.map[task.sessionId] ? (sess.map[task.sessionId].displayTitle || "") : null;
 					upd({ editing: f });
-				}, function () { toast(failText(null)); });
+				}, function () { toast(failText(null), "err"); });
 			}
 			function closeEdit(release) {
 				if (ui.editing && release && props.editEnd) { try { props.editEnd(ui.editing.id); } catch (e) { /* ignore */ } }
@@ -2962,9 +3284,10 @@ PP_CSS += [
 					if (editContextSessionId) patch.sessionId = editContextSessionId;
 				}
 				Promise.resolve(props.editTask ? props.editTask(patch) : null).then(function (res) {
-					if (res && res.ok) { upd({ editing: null }); toast(tqFmt(t("toast.saved"), ed.id)); load(); }
-					else toast(failText(res));
-				}, function (err) { toast(failText(null) + String((err && err.message) || err)); });
+					if (res && res.ok) { upd({ editing: null }); toast((typeof ed.id === "number" && ed.id < 0) ? t("toast.todoSaved") : tqFmt(t("toast.saved"), ed.id)); load(); }
+					else if (res && res.error && res.error.code === "attachment-unavailable") toast(t("toast.attachUnavailable"), "err");
+					else toast(failText(res), "err");
+				}, function (err) { toast(failText(null) + String((err && err.message) || err), "err"); });
 			}
 			function setForm(patch) { upd(function (prev) { return { form: Object.assign({}, prev.form, patch) }; }); }
 			function submitNew() {
@@ -2984,20 +3307,20 @@ PP_CSS += [
 				Promise.resolve(props.addTaskEx ? props.addTaskEx(payload) : null).then(function (res) {
 					if (!aliveRef.current) return;
 					upd({ busy: false });
-					if (res && res.ok) { upd({ modal: null, form: null }); toast(tqFmt(t("toast.created"), res.value && res.value.id)); load(); }
-					else if (res && res.error && res.error.code === "attachment-unavailable") toast(t("toast.attachUnavailable"));
-					else toast(failText(res));
-				}, function (err) { if (!aliveRef.current) return; upd({ busy: false }); toast(failText(null) + String((err && err.message) || err)); });
+					if (res && res.ok) { upd({ modal: null, form: null }); toast((res.value && res.value.draft === true) ? t("toast.todoCreated") : tqFmt(t("toast.created"), res.value && res.value.id)); load(); }
+					else if (res && res.error && res.error.code === "attachment-unavailable") toast(t("toast.attachUnavailable"), "err");
+					else toast(addFailText(res), "err");
+				}, function (err) { if (!aliveRef.current) return; upd({ busy: false }); toast(addFailText(null) + String((err && err.message) || err), "err"); });
 			}
 			function doRun(task) {
 				Promise.resolve(props.runTaskById ? props.runTaskById(task.id) : null).then(function (res) {
-					if (res && res.ok) { toast(tqFmt(t("toast.ran"), task.id)); load(); } else toast(failText(res));
+					if (res && res.ok) { toast(tqFmt(t("toast.ran"), task.id)); load(); } else toast(failText(res), "err");
 				});
 			}
 			function doCancel() {
 				var task = ui.cancel; if (!task) return;
 				Promise.resolve(props.cancelTaskById ? props.cancelTaskById(task.id) : null).then(function (res) {
-					if (res && res.ok) { upd({ cancel: null }); toast(tqFmt(t("toast.cancelled"), task.id)); load(); } else toast(failText(res));
+					if (res && res.ok) { upd({ cancel: null }); toast((typeof task.id === "number" && task.id < 0) ? t("toast.todoCancelled") : tqFmt(t("toast.cancelled"), task.id)); load(); } else toast(failText(res), "err");
 				});
 			}
 			function openPick(target) {
@@ -3018,10 +3341,11 @@ PP_CSS += [
 			var sess = tqSessions(props);
 			var fallbackShort = value && value.targetSessionShort ? value.targetSessionShort : "";
 			var peak = value && value.peak === true;
-			var pendingN = 0, sentN = 0; var history = [];
+			// v0.19.0（#423）：待办（无下发条件）不计入排队任务，单独计数/筛选/分区
+			var pendingN = 0, todoN = 0, sentN = 0; var history = [];
 			for (var ti = 0; ti < tasks.length; ti++) {
 				var task = tasks[ti];
-				if (task.status === "pending") pendingN++;
+				if (task.status === "pending") { if (tqIsTodo(task)) todoN++; else pendingN++; }
 				else if (task.status === "dispatched") sentN++;
 				else history.push(task);
 			}
@@ -3030,7 +3354,9 @@ PP_CSS += [
 				for (var i = 0; i < list.length; i++) {
 					var x = list[i];
 					if (!tqMatches(x, ui.query, sess.map, fallbackShort, t)) continue;
-					if (filter === "pending" && x.status !== "pending") continue;
+					var isTodo = tqIsTodo(x);
+					if (filter === "pending" && (x.status !== "pending" || isTodo)) continue;
+					if (filter === "todo" && (x.status !== "pending" || !isTodo)) continue;
 					if (filter === "sent" && x.status !== "dispatched") continue;
 					if (x.status !== "pending" && x.status !== "dispatched") continue;
 					out.push(x);
@@ -3045,6 +3371,13 @@ PP_CSS += [
 				return out;
 			}
 			var mainList = visible(tasks, ui.filter);
+			var queuedRows = [], todoRows = [], sentRows = [];
+			for (var ml = 0; ml < mainList.length; ml++) {
+				var mx = mainList[ml];
+				if (mx.status === "dispatched") sentRows.push(mx);
+				else if (tqIsTodo(mx)) todoRows.push(mx);
+				else queuedRows.push(mx);
+			}
 			var histAll = historyView();
 			var histShown = ui.size === "all" ? histAll.length : Math.min(histAll.length, ui.shown);
 
@@ -3089,7 +3422,7 @@ PP_CSS += [
 					h("div", { className: "dsh-tq-row-main", key: "main" }, [
 						h("span", { className: "dsh-tq-tag dsh-tq-tag-" + tag.tone, key: "tag" }, tag.text),
 						h("span", { className: "cfg-row-t", key: "ct", title: content }, [
-							h("span", { className: "dsh-tq-rid", key: "id" }, (typeof task.id === "number" && task.id < 0) ? "待办" : "#" + task.id),
+							h("span", { className: "dsh-tq-rid", key: "id" }, tqIsTodo(task) ? "待办" : "#" + task.id),
 							" ",
 							content
 						])
@@ -3135,13 +3468,14 @@ PP_CSS += [
 			function renderTaskFields(f, setF, mode) {
 				var nodes = [];
 				// v0.18.0（任务队列附件支持）：选图 → base64 存表单；提交时随 RPC add.attachments 入队
+				// v0.19.0（#423 图片更新删除）：编辑表单同样可增删；已有项带 keep 下标，保存时全量提交
 				function addImageFiles(files, cur, setForm) {
 					if (!files || !files.length) return;
 					var room = TQ_ATTACH_MAX - cur.length;
 					if (room <= 0) { toast(t("toast.tooManyAttachments")); return; }
 					Promise.all(files.slice(0, room).map(tqReadImageFile)).then(function (rs) {
 						var next = cur.slice(), bad = 0;
-						for (var i = 0; i < rs.length; i++) { if (rs[i] && rs[i].ok) next.push(rs[i].attachment); else bad++; }
+						for (var i = 0; i < rs.length; i++) { if (rs[i] && rs[i].ok) next.push(Object.assign({ kind: "new" }, rs[i].attachment)); else bad++; }
 						if (bad > 0) toast(t("toast.badAttachment"));
 						setForm({ attachments: next });
 					});
@@ -3156,31 +3490,29 @@ PP_CSS += [
 					h("span", { key: "l" }, t("tasks.contentLabel")),
 					h("textarea", { key: "ta", "data-tq": "task-content", placeholder: mode === "new" ? t("new.contentPlaceholder") : undefined, value: f.content || "", onChange: function (e) { setF({ content: e.target.value }); } })
 				]));
-				if (mode === "new") {
-					var atts = Array.isArray(f.attachments) ? f.attachments : [];
-					nodes.push(h("div", { className: "dsh-tq-field", key: "att" }, [
-						h("span", { key: "l" }, t("tasks.attachments")),
-						h("div", { className: "dsh-tq-opts", key: "o" }, [
-							h("label", { key: "add", className: "dsh-tq-opt", "data-tq": "attach-add", style: { cursor: "pointer" } }, [
-								t("tasks.attachAdd"),
-								h("input", { key: "fi", type: "file", accept: TQ_ATTACH_MEDIA.join(","), multiple: true, style: { display: "none" }, "data-tq": "attach-input", onChange: function (e) { onAttachPick(e, f, setF, atts); } })
-							]),
-							h("span", { key: "hint", className: "dsh-tq-hint", "data-tq": "attach-hint" }, t("tasks.attachHint") + "（" + atts.length + "/" + TQ_ATTACH_MAX + "）")
+				// v0.19.0（#423 图片更新删除）：新建与编辑共用附件区（已有项标「已有」、可移除；新图带缩略图；均可拖拽/粘贴）
+				var atts = Array.isArray(f.attachments) ? f.attachments : [];
+				nodes.push(h("div", { className: "dsh-tq-field", key: "att" }, [
+					h("span", { key: "l" }, t("tasks.attachments")),
+					h("div", { className: "dsh-tq-opts", key: "o" }, [
+						h("label", { key: "add", className: "dsh-tq-opt", "data-tq": "attach-add", style: { cursor: "pointer" } }, [
+							t("tasks.attachAdd"),
+							h("input", { key: "fi", type: "file", accept: TQ_ATTACH_MEDIA.join(","), multiple: true, style: { display: "none" }, "data-tq": "attach-input", onChange: function (e) { onAttachPick(e, f, setF, atts); } })
 						]),
-						atts.length ? h("div", { className: "dsh-tq-opts", key: "list", "data-tq": "attach-list" }, atts.map(function (a, idx) {
-							return h("span", { key: "a" + idx, className: "dsh-tq-hint", style: { display: "inline-flex", alignItems: "center", gap: "4px" } }, [
-								a.previewUrl ? h("img", { key: "im", src: a.previewUrl, alt: a.name || "", style: { width: "22px", height: "22px", objectFit: "cover", borderRadius: "4px" } }) : null,
-								h("span", { key: "nm" }, String(a.name || a.mediaType || "image").slice(0, 28)),
-								h("button", { key: "x", type: "button", className: "dsh-tq-x", "data-tq": "attach-remove", onClick: function () { setF({ attachments: atts.filter(function (_, i) { return i !== idx; }) }); } }, "✕")
-							]);
-						})) : null
-					]));
-				} else if (f.attachmentCount > 0) {
-					nodes.push(h("div", { className: "dsh-tq-field", key: "att" }, [
-						h("span", { key: "l" }, t("tasks.attachments")),
-						h("span", { key: "hint", className: "dsh-tq-hint", "data-tq": "attach-readonly" }, t("tasks.attachEditHint") + "（" + f.attachmentCount + "）")
-					]));
-				}
+						h("span", { key: "hint", className: "dsh-tq-hint", "data-tq": "attach-hint" }, (mode === "new" ? t("tasks.attachHint") : t("tasks.attachEditHint")) + "（" + atts.length + "/" + TQ_ATTACH_MAX + "）")
+					]),
+					atts.length ? h("div", { className: "dsh-tq-opts", key: "list", "data-tq": "attach-list" }, atts.map(function (a, idx) {
+						var isExisting = (typeof a.keep === "number") || a.kind === "existing";
+						var label = String(a.name || "").slice(0, 28) || (isExisting ? (a.type === "file" ? "原文件" : "原图片") + " " + (idx + 1) : (a.mediaType || "image"));
+						var size = tqSizeText(a.bytes);
+						return h("span", { key: "a" + idx, className: "dsh-tq-hint", "data-tq": "attach-item", "data-keep": isExisting ? String(a.keep) : void 0, "data-new": isExisting ? void 0 : "1", style: { display: "inline-flex", alignItems: "center", gap: "4px" } }, [
+							a.previewUrl ? h("img", { key: "im", src: a.previewUrl, alt: a.name || "", style: { width: "22px", height: "22px", objectFit: "cover", borderRadius: "4px" } }) : null,
+							isExisting ? h("span", { key: "tag", className: "cfg-chip", style: { fontSize: "10px" } }, t("tasks.attachExisting")) : null,
+							h("span", { key: "nm", title: a.name || label }, label + (size ? " · " + size : "")),
+							h("button", { key: "x", type: "button", className: "dsh-tq-x", "data-tq": "attach-remove", "aria-label": "移除 " + label, onClick: function () { setF({ attachments: atts.filter(function (_, i) { return i !== idx; }) }); } }, "✕")
+						]);
+					})) : null
+				]));
 				// v0.16.7（任务 #400）：第四种条件 = 暂不下发（待办，不占序列号，可稍后指定条件或立即派发）
 				var optDefs = [["offpeak", t("tasks.cond.offpeak")], ["at", t("tasks.cond.at")], ["restart", t("tasks.cond.restart")], ["none", t("tasks.cond.none")]];
 				nodes.push(h("div", { className: "dsh-tq-field", key: "tr" }, [
@@ -3256,8 +3588,7 @@ PP_CSS += [
 					h("textarea", { key: "s", rows: 2, spellCheck: false, placeholder: t("tasks.templateSuffix"), "data-tq": "task-tpl-suffix", value: f.tplSuffix || "", onChange: function (e) { setF({ tplSuffix: e.target.value }); } }),
 					h("p", { className: "dsh-tq-hint", key: "h" }, t("tasks.templateHint"))
 				]));
-				if (mode !== "new") return nodes;
-				// v0.18.1：整个新建表单作为拖拽落区；粘贴监听只在弹窗挂载期间存在
+				// v0.18.1：整个表单作为拖拽落区；粘贴监听只在表单挂载期间存在（v0.19.0 起编辑同样支持）
 				return [h(TqAttachDrop, {
 					key: "drop",
 					dropText: t("tasks.attachDropHint"),
@@ -3315,10 +3646,11 @@ PP_CSS += [
 			function renderCancelModal() {
 				var task = ui.cancel; if (!task) return null;
 				var owned = task.ownedSession === true;
-				var deferred = task.targetMode === "new" && !task.sessionId;
+				var deferred = task.deferredSession === true || ((task.targetMode === "new" || task.targetMode === "new_once" || task.targetMode === "new_each") && !task.sessionId);
 				var note = owned ? t("cancel.owned") : (deferred ? t("cancel.deferred") : t("cancel.user"));
+				var taskLabel = tqIsTodo(task) ? " 待办" : " #" + task.id;
 				return h("div", { className: "dsh-tq-mask", key: "cancel" }, h("div", { className: "dsh-tq-modal", role: "dialog" }, [
-					h("div", { className: "dsh-tq-modal-h", key: "h" }, [h("span", { key: "t" }, t("cancel.title") + " #" + task.id), h("button", { key: "x", type: "button", className: "dsh-tq-x", onClick: function () { upd({ cancel: null }); } }, "✕")]),
+					h("div", { className: "dsh-tq-modal-h", key: "h" }, [h("span", { key: "t" }, t("cancel.title") + taskLabel), h("button", { key: "x", type: "button", className: "dsh-tq-x", onClick: function () { upd({ cancel: null }); } }, "✕")]),
 					h("div", { className: "dsh-tq-modal-b", key: "b" }, [
 						h("div", { key: "b1", className: "dsh-tq-okbox" }, t("cancel.before")),
 						h("div", { key: "b2", className: "dsh-tq-warnbox" }, tqFmt(note, task.id))
@@ -3331,7 +3663,7 @@ PP_CSS += [
 			}
 			// v5（P2）：筛选由平铺 chip 行改「行式分段控件」（data-tq="filter-*" 锚点新增，filter 语义不变）
 			function renderChips() {
-				var defs = [["all", t("tasks.filter.all")], ["pending", t("tasks.filter.pending")], ["sent", t("tasks.filter.sent")], ["history", t("tasks.filter.history")]];
+				var defs = [["all", t("tasks.filter.all")], ["pending", t("tasks.filter.pending")], ["todo", t("tasks.filter.todo")], ["sent", t("tasks.filter.sent")], ["history", t("tasks.filter.history")]];
 				return h("div", { className: "cfg-row", key: "filter" }, [
 					h("div", { className: "cfg-row-main", key: "m" }, [
 						h("span", { className: "cfg-row-t", key: "t" }, t("tasks.filterLabel"))
@@ -3349,7 +3681,9 @@ PP_CSS += [
 					return h("option", { key: s, value: s }, s === "all" ? t("tasks.sizeAll") : s + " " + t("tasks.sizeUnit"));
 				}));
 			}
-			var mainNodes = mainList.map(function (x) { return renderRow(x, false); });
+			var queuedNodes = queuedRows.map(function (x) { return renderRow(x, false); });
+			var todoNodes = todoRows.map(function (x) { return renderRow(x, false); });
+			var sentNodes = sentRows.map(function (x) { return renderRow(x, false); });
 			var histNodes = histAll.slice(0, histShown).map(function (x) { return renderRow(x, true); });
 			// v5（2026-12-11 P2）：任务 Tab 行式化 —— 状态 3 行 + 工具 3 行 + 筛选 1 行 + 待办/历史 cfg-list 行式列表
 			// v0.18.2（2026-12-11 短信息行压缩）：状态 3 行 → 1 行状态条（≤38px）；窄屏自动换行但高度仍低于 3 行。
@@ -3365,6 +3699,7 @@ PP_CSS += [
 					h("span", { className: "dsh-tq-sb-item", key: "counts" }, [
 						(peak !== undefined ? null : null),
 						t("tasks.countPending") + " ", h("b", { key: "p" }, String(pendingN)),
+						" · " + t("tasks.countTodo") + " ", h("b", { key: "t" }, String(todoN)),
 						" · " + t("tasks.countSent") + " ", h("b", { key: "s" }, String(sentN)),
 						" · " + t("tasks.countHistory") + " ", h("b", { key: "h" }, String(histAll.length))
 					]),
@@ -3387,15 +3722,37 @@ PP_CSS += [
 				h("p", { className: "dsh-tq-toolhint", key: "hint" }, t("new.hint"))
 			]);
 			var filterSection = h("section", { className: "cfg-section", key: "filter", "data-section": "task-filter" }, [renderChips()]);
-			var pendingSection = h("section", { className: "cfg-section", key: "pending", "data-section": "task-pending" }, [
+			// v0.19.0（#423）：排队任务 / 待办 / 已派发分区（待办不算排队任务，已派发也不混在排队里）；all 时只显示非空分区，筛选态保留空态提示
+			var showQueuedSection = ui.filter === "pending" || (ui.filter === "all" && (queuedRows.length > 0 || (todoRows.length === 0 && sentRows.length === 0)));
+			var showTodoSection = ui.filter === "todo" || (ui.filter === "all" && todoRows.length > 0);
+			var showSentSection = ui.filter === "sent" || (ui.filter === "all" && sentRows.length > 0);
+			var queuedSection = showQueuedSection ? h("section", { className: "cfg-section", key: "pending", "data-section": "task-pending" }, [
 				h("div", { className: "cfg-section-head", key: "h" }, [
 					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.pendingTitle")),
-					h("span", { className: "cfg-section-meta", key: "meta" }, String(mainList.length))
+					h("span", { className: "cfg-section-meta", key: "meta", "data-tq": "queued-count" }, String(queuedRows.length))
 				]),
-				mainNodes.length
-					? h("div", { className: "cfg-list", key: "list" }, mainNodes)
+				queuedNodes.length
+					? h("div", { className: "cfg-list", key: "list" }, queuedNodes)
 					: h("div", { className: "cfg-empty", key: "em" }, t("tasks.empty"))
-			]);
+			]) : null;
+			var todoSection = showTodoSection ? h("section", { className: "cfg-section", key: "todo", "data-section": "task-todo" }, [
+				h("div", { className: "cfg-section-head", key: "h" }, [
+					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.todoTitle")),
+					h("span", { className: "cfg-section-meta", key: "meta", "data-tq": "todo-count" }, String(todoRows.length))
+				]),
+				todoNodes.length
+					? h("div", { className: "cfg-list", key: "list" }, todoNodes)
+					: h("div", { className: "cfg-empty", key: "em" }, t("tasks.empty"))
+			]) : null;
+			var sentSection = showSentSection ? h("section", { className: "cfg-section", key: "sent", "data-section": "task-sent" }, [
+				h("div", { className: "cfg-section-head", key: "h" }, [
+					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.sentTitle")),
+					h("span", { className: "cfg-section-meta", key: "meta", "data-tq": "sent-count" }, String(sentRows.length))
+				]),
+				sentNodes.length
+					? h("div", { className: "cfg-list", key: "list" }, sentNodes)
+					: h("div", { className: "cfg-empty", key: "em" }, t("tasks.empty"))
+			]) : null;
 			var historySection = h("section", { className: "cfg-section", key: "history", "data-section": "task-history" }, [
 				h("div", { className: "cfg-section-head", key: "h" }, [
 					h("h3", { className: "cfg-section-t", key: "t" }, t("tasks.historyTitle")),
@@ -3414,9 +3771,11 @@ PP_CSS += [
 				filterSection,
 				ui.loading && !value ? h("div", { key: "ld", className: "cfg-empty" }, t("tasks.loading")) : null,
 				ui.error ? h("div", { key: "er", className: "cfg-note", "data-tone": "warn" }, String(t("tasks.error") || "") + String(ui.error)) : null,
-				pendingSection,
+				queuedSection,
+				todoSection,
+				sentSection,
 				historySection,
-				ui.toast ? h("div", { key: "toast", className: "dsh-tq-toast" }, ui.toast) : null,
+				ui.toast ? h("div", { key: "toast", className: "dsh-tq-toast", "data-tone": ui.toastTone || "ok", role: "status", "aria-live": "polite" }, ui.toast) : null,
 				ui.modal === "new" ? renderNewModal() : null,
 				ui.pick ? renderPick() : null,
 				ui.cancel ? renderCancelModal() : null
@@ -3565,15 +3924,18 @@ PP_CSS += [
 				}, []);
 				var tasks = state && Array.isArray(state.tasks) ? state.tasks : [];
 				if (!tasks.length) return null;
-				var pending = 0, sent = 0, hist = 0;
+				// v0.19.0（#423）：待办不计入排队等待，单独一行显示
+				var pending = 0, todo = 0, sent = 0, hist = 0;
 				for (var i = 0; i < tasks.length; i++) {
-					var st = tasks[i] && tasks[i].status;
-					if (st === "pending") pending++;
+					var tk = tasks[i];
+					var st = tk && tk.status;
+					if (st === "pending") { if (tqIsTodo(tk)) todo++; else pending++; }
 					else if (st === "dispatched") sent++;
 					else hist++;
 				}
 				return React.createElement("div", { style: { display: "flex", flexDirection: "column", padding: "0 2px" } },
 					row("●", t("panel.pending"), t("panel.rows", { count: pending }), pending > 0 ? t("panel.detailPending") : ""),
+					row("○", t("panel.todo"), t("panel.rows", { count: todo }), todo > 0 ? t("panel.detailTodo") : ""),
 					row("→", t("panel.sent"), t("panel.rows", { count: sent }), ""),
 					row("✓", t("panel.history"), t("panel.rows", { count: hist }), "")
 				);
@@ -3671,6 +4033,7 @@ PP_CSS += [
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: zh, en: en }); }, "ui-taskqueue: dictionaries");
 			ctx.effect(function () { return ctx.locale.register(PANEL_NS, PANEL_DICT); }, "ui-taskqueue: panel dictionaries");
 			var t = ctx.locale.bind(NS);
+			ackT = t; // v0.19.x：入队 ack 文案跟随宿主语言（离线 harness 未走 apply 时回落 zh 词典）
 			var controller = createController(ctx.get("connection"));
 			var tPage = function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } };
 			// ★2026-11-28：卡片注入面单点定义 —— **两处宿主位置共用**（插件详情页 plugins.bundle.config
@@ -3795,6 +4158,7 @@ PP_CSS += [
 				PanelPage: PanelPage,
 				TaskQueuePanel: TaskQueuePanel,
 				tqTagOf: tqTagOf,
+				tqIsTodo: tqIsTodo,
 				tqCondText: tqCondText,
 				tqTargetText: tqTargetText,
 				panelDict: PANEL_DICT,

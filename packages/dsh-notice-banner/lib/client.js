@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.12.2";
+		var NB_CLIENT_VER = "0.12.4";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 		/** 2026-12-08（重启卡选项线）：服务端版本（`notice/list` 的 `want.version` 回包 `serverVersion`）。
 		 *  与 NB_CLIENT_VER 不一致 ⇒ 页面跑的是旧客户端 bundle（浏览器缓存/未刷新）⇒ 重启卡面板内提示刷新。
@@ -4323,6 +4323,8 @@ React.useEffect(function () {
 				 *  已取消=灰色系; 浅色主题颜色经 --dsh-st-* 变量自动翻转) */
 		var QUEUE_STATUS_STYLE = {
 			pending: { label: "排队中", color: "var(--dsh-st-pending-tx)", bg: "rgba(65,118,230,0.12)", border: "var(--dsh-st-pending-bd)" },
+			// v0.12.4（任务 #423）：无下发条件＝待办（不算排队任务）；服务端 list 行带 todo:true
+			todo: { label: "待办", color: "var(--dsw-alias-label-secondary, #9aa3b2)", bg: "rgba(139,147,163,0.12)", border: "rgba(139,147,163,0.35)" },
 			// v0.8.3: 排队发送中 —— 已派发但目标会话正忙, 消息仍在收件箱排队未执行 (可撤回取消)
 			queuedSending: { label: "排队发送中", color: "var(--dsh-st-qs-tx)", bg: "rgba(245,158,11,0.12)", border: "var(--dsh-st-qs-bd)" },
 			dispatched: { label: "已派发", color: "var(--dsh-st-dispatch-tx)", bg: "rgba(34,197,94,0.10)", border: "var(--dsh-st-dispatch-bd)" },
@@ -4404,9 +4406,11 @@ React.useEffect(function () {
 		 *  v0.8.3: dispatched + queuedSending → "排队发送中" 琥珀标签) */
 		function statusTag(t) {
 			// v0.11.6: 重启丢弃走独立变体 (标签/配色与「已取消」区分)
-			var stKey = t.status === "dispatched" && t.queuedSending ? "queuedSending"
-				: (t.status === "cancelled" && t.dropCause === "restart") ? "restartDrop"
-					: t.status;
+			// v0.12.4（#423）：pending 且 todo ⇒ 独立「待办」标签（不算排队任务）
+			var stKey = t.status === "pending" && t.todo === true ? "todo"
+				: t.status === "dispatched" && t.queuedSending ? "queuedSending"
+					: (t.status === "cancelled" && t.dropCause === "restart") ? "restartDrop"
+						: t.status;
 			var kind = statusKind(t);
 			var st = QUEUE_STATUS_STYLE[stKey];
 			var label = null;
@@ -4742,23 +4746,26 @@ React.useEffect(function () {
 			// v0.11.6: cancelled+dropCause=restart 属 terminal ⇒ 只读, 标签显示「已取消 · 重启丢弃」
 			function isActive(t) { return statusKind(t) === "active"; }
 			var pendingCount = 0;
+			var todoCount = 0;
 			var unknownCount = 0;
 			var historyCount = 0; // v0.11.5: 历史条数 (终态 + 未适配) —— 分隔线文案用
 			var historyHeaderDrawn = false; // v0.11.5: 分隔线只插一次
 			var ordered = tasks.slice().sort(function (a, b) {
-				var pa = a.status === "pending" ? 0 : qsOf(a) ? 1 : 2;
-				var pb = b.status === "pending" ? 0 : qsOf(b) ? 1 : 2;
+				// v0.12.4（#423）：排队任务 → 排队发送中 → 待办 → 历史；待办虽可操作但不计入排队
+				var pa = (a.status === "pending" && a.todo !== true) ? 0 : qsOf(a) ? 1 : (a.status === "pending" && a.todo === true) ? 2 : 3;
+				var pb = (b.status === "pending" && b.todo !== true) ? 0 : qsOf(b) ? 1 : (b.status === "pending" && b.todo === true) ? 2 : 3;
 				return pa - pb || a.id - b.id;
 			});
 			for (var i = 0; i < ordered.length; i++) {
-				if (ordered[i].status === "pending" || qsOf(ordered[i])) pendingCount++;
+				if (ordered[i].status === "pending" && ordered[i].todo === true) todoCount++;
+				else if (ordered[i].status === "pending" || qsOf(ordered[i])) pendingCount++;
 				else historyCount++;
 				if (statusKind(ordered[i]) === "unknown") unknownCount++; // v0.11.5: 版本不匹配可见化
 			}
 			/* ★0.11.26（P3k）：渲染游标与按钮样式 —— 排队区/历史区分别计数（默认上限 10 / 3，展开后全部）。 */
 			var queueSeen = 0;
 			var histSeen = 0;
-			var queueTotalNow = pendingCount;
+			var queueTotalNow = pendingCount + todoCount;
 			/* ★0.11.62（2026-12-02，P4e-fix）：**默认 3 条固定高度 H3=405** —— 展开 + openPanel +
 			   当前显示行数 ≤3 **且没有展开中的任务**时给卡根 height/minHeight=405（border-box）；
 			   >3（点二合一展开列表）或任一任务手风琴展开时取消固定高度、按内容动态增长；
@@ -4797,7 +4804,7 @@ React.useEffect(function () {
 					React.createElement(
 						"span",
 						{ style: { color: "var(--dsw-alias-label-secondary, #9aa3b2)", fontWeight: 500, fontSize: 11.5 } },
-						"排队中 (" + (data ? pendingCount : "…") + ")" + (data ? " · " + (data.peak ? "高峰·等低谷" : "低谷中") + " · " + data.windowSource : "")
+						"排队中 (" + (data ? pendingCount : "…") + ")" + (data && todoCount ? " · 待办 (" + todoCount + ")" : "") + (data ? " · " + (data.peak ? "高峰·等低谷" : "低谷中") + " · " + data.windowSource : "")
 					),
 					React.createElement(
 						"span",
@@ -4913,7 +4920,7 @@ React.useEffect(function () {
 										React.createElement(
 											"span",
 											{ style: { flex: "none", fontWeight: 700, color: isPending || isQSend ? p.accent : "var(--dsw-alias-label-secondary, #9aa3b2)", fontVariantNumeric: "tabular-nums" } },
-											"#" + t.id
+											t.todo === true ? "待办" : "#" + t.id
 										),
 										React.createElement(
 											"span",
@@ -4956,13 +4963,7 @@ React.useEffect(function () {
 															color: "var(--dsw-alias-label-primary, #eceff4)", background: "var(--dsh-code-bg)",
 															border: "1px solid " + p.border, borderRadius: 6, padding: "6px 8px", resize: "vertical"
 														}
-													}),
-													React.createElement(
-														"div",
-														{ key: "ef", style: { display: "flex", gap: 6, marginTop: 6, justifyContent: "flex-end" } },
-														btn("保存", saveEdit, busyOp === "edit", "success"),
-														btn("取消", cancelEdit, false)
-													)
+													})
 												]
 												: React.createElement(
 														"div",
@@ -4972,7 +4973,7 @@ React.useEffect(function () {
 											React.createElement(
 												"div",
 												{ style: { color: p.meta, fontSize: 11.5, marginTop: 4 } },
-												"入队 " + beijingTime(t.createdAt) + (t.scheduledAt ? " · " + t.whenText : "") + (t.sessionShort && t.sessionShort !== "未绑定" ? " · " + t.sessionShort : "") + (t.locked ? " · ✎ 编辑中 (保存/取消后释放, 期间不可派发)" : "") + (isQSend ? " · 排队发送中 (已派发, 等待会话空闲执行)" : "")
+												"入队 " + beijingTime(t.createdAt) + (t.todo === true ? " · 未设下发条件（待办）" : "") + (t.scheduledAt ? " · " + t.whenText : "") + (t.attachments && t.attachments.count > 0 ? " · 附件 " + t.attachments.count : "") + (t.sessionShort && t.sessionShort !== "未绑定" ? " · " + t.sessionShort : "") + (t.locked ? " · ✎ 编辑中 (保存/取消编辑后释放, 期间不可派发)" : "") + (isQSend ? " · 排队发送中 (已派发, 等待会话空闲执行)" : "")
 											),
 											isPending || isQSend
 												? React.createElement(
@@ -4986,7 +4987,7 @@ React.useEffect(function () {
 															: isPending
 																? [
 																	btn("编辑", function () { startEdit(t); }, busyOp !== null),
-																	btn("取消", function () { act("cancel", { id: t.id }, "任务 #" + t.id + " 已取消"); }, busyOp !== null, "danger"),
+																	btn("取消任务", function () { act("cancel", { id: t.id }, "任务 #" + t.id + " 已取消"); }, busyOp !== null, "danger"),
 																	btn("立即派发", function () { act("runnow", { id: t.id }, "任务 #" + t.id + " 已派发"); }, busyOp !== null, "primary")
 																]
 																: [
@@ -4995,7 +4996,7 @@ React.useEffect(function () {
 																		{ key: "qsn", style: { color: p.meta, fontSize: 11.5, marginRight: "auto", alignSelf: "center" } },
 																		"已派发, 排队等待会话空闲执行 — 可撤回取消"
 																	),
-																	btn("取消", function () { act("cancel", { id: t.id }, "任务 #" + t.id + " 已取消 (已撤回排队消息)"); }, busyOp !== null, "danger")
+																	btn("取消任务", function () { act("cancel", { id: t.id }, "任务 #" + t.id + " 已取消 (已撤回排队消息)"); }, busyOp !== null, "danger")
 																]
 													)
 												: null

@@ -248,6 +248,25 @@ export function renderDispatchMessage(task, settings) {
 		+ applyDispatchPlaceholders(s.suffix ?? DISPATCH_TEMPLATE_DEFAULTS.suffix, vars);
 }
 /**
+ * v0.19.x（#423 第3项 C1）纯函数：把 `agent/pre-step` 本批 claimed 消息分成「本插件确认消息」与「其余消息」。
+ * 只有 `ours.length > 0 && rest.length === 0`（纯确认批次）才允许把本步改成空 turn；
+ * 混合批次绝不能丢真实用户消息（调用方只剔除 ours，保留 rest 与正常注入）。
+ * confirmIds 由调用方传入（Map/Set 均可；Map 键即 messageId）。
+ */
+export function partitionConfirmBatch(claimed, confirmIds) {
+	const list = Array.isArray(claimed) ? claimed : [];
+	let ids = null;
+	if (confirmIds instanceof Map || confirmIds instanceof Set) ids = confirmIds;
+	else if (Array.isArray(confirmIds)) ids = new Set(confirmIds);
+	const ours = [];
+	const rest = [];
+	for (const m of list) {
+		if (m && typeof m.id === "string" && ids && ids.has(m.id)) ours.push(m);
+		else rest.push(m);
+	}
+	return { ours, rest, pure: ours.length > 0 && rest.length === 0 };
+}
+/**
  * 批四纯函数：模板校验。返回 { ok, errors[], warnings[], normalized }。
  * 裁决（写入响应/手册）：① 开头**不允许为空**（空开头会让派发消息失去来源标识；若只想"仅内容"可写 `{content}`）；
  *   ② `{content}` 必须出现在 prefix 或 suffix 至少一处（否则任务内容会丢，agent 拿不到任务）；
@@ -534,6 +553,77 @@ function taskAttachmentSummary(task) {
 	};
 }
 
+/**
+ * v0.19.0（#423 图片更新删除）：编辑任务时附件「全量列表」归一。
+ * 载荷每项二选一：保留原附件 `{type?, keep:<原附件下标>}`；新增附件 `{type:"image",mediaType,data,name?}` / `{type:"file",data,name?}`。
+ * 返回 `{plan,newParts,error}`：plan 按提交顺序记 keep/new（重建最终列表用），newParts 交给 saveAttachmentsSafe，error=null 表示通过。
+ */
+export function normalizeEditAttachments(raw, existing, limits) {
+	const existingList = Array.isArray(existing) ? existing : [];
+	if (!Array.isArray(raw)) return { plan: [], newParts: [], error: "attachments 必须是数组（清空请传 []）" };
+	if (raw.length > ATTACHMENT_MAX_PARTS) return { plan: [], newParts: [], error: `附件最多 ${ATTACHMENT_MAX_PARTS} 个` };
+	const mediaTypes = Array.isArray(limits?.mediaTypes) && limits.mediaTypes.length ? limits.mediaTypes : ["image/png", "image/jpeg", "image/webp", "image/gif"];
+	const plan = [], newParts = [], seenKeep = new Set();
+	let keptImages = 0, keptImageBytes = 0, newImages = 0, newImageBytes = 0;
+	for (let i = 0; i < raw.length; i++) {
+		const part = raw[i];
+		const at = `第 ${i + 1} 个附件`;
+		if (part == null || typeof part !== "object") return { plan: [], newParts: [], error: `${at}形状无效` };
+		if (Object.prototype.hasOwnProperty.call(part, "keep")) {
+			if (Object.prototype.hasOwnProperty.call(part, "data")) return { plan: [], newParts: [], error: `${at}不能同时带 keep 与 data` };
+			const idx = part.keep;
+			if (!Number.isInteger(idx) || idx < 0 || idx >= existingList.length) return { plan: [], newParts: [], error: `${at}保留下标无效（原附件共 ${existingList.length} 个）` };
+			if (seenKeep.has(idx)) return { plan: [], newParts: [], error: `${at}重复保留原附件 #${idx}` };
+			const item = existingList[idx];
+			const ref = item?.attachment;
+			if (!item || !ATTACHMENT_TYPES.includes(item.type) || !ref || typeof ref.attachmentId !== "string" || !ref.attachmentId) return { plan: [], newParts: [], error: `${at}对应的原附件引用无效` };
+			if (part.type && part.type !== item.type) return { plan: [], newParts: [], error: `${at}类型与原附件不一致` };
+			seenKeep.add(idx);
+			if (item.type === "image") { keptImages += 1; if (Number.isFinite(ref.bytes)) keptImageBytes += ref.bytes; }
+			plan.push({ kind: "keep", index: idx });
+			continue;
+		}
+		if (!ATTACHMENT_TYPES.includes(part.type)) return { plan: [], newParts: [], error: `${at} type 必须是 image / file` };
+		const bytes = base64EstimateBytes(part.data);
+		if (bytes < 0) return { plan: [], newParts: [], error: `${at} data 不是有效 base64` };
+		const name = typeof part.name === "string" && part.name ? part.name.slice(0, 200) : "";
+		if (part.type === "image") {
+			const mediaType = typeof part.mediaType === "string" ? part.mediaType : "";
+			if (!mediaTypes.includes(mediaType)) return { plan: [], newParts: [], error: `${at}图片类型不受支持: ${mediaType || "(空)"}` };
+			if (limits && Number.isFinite(limits.maxImageBytes) && bytes > limits.maxImageBytes) return { plan: [], newParts: [], error: `${at}图片超过单张上限 ${limits.maxImageBytes} 字节` };
+			newImages += 1; newImageBytes += bytes;
+			newParts.push({ type: "image", mediaType, data: part.data, ...(name ? { name } : {}) });
+		} else {
+			newParts.push({ type: "file", data: part.data, ...(name ? { name } : {}) });
+		}
+		plan.push({ kind: "new", pos: newParts.length - 1 });
+	}
+	if (limits && Number.isFinite(limits.maxImagesPerMessage) && limits.maxImagesPerMessage > 0 && keptImages + newImages > limits.maxImagesPerMessage) {
+		return { plan: [], newParts: [], error: `图片最多 ${limits.maxImagesPerMessage} 张/任务` };
+	}
+	if (limits && Number.isFinite(limits.maxMessageImageBytes) && limits.maxMessageImageBytes > 0 && keptImageBytes + newImageBytes > limits.maxMessageImageBytes) {
+		return { plan: [], newParts: [], error: `图片总字节超过上限 ${limits.maxMessageImageBytes}` };
+	}
+	return { plan, newParts, error: null };
+}
+
+/** v0.19.0：按 normalizeEditAttachments 的 plan 把「保留引用 + 新保存引用」重建为 task.attachments 全量列表。 */
+export function composeEditAttachments(plan, existing, saved) {
+	const existingList = Array.isArray(existing) ? existing : [];
+	const savedList = Array.isArray(saved) ? saved : [];
+	const out = [];
+	for (const p of Array.isArray(plan) ? plan : []) {
+		if (p.kind === "keep") {
+			const item = existingList[p.index];
+			if (item && item.attachment) out.push({ type: item.type, attachment: { ...item.attachment } });
+		} else {
+			const item = savedList[p.pos];
+			if (item && item.attachment) out.push({ type: item.type === "file" ? "file" : "image", attachment: { ...item.attachment } });
+		}
+	}
+	return out;
+}
+
 export function normalizeTaskTemplate(raw) {
 	if (raw === null || raw === undefined) return { template: null, error: null };
 	if (typeof raw !== "object" || Array.isArray(raw)) return { template: null, error: "template 必须是对象或 null" };
@@ -562,12 +652,17 @@ export function resolveDispatchTemplates(task, settings) {
 /** v0.16.7（任务 #400）+ 2026-12-08 口径修正：尾部提示策略落地（纯函数）—— 决定一条派发消息是否追加结尾文案。
  *  优先级（用户 2026-12-08 现读口径）：任务级显式 suffix（task.template.suffix 非空，= 创建任务时手动覆写）> 开关。
  *  开关管的是**全局/类型级**结尾文案（默认即重命名提示）是否派发：
- *   · "off" ⇒ 一律不追加；"newSessionFirst" ⇒ 仅本次派发新建了会话时追加。
+ *   · "off" ⇒ 一律不追加；
+ *   · "newSessionFirst" ⇒ 追加给「本次派发新建的会话」**或**「由本插件在入队时新建/转正的自动任务会话」的**首次派发**。
+ *     2026-12-15 用户口径（#423 第3项 §4.4）：入队时建会话/确认转正/ownSession 的自动任务会话也应有重命名提示，
+ *     不能因「不是派发时新建」被跳过（#419/#421/#422 因此被 policy-not-new-session 丢弃提示）；已有用户会话、
+ *     同会话第二次派发/重复任务后续 occurrence 仍不追加（不覆盖用户已有标题）。判定输入 freshSession / autoSessionFirst。
  *   · 结尾文案为空 ⇒ 本来就不追加（dropped=false，不算策略丢弃）。
  *  注：不再与 DISPATCH_TRAILING_HINT 做字节比较 —— 旧默认文案、仅空白/换行差异的存量配置（如生产 65 字符单换行版本）
  *  都属于「全局默认结尾文案」，必须受开关控制；此前字节比较把它们误判成"手动改写"而直接放行，导致开关对自续/重启后派发失效。
- *  返回 { suffix, dropped, source }；dropped=true 表示因策略丢弃（供 diag/面板自查）。 */
-export function resolveDispatchSuffix(resolved, settings, task, freshSession = false) {
+ *  返回 { suffix, dropped, source }；dropped=true 表示因策略丢弃（供 diag/面板自查）。
+ *  source：task / empty / policy-off / policy-new-session / policy-auto-session / policy-not-new-session。 */
+export function resolveDispatchSuffix(resolved, settings, task, freshSession = false, autoSessionFirst = false) {
 	const suffix = typeof resolved?.suffix === "string" ? resolved.suffix : "";
 	const s = normalizeDispatchSettings(settings);
 	const policy = RENAME_HINT_POLICIES.includes(s.renameHintPolicy) ? s.renameHintPolicy : RENAME_HINT_POLICY_DEFAULT;
@@ -576,7 +671,28 @@ export function resolveDispatchSuffix(resolved, settings, task, freshSession = f
 	if (suffix === "") return { suffix: "", dropped: false, source: "empty" };
 	if (policy === "off") return { suffix: "", dropped: true, source: "policy-off" };
 	if (freshSession === true) return { suffix, dropped: false, source: "policy-new-session" };
+	if (autoSessionFirst === true) return { suffix, dropped: false, source: "policy-auto-session" };
 	return { suffix: "", dropped: true, source: "policy-not-new-session" };
+}
+/**
+ * v0.19.x（#423 §4.4）纯函数：本次派发是否「本插件在入队时新建/转正的自动任务会话的首次派发」。
+ * 这类会话没有「派发时新建」的 freshSession（confirm 已在入队时把 blank 翻成正式会话；ownSession/专属会话同理），
+ * 但用户口径要求它们与 new_once/new_each 首次派发一样拿到重命名提示（#419/#421/#422 的缺口）。
+ * 判定：① 本任务此前未派发过（dispatchCount 空/0）；② 会话带本插件创建/转正标记（ownSession / confirmMessageId /
+ * createdSessionAt）；③ 同会话没有其它已派发/终态任务（避免同会话第二条任务再追加，覆盖已有标题）。
+ * 已有用户会话（无 ②）⇒ false；旧数据无标记 ⇒ false（不猜）；重复任务的后续 occurrence ⇒ dispatchCount>0 ⇒ false。
+ */
+export function isAutoSessionFirstDispatch(state, task) {
+	if (!task || typeof task !== "object") return false;
+	if (Number.isInteger(task.dispatchCount) && task.dispatchCount > 0) return false;
+	const autoCreated = task.ownSession === true || !!task.confirmMessageId || !!task.createdSessionAt;
+	if (!autoCreated) return false;
+	const sid = task.sessionId;
+	if (!sid) return false;
+	const dispatchedStatuses = new Set(["dispatched", "running", "done", "accepted", "failed"]);
+	const prior = (Array.isArray(state?.tasks) ? state.tasks : []).some((t) => t && t !== task && t.sessionId === sid
+		&& ((Number.isInteger(t.dispatchCount) && t.dispatchCount > 0) || !!t.dispatchedAt || dispatchedStatuses.has(t.status)));
+	return !prior;
 }
 /** v0.16.0：派发模型优先级 —— task.model > settings.model(全局派发默认) > task.modelInherited(入队继承) > 宿主默认。 */
 export function resolveEffectiveModel(task, settings, hostDefault) {
@@ -1088,7 +1204,10 @@ const DIAG_THROTTLE_MS = 60 * 1000;
 const DIAG_NEVER_THROTTLE = new Set([
 	"pause.enter", "pause.release", "pause.auto", "pause.ask", "pause.skip", "pause.install-failed", "pause.policy-timeout",
 	"mode.exempt", "mode.debug", "pause.switch-on", "pause.switch-off", "dispatch.no-target",
-	"dispatch.gate-unavailable", "dispatch.cancel-recovered", "task.cancel-complete", "diag.get"
+	"dispatch.gate-unavailable", "dispatch.cancel-recovered", "task.cancel-complete", "diag.get",
+	// v0.19.x：每任务/每确认至多一条的低频语义诊断，不得被 60s 桶吞（#422 曾被 421 同桶吞掉，取证失真）
+	"dispatch.rename-hint-dropped", "enqueue.empty-turn", "enqueue.empty-turn.mixed",
+	"enqueue.empty-turn.rejected", "enqueue.empty-turn.error", "enqueue.empty-turn.install-failed"
 ]);
 const diagThrottleBuckets = new Map(); // event -> { startAt, suppressed }
 async function writeDiagLine(record) {
@@ -1732,6 +1851,10 @@ async function ensureDispatchSession(state, task, settings) {
 function isDraftTask(task) {
 	return !!task && (task.trigger === TRIGGER_NONE || (Number.isInteger(task.id) && task.id < 0));
 }
+/** v0.19.0（#423 用户口径）：没有指定派发日期和条件的待办任务（仅 pending），不算排队任务。 */
+function isTodoTask(task) {
+	return !!task && task.status === "pending" && isDraftTask(task);
+}
 /** v0.16.0: 下一条任务 id (同 0.15.1 取法)。v0.16.7：只统计正序列号（待办草稿号为负数，不占号；历史空洞不回填）。 */
 function nextTaskId(state) {
 	const ids = (state.tasks || []).map((t) => t.id).filter((id) => Number.isInteger(id) && id > 0);
@@ -1746,6 +1869,7 @@ function nextDraftId(state) {
 function assignTaskSerial(state, task) {
 	if (!task) return null;
 	if (!Number.isInteger(task.id) || task.id < 0) task.id = nextTaskId(state);
+	if (task.trigger === TRIGGER_NONE) delete task.trigger; // 待办转正/立即派发后不再保留 trigger=none（否则会被误判为待办）
 	delete task.trigger_none;
 	return task.id;
 }
@@ -2047,6 +2171,10 @@ async function renameQueueSessionForCancel(task) {
 					});
 					task.ownSession = true; // 标记: 会话因本任务转正(取消时可归档移出列表)
 					task.confirmMessageId = confirm.id;
+					// v0.19.x C1: followup 前登记确认消息 id（pre-step 最外层据此让该 turn 变空）
+					rememberConfirmId(confirm.id, id);
+					// 入队即抢回 pre-step 最外层（预设级 time-context 等 prepend 插件可能晚于本插件挂载；claim 时再抢一次）
+					promoteEmptyTurnHandler();
 					agent.followup(confirm);
 					engaged = true;
 					void appendDiag({ event: "enqueue.engaged", taskId: id, sessionId: shortSession(sessionId) });
@@ -2076,15 +2204,28 @@ async function renameQueueSessionForCancel(task) {
 		// v0.4.3: openPanel=true → 横幅出现即展开手风琴面板, 新任务可直接编辑 (未派发前)
 		// v0.8.5: 横幅内容行只给短预览 (与 v0.4.1 之前一致), 避免把整段长消息糊在会话里;
 		// 全文仍在队列面板 (横幅内可展开) 中查看/编辑 —— 面板读的是任务状态文件, 不受此处影响。
+		// v0.19.x（#423 §4.2 入队明确反馈）：C1 空 turn 后确认回复消失，横幅是会话内唯一持久凭证 ⇒
+		//   标题与首行必须一眼说清「已入队/已保存、不是发送失败、何时派发」；at/restart 给对应短语。
+		const bannerTitle = draft === true
+			? "待办已加入 · 未设下发条件"
+			: at
+				? `任务 #${id} 已入队 · 定时派发`
+				: when === "restart"
+					? `任务 #${id} 已入队 · 重启后派发`
+					: `任务 #${id} 已入队 · 等低谷时段派发`;
+		const bannerPreview = `内容: ${oneLine(content).slice(0, 40)}${oneLine(content).length > 40 ? "…" : ""}`;
+		const bannerLines = draft === true
+			? ["已加入待办（未设下发条件），不会自动派发；可在下方队列卡片指定条件或点派发", `执行: ${whenText}`, bannerPreview]
+			: ["已保存，不是发送失败；到点自动派发（想现在执行：点任务行右侧 ▼ 展开后点「派发」按钮）", `执行: ${whenText}`, bannerPreview];
 		appendQueueBanner(session, {
 			openPanel: true,
 			taskId: id,
 			// 用户主动（RPC add：面板/对话拦截入队）⇒ 落当前回合尾并豁免折叠；agent 工具调用不加（过程卡可折叠）
 			...(userInitiated ? { queueOrigin: "user" } : {}),
-			title: draft === true ? "待办已加入任务队列" : `任务 #${id} 已入队`,
+			title: bannerTitle,
 			uniq: true,
 			anchorSeq: anchorSeqFor(session),
-			lines: [`执行: ${whenText}`, `内容: ${oneLine(content).slice(0, 40)}${oneLine(content).length > 40 ? "…" : ""}`]
+			lines: bannerLines
 		});
 		return { id, when: whenText, engaged };
 	}
@@ -2184,6 +2325,22 @@ async function renameQueueSessionForCancel(task) {
 	let tickFailStreak = 0;              // tick 全局连续异常计数 (某轮零异常即清零)
 	const dispatchedMsgIds = new Map();  // messageId -> taskId (claim 事件快速过滤, 避免无关消息写盘)
 	const claimedMsgIds = new Set();     // 已被 claim 成会话内 user/message 的 messageId (0.1.2 事件观察者维护)
+	// v0.19.x（#423 第3项 C1）: 本插件确认消息 id → {taskId, at}（仅内存；followup 前登记）。
+	//   用途：agent/pre-step 最外层识别「本批 claimed 仅本插件确认消息」⇒ 空 turn 转正（不调模型/不注入）。
+	//   ⚠️ 不能依赖 state.tasks 的 confirmMessageId（并发/取消/改目标时可能已被清），也不得靠文本匹配
+	//      （用户可能复述确认文案）；id 不匹配/读不到 ⇒ 回退旧确认 turn（fail-safe）。内存表按 TTL 清理。
+	const confirmMessageIds = new Map();
+	const CONFIRM_ID_TTL_MS = 30 * 60 * 1000;
+	function rememberConfirmId(messageId, taskId) {
+		if (!messageId) return;
+		const now = Date.now();
+		if (confirmMessageIds.size >= 64) {
+			for (const [k, v] of confirmMessageIds) if (now - (v?.at ?? 0) > CONFIRM_ID_TTL_MS) confirmMessageIds.delete(k);
+			// 兜底：仍未降到阈值以下则按插入序淘汰最旧（防极端情况下无限增长；确认消息只用于一次判定）
+			while (confirmMessageIds.size >= 128) { const oldest = confirmMessageIds.keys().next().value; if (oldest === undefined) break; confirmMessageIds.delete(oldest); }
+		}
+		confirmMessageIds.set(messageId, { taskId, at: now });
+	}
 	// ★批5 `T27`（`#A335`；并自 seed `v0.8.6` 的 `dropCauseOf` 族）：`sessionId -> 最近观察到的容器启动标识`。
 	//   判定：派发时记下的 `task.dispatchedBootId` ≠ 当前 boot ⇒ 消息跨了一次容器重启 ⇒ `dropCause="restart"`；
 	//   否则＝同一次启动内被丢弃 ⇒ `dropCause="removed"`（人工删队／主动移除）。
@@ -2367,6 +2524,8 @@ async function renameQueueSessionForCancel(task) {
 			const _sid = _session?.id ? String(_session.id) : null;
 			if (_sid) { const _b = readBootId(); if (_b && sessionBootIds.get(_sid) !== _b) sessionBootIds.set(_sid, _b); }
 			if (event?.type === "user/message" && id && dispatchedMsgIds.has(id)) claimedMsgIds.add(id);
+			// v0.19.x C1: 确认消息若走旧确认 turn 落成 user/message（C1 未生效/回退），从内存表清理，避免残留
+			if (event?.type === "user/message" && id && confirmMessageIds.has(id)) confirmMessageIds.delete(id);
 			// ★段U17 B1：识别"本条 tool/call 是不是 queue_add"（字段名按实测：`event.data.name`；生产日志核验 seq=438828 dataKeys=[turn,step,callId,name,arguments]）
 			if (event?.type === "tool/call" && QUEUE_ROW_TOOLS.has(String(event?.data?.name ?? "")) && typeof event.seq === "number") lastQueueToolCall = { sid: String(_session?.id ?? ""), seq: event.seq, turn: Number.isInteger(event?.data?.turn) ? event.data.turn : null };
 		} catch { /* 忽略 */ }
@@ -2379,6 +2538,8 @@ async function renameQueueSessionForCancel(task) {
 		try {
 			const st = await readState();
 			for (const t of st.tasks ?? []) if (t.status === "dispatched" && t.messageId) dispatchedMsgIds.set(t.messageId, t.id);
+			// v0.19.x C1: 重启后若确认消息仍在 inbox 待 claim，重建内存表（只登记 pending 且带 confirmMessageId 的任务）
+			for (const t of st.tasks ?? []) if (t.confirmMessageId && t.status === "pending") rememberConfirmId(t.confirmMessageId, t.id);
 			if (st.schemaVersion !== SCHEMA_VERSION) {
 				st.schemaVersion = SCHEMA_VERSION;
 				await writeState(st);
@@ -2602,8 +2763,10 @@ async function renameQueueSessionForCancel(task) {
 		// v0.16.0: 头尾模板层级 —— 任务级 > 类型模板 > 全局默认（字段级回落）
 		const tplResolved = resolveDispatchTemplates(task, dispatchSettingsRes.settings);
 		// v0.16.7（任务 #400）：尾部重命名提示策略 —— 默认 off（不追加）；newSessionFirst 仅「本次派发新建会话」时追加。
+		// o v0.19.x（#423 §4.4）：入队时建会话/确认转正/ownSession 的自动任务会话，首次派发同样追加（isAutoSessionFirstDispatch）。
 		//   任务级/类型级/全局显式改写的 suffix 不受影响（用户口径：手动覆写照常派发）。
-		const suffixResolved = resolveDispatchSuffix(tplResolved, dispatchSettingsRes.settings, task, opts.freshSession === true);
+		const autoSessionFirst = isAutoSessionFirstDispatch(state, task);
+		const suffixResolved = resolveDispatchSuffix(tplResolved, dispatchSettingsRes.settings, task, opts.freshSession === true, autoSessionFirst);
 		if (suffixResolved.dropped === true) void appendDiag({ event: "dispatch.rename-hint-dropped", taskId: task.id, source: suffixResolved.source });
 		const dispatchText = renderDispatchMessage(task, { prefix: tplResolved.prefix, suffix: suffixResolved.suffix });
 		// 2026-12-11（任务队列附件支持）：附件引用转 image/file 内容块随派发消息投递（模型可见图、文件给只读路径）
@@ -3237,7 +3400,8 @@ async function renameQueueSessionForCancel(task) {
 		});
 	}
 
-	const timer = setInterval(() => { void tick().catch(() => {}); }, CHECK_INTERVAL_MS);
+	// v0.19.0：定时回调返回 tick promise（setInterval 忽略返回值；测试夹具可 await 回调消除「静默期猜完成」抖动）
+	const timer = setInterval(() => tick().catch(() => {}), CHECK_INTERVAL_MS);
 	timer.unref?.();
 	setTimeout(() => { void tick().catch(() => {}); }, 3000);
 	ctx.effect(() => () => clearInterval(timer));
@@ -3605,6 +3769,80 @@ async function renameQueueSessionForCancel(task) {
 		void appendDiag({ event: "pause.install-failed", reason: pauseGateReason });
 		ctx.logger?.warn?.(`dsh-taskqueue: [fail-safe] 高峰暂停闸门未安装 — ${pauseGateReason} (仅暂停路径停用; 入队/派发/豁免等其余功能照旧)`);
 	}
+	// ================= v0.19.x（#423 第3项 C1）: 空 turn 转正 =================
+	// 背景：blank 会话入队时 followup 确认消息，目的是让宿主落一次 `turn/start` 把会话从 blank 翻成
+	//   正式会话（侧栏可见、不被 connectWorkspace 当「新会话」复用）。旧实现让该确认消息跑完整模型 turn，
+	//   代价 ~29k tokens/次且把指令/技能/runtime/time 注入提前到入队时（实测 20 个样本 turn1 tool/call 全 0，
+	//   没有提前读文件，纯浪费）。C1：同一确认消息仍 followup，但 pre-step 把它变成**空首步**——
+	//   宿主 `ReactLoopAgent.turn()` 的 `phase.step === 0 && decision.messages.length === 0` 分支直接
+	//   补 `turn/end(completed)`，不写 step/start、user/message、system/message、request/header，不调模型、不计费；
+	//   派发首步再按正常 pre-step 重新生成指令/技能/runtime/time 注入。
+	// 挂点：`{ global: true, prepend: true }`，且必须保证在**真实** pre-step 链最外层。⚠️ 2026-12-15 VM 实测：
+	//   预设级插件 `@deepseek-ai/dsh-time-context` 由 preset-studio 按预设（assistant）在 taskqueue apply 之后才挂载、
+	//   并以 prepend:true 注册；它会无条件给「空 decision」追加 time-context ⇒ 若它在 C1 外层，空 turn 会变
+	//   「只有 time-context(+step 自动补 runtime-context) 的模型调用」。因此每次「本插件确认消息被 claim」（以及入队
+	//   followup 前）都把本 handler **重新 prepend 到最前**（cordis 的 agent/inbox/claimed 在 preStep 内、waterfall
+	//   解析 hooks 之前同步 emit ⇒ 可行）；再保留一个兜底：若外层仍有插件反抗，本 handler 只动纯确认批次，
+	//   其它情况原样透传。**先 `await next()` 再覆盖**，保留归档门/子 agent 归档门/其它插件 reject 语义。
+	// 语义：仅 `step===1` 且本批 claimed 含本插件确认消息时生效；纯确认 ⇒ 返回空 messages（丢弃本轮全部注入）；
+	//   混合批次 ⇒ 只剔除确认消息，真实用户消息与注入全部保留；`next()` 异常/非 enter ⇒ fail-safe 回退原决策。
+	//   注：0.2.2-rc.1 与 0.3.0-rc.1 宿主源码均有空首步分支（评估件 §3.1 行号）；更老宿主不在 engines 支持面。
+	let emptyTurnDispose = null;
+	const emptyTurnHandler = async (payload, next) => {
+		const decision = await next();
+		try {
+			if (confirmMessageIds.size === 0) return decision;
+			if (Number(payload?.step) !== 1) return decision;
+			const claimed = Array.isArray(payload?.messages) ? payload.messages : [];
+			if (claimed.length === 0) return decision;
+			const { ours, rest, pure } = partitionConfirmBatch(claimed, confirmMessageIds);
+			if (ours.length === 0) return decision;
+			const taskIds = ours.map((m) => confirmMessageIds.get(m.id)?.taskId ?? null).filter((x) => x !== null);
+			for (const m of ours) confirmMessageIds.delete(m.id);
+			const sessionId = payload?.agent?.session?.id ? String(payload.agent.session.id) : null;
+			if (decision.kind !== "enter") {
+				// 归档门等 reject：保留原 decision（turn 以 blocked 收口，确认消息不落盘）；不冒充空 turn
+				void appendDiag({ event: "enqueue.empty-turn.rejected", sessionId: shortSession(sessionId), taskIds, reason: String(decision.kind ?? "?") });
+				return decision;
+			}
+			if (pure) {
+				void appendDiag({ event: "enqueue.empty-turn", sessionId: shortSession(sessionId), taskIds, turn: payload?.turn ?? null });
+				return { kind: "enter", messages: [] };
+			}
+			const oursIds = new Set(ours.map((m) => m.id));
+			void appendDiag({ event: "enqueue.empty-turn.mixed", sessionId: shortSession(sessionId), taskIds, keptClaimed: rest.length });
+			return { ...decision, messages: decision.messages.filter((m) => !(m && oursIds.has(m.id))) };
+		} catch (err) {
+			// 规则② fail-safe：本 handler 任何异常都不改变原决策（退回旧确认 turn），绝不吞消息/阻塞
+			void appendDiag({ event: "enqueue.empty-turn.error", error: String(err?.message ?? err).slice(0, 160) });
+			return decision;
+		}
+	};
+	/** 把空 turn handler 重新 prepend 到 pre-step 链最前（频率：每确认消息 1 次 + 入队 1 次；低频）。
+	 *  cordis prepend = unshift；重新注册前先 dispose 旧 hook，避免 hook 数组堆积。 */
+	function promoteEmptyTurnHandler() {
+		try {
+			if (typeof emptyTurnDispose === "function") { try { emptyTurnDispose(); } catch { /* 旧 hook 已卸载 */ } }
+			emptyTurnDispose = ctx.on("agent/pre-step", emptyTurnHandler, { global: true, prepend: true });
+			return true;
+		} catch (err) {
+			ctx.logger?.warn?.(`dsh-taskqueue: [fail-safe] 空 turn 转正重排失败 — ${String(err?.message ?? err)}`);
+			void appendDiag({ event: "enqueue.empty-turn.install-failed", reason: String(err?.message ?? err).slice(0, 160) });
+			return false;
+		}
+	}
+	try {
+		if (typeof ctx.on !== "function") throw new Error("ctx.on 不可用");
+		promoteEmptyTurnHandler();
+		// claim 在 preStep 内、waterfall 解析 hooks 之前同步 emit ⇒ 此时重新 prepend 可确保本 handler 为最外层
+		// （time-context 等预设级 prepend 插件晚于 taskqueue 挂载，必须在每次确认消息被 claim 时抢回最外层）。
+		ctx.on("agent/inbox/claimed", (payload) => {
+			try { const id = payload?.message?.id; if (id && confirmMessageIds.has(id)) promoteEmptyTurnHandler(); } catch { /* fail-safe */ }
+		}, { global: true });
+	} catch (err) {
+		ctx.logger?.warn?.(`dsh-taskqueue: [fail-safe] 空 turn 转正未安装 — ${String(err?.message ?? err)} (确认 turn 退回旧行为; 入队/派发其余功能照旧)`);
+		void appendDiag({ event: "enqueue.empty-turn.install-failed", reason: String(err?.message ?? err).slice(0, 160) });
+	}
 	// 准入红线② (路径级 SKIPPED, 如实标注): 暂停闸门/提问卡/横幅/时段库的降级必须写进适配状态 note ——
 	//   否则面板显示 OK 而"高峰暂停"这条路径其实是坏的 (= 禁止的"报 OK 而功能坏")。
 	try {
@@ -3653,7 +3891,7 @@ async function renameQueueSessionForCancel(task) {
 				if (rest.includes("--at") && !at) return { kind: "error", text: "--at 时间格式无效 (HH:mm 或 YYYY-MM-DD HH:mm, 且需为未来)" };
 				if (on !== null && on !== "restart") return { kind: "error", text: "--on/-r 目前仅支持 restart (容器重启后派发)" };
 				return await mutateState(async (state) => {
-					const id = state.tasks.length ? Math.max(...state.tasks.map((t) => t.id)) + 1 : 1;
+					const id = nextTaskId(state); // v0.19.0：待办为负号草稿号，正序列号只能由 nextTaskId 取（旧写法在只有待办时会算出 0）
 					// v0.3.1: 任务绑当前会话; blank 会话走极简确认 turn 转正
 					const r = await enqueueTask({ state, id, content, at, when: on, agent: invocation?.agent });
 					return { kind: "success", text: withCardLine(`任务 #${r.id} 已入队`, r.id, "已入队") };
@@ -3662,15 +3900,19 @@ async function renameQueueSessionForCancel(task) {
 			case "list": {
 				const state = await readState();
 				const pending = state.tasks.filter((t) => t.status === "pending");
+				// v0.19.0（#423）：待办（无下发条件）不算排队任务，单独列示
+				const todos = pending.filter((t) => isTodoTask(t));
+				const queuedPending = pending.filter((t) => !isTodoTask(t));
 				const queued = state.tasks.filter((t) => isQueuedSending(t)); // v0.5.0: 已派发未执行也算排队中
 				const rest2 = state.tasks.filter((t) => t.status !== "pending" && !isQueuedSending(t));
-				const queueN = pending.length + queued.length;
+				const queueN = queuedPending.length + queued.length;
 				const windowsNow = await resolveWindows();
 				const modeNow = await readMode();
 				const peak = effectivePeak(modeNow, windowsNow);
 				const textLines = [
-					`任务队列: ${queueN} 排队中 / ${rest2.length} 历史 · 时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}`,
-					...queueTaskLines([...pending, ...queued]),
+					`任务队列: ${queueN} 排队中${todos.length ? ` / ${todos.length} 待办` : ""} / ${rest2.length} 历史 · 时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}`,
+					...(queueN ? queueTaskLines([...queuedPending, ...queued]) : ["(排队为空)"]),
+					...(todos.length ? ["待办（未设下发条件，不自动派发）:", ...queueTaskLines(todos)] : []),
 					...(rest2.length ? ["最近历史:", ...queueTaskLines(rest2.slice(-10).reverse())] : [])
 				];
 				// v0.4.3: 横幅文字精简 (历史移到面板底部), openPanel=true 出现即展开手风琴
@@ -3684,12 +3926,12 @@ async function renameQueueSessionForCancel(task) {
 					queueOrigin: "user",
 					// #A247 三 已裁（C）：命令面（/queue …）在事件流里只发 command/run + command/done、**不发 tool/call**（320 会话实测 name=="queue" 的 tool/call = 0）⇒ 缓存拿不到其自身 seq；naive 传 anchorSeqFor 会错锚到上一次队列工具调用 ⇒ 暂不传（待裁项）
 					openPanel: true,
-					title: `任务队列 · 排队中 ${queueN} 个`,
+					title: `任务队列 · 排队中 ${queueN} 个${todos.length ? ` · 待办 ${todos.length} 个` : ""}`,
 					uniq: true,
 					lines: [
-						queueN === 0
+						(queueN === 0 && todos.length === 0)
 							? "(队列为空)"
-							: `排队中 ${queueN} 个 / 历史 ${rest2.length} 个`,
+							: `排队中 ${queueN} 个${todos.length ? ` / 待办 ${todos.length} 个` : ""} / 历史 ${rest2.length} 个`,
 						`时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}`,
 						"任务列表见下方面板: 点行展开可 编辑/取消/立即派发 (已派发未执行的也可取消)"
 					]
@@ -3911,7 +4153,7 @@ async function renameQueueSessionForCancel(task) {
 
 	ctx.tools.register(defineTool({
 		name: "queue_list",
-		description: "查看任务队列(排队中任务及各自绑定会话/历史/兜底目标会话/当前高峰窗口来源)",
+		description: "查看任务队列(排队中任务、待办及各自绑定会话/历史/兜底目标会话/当前高峰窗口来源)",
 		parameters: {},
 		output: {
 			schema: {
@@ -3929,23 +4171,27 @@ async function renameQueueSessionForCancel(task) {
 			const modeNow = await readMode();
 			const peak = effectivePeak(modeNow, windowsNow);
 			const pending = state.tasks.filter((t) => t.status === "pending");
+			// v0.19.0（#423）：待办（无下发条件）不算排队任务，单独列示
+			const todos = pending.filter((t) => isTodoTask(t));
+			const queuedPending = pending.filter((t) => !isTodoTask(t));
 			const queued = state.tasks.filter((t) => isQueuedSending(t)); // v0.5.0
 			const done = state.tasks.filter((t) => t.status !== "pending" && !isQueuedSending(t));
-			const queueN = pending.length + queued.length;
+			const queueN = queuedPending.length + queued.length;
 			const textLines = [
-				`任务队列: ${queueN} 排队中 / ${done.length} 历史 · 时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}`,
-				...queueTaskLines([...pending, ...queued]),
+				`任务队列: ${queueN} 排队中${todos.length ? ` / ${todos.length} 待办` : ""} / ${done.length} 历史 · 时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}`,
+				...(queueN ? queueTaskLines([...queuedPending, ...queued]) : ["(排队为空)"]),
+				...(todos.length ? ["待办（未设下发条件，不自动派发）:", ...queueTaskLines(todos)] : []),
 				...(done.length ? ["最近历史:", ...queueTaskLines(done.slice(-10).reverse())] : [])
 			];
 			// v0.4.3: 横幅文字精简 (历史移到面板底部), openPanel=true 出现即展开手风琴
 			appendQueueBanner(exec?.agent?.session, {
 				anchorSeq: anchorSeqFor(exec?.agent?.session),
 				openPanel: true,
-				title: `任务队列 · 排队中 ${queueN} 个`,
+				title: `任务队列 · 排队中 ${queueN} 个${todos.length ? ` · 待办 ${todos.length} 个` : ""}`,
 				lines: [
-					queueN === 0
+					(queueN === 0 && todos.length === 0)
 						? "(队列为空)"
-						: `排队中 ${queueN} 个 / 历史 ${done.length} 个`,
+						: `排队中 ${queueN} 个${todos.length ? ` / 待办 ${todos.length} 个` : ""} / 历史 ${done.length} 个`,
 					`时段: ${peak ? "高峰" : "平峰"} · ${peakSourceText(modeNow, windowSource)}`,
 					"任务列表见下方面板: 点行展开可 编辑/取消/立即派发 (已派发未执行的也可取消)"
 				]
@@ -4085,8 +4331,9 @@ async function renameQueueSessionForCancel(task) {
 					id: t.id,
 					content: t.content,
 					status: t.status,
-					statusText: STATUS_TEXT[t.status] ?? MECH_STATUS_TEXT[t.status] ?? t.status,
+					statusText: isTodoTask(t) ? "待办" : (STATUS_TEXT[t.status] ?? MECH_STATUS_TEXT[t.status] ?? t.status),
 					queuedSending: isQueuedSending(t), // v0.5.0: 已派发且消息仍在收件箱排队 (可撤回)
+					todo: isTodoTask(t), // v0.19.0（#423）：无下发条件即待办，不计入排队任务
 					createdAt: t.createdAt,
 					scheduledAt: t.scheduledAt ?? null,
 					trigger: t.trigger ?? null, // v0.6.0: "restart" = 容器重启后派发
@@ -4118,13 +4365,15 @@ async function renameQueueSessionForCancel(task) {
 					
 					// ★批一 b.1: 等待文案按**实际投递目标会话**的 blocked 判定（不再只看全局时段）——
 					//   面板显示的"等低谷/立即派发"必须与服务端真实派发决策同口径。
-					whenText: t.trigger === "restart"
-						? (t.armed === true
-							? (isDispatchBlocked({ mode: modeNow, peakEff: peak, sessionId: t.sessionId ?? state.targetSessionId }) ? "重启后 · 等低谷" : "重启后 · 待派发")
-							: "等待容器重启")
-						: (t.scheduledAt
-							? `定于 ${beijingNowString(new Date(t.scheduledAt)).slice(5, 16)}${t.repeat ? ` · ${repeatSummary(t.repeat)}` : ""}${t.repeat && t.deferToOffpeak === true ? " · 推迟到低谷" : ""}`
-							: (isDispatchBlocked({ mode: modeNow, peakEff: peak, sessionId: t.sessionId ?? state.targetSessionId }) ? "等低谷" : "立即派发")),
+					whenText: isTodoTask(t)
+						? "未设下发条件"
+						: t.trigger === "restart"
+							? (t.armed === true
+								? (isDispatchBlocked({ mode: modeNow, peakEff: peak, sessionId: t.sessionId ?? state.targetSessionId }) ? "重启后 · 等低谷" : "重启后 · 待派发")
+								: "等待容器重启")
+							: (t.scheduledAt
+								? `定于 ${beijingNowString(new Date(t.scheduledAt)).slice(5, 16)}${t.repeat ? ` · ${repeatSummary(t.repeat)}` : ""}${t.repeat && t.deferToOffpeak === true ? " · 推迟到低谷" : ""}`
+								: (isDispatchBlocked({ mode: modeNow, peakEff: peak, sessionId: t.sessionId ?? state.targetSessionId }) ? "等低谷" : "立即派发")),
 					locked: isTaskLocked(state, t), // v0.4.3: 编辑锁标记 (客户端显示"编辑中")
 					// v0.17.0 段 3: 机械化完成判定只读面 (additive; 旧消费方忽略)
 					health: isMechanized(t) ? healthOf(t) : (t.health ?? null),
@@ -4140,6 +4389,9 @@ async function renameQueueSessionForCancel(task) {
 				return { ok: true, value: {
 					tasks,
 					pendingCount: tasks.filter((t) => t.status === "pending").length,
+					// v0.19.0（#423）：待办不计入排队；counts 为 additive 只读面（旧消费方忽略）
+					todoCount: tasks.filter((t) => t.status === "pending" && t.todo === true).length,
+					queuedCount: tasks.filter((t) => t.status === "pending" && t.todo !== true).length,
 					targetSessionId: state.targetSessionId,
 					targetSessionShort: shortSession(state.targetSessionId),
 					peak,
@@ -4244,8 +4496,10 @@ async function renameQueueSessionForCancel(task) {
 				const hasDefer = !!payload && Object.prototype.hasOwnProperty.call(payload, "deferToOffpeak");
 				const hasModel = !!payload && Object.prototype.hasOwnProperty.call(payload, "model");
 				const hasTemplate = !!payload && Object.prototype.hasOwnProperty.call(payload, "template");
-				if (!hasContent && !hasTrigger && !hasTarget && !hasRepeat && !hasDefer && !hasModel && !hasTemplate) {
-					return { ok: false, error: { code: "bad-request", message: "需要 content / trigger / target / repeat / deferToOffpeak / model / template 至少一项" } };
+				// v0.19.0（#423）：attachments 可选（全量列表：keep 保留原附件 + 新上传）；不传 = 不改附件
+				const hasAttachments = !!payload && Object.prototype.hasOwnProperty.call(payload, "attachments");
+				if (!hasContent && !hasTrigger && !hasTarget && !hasRepeat && !hasDefer && !hasModel && !hasTemplate && !hasAttachments) {
+					return { ok: false, error: { code: "bad-request", message: "需要 content / trigger / target / repeat / deferToOffpeak / model / template / attachments 至少一项" } };
 				}
 				let content = null;
 				if (hasContent) {
@@ -4280,9 +4534,49 @@ async function renameQueueSessionForCancel(task) {
 					templateRes = normalizeTaskTemplate(payload.template);
 					if (templateRes.error) return { ok: false, error: { code: "bad-request", message: templateRes.error } };
 				}
+				// v0.19.0（#423）：附件更新/删除 —— 先按当前任务校验 keep 下标并保存新图，再进串行状态写入
+				//   （saveAttachments 是宿主 I/O，放锁外；写前再核一次原附件快照，避免编辑期间被别处改动）。
+				let attachmentEdit = null;
+				if (hasAttachments) {
+					const preState = await readState();
+					const preTask = preState.tasks.find((x) => x.id === id && x.status === "pending");
+					if (!preTask) return { ok: false, error: { code: "not-found", message: `未找到排队中的任务 #${id}` } };
+					const limitsNow = attachmentLimitsSafe();
+					const planRes = normalizeEditAttachments(payload.attachments, preTask.attachments, limitsNow);
+					if (planRes.error) return { ok: false, error: { code: "bad-request", message: planRes.error } };
+					let savedNow = [];
+					if (planRes.newParts.length) {
+						const savedRes = await saveAttachmentsSafe(planRes.newParts);
+						if (!savedRes.ok) {
+							const code = savedRes.reason === "attachments" ? "attachment-unavailable" : "attachment-save-failed";
+							let at = savedRes.index;
+							if (Number.isInteger(at)) {
+								const planIdx = planRes.plan.findIndex((p) => p.kind === "new" && p.pos === at);
+								if (planIdx >= 0) at = planIdx;
+							}
+							return { ok: false, error: { code, message: `附件保存失败: ${savedRes.reason}${Number.isInteger(at) ? `（第 ${at + 1} 个）` : ""}` } };
+						}
+						savedNow = Array.isArray(savedRes.attachments) ? savedRes.attachments : [];
+					}
+					attachmentEdit = {
+						plan: planRes.plan,
+						existing: Array.isArray(preTask.attachments) ? preTask.attachments : [],
+						existingSnapshot: JSON.stringify(Array.isArray(preTask.attachments) ? preTask.attachments : []),
+						saved: savedNow
+					};
+					void appendDiag({ event: "edit.attachments-saved", taskId: id, kept: planRes.plan.filter((p) => p.kind === "keep").length, added: savedNow.length });
+				}
 				return await mutateState(async (state) => {
 					const t = state.tasks.find((x) => x.id === id && x.status === "pending");
 					if (!t) return { ok: false, error: { code: "not-found", message: `未找到排队中的任务 #${id}` } };
+					if (attachmentEdit) {
+						if (JSON.stringify(Array.isArray(t.attachments) ? t.attachments : []) !== attachmentEdit.existingSnapshot) {
+							return { ok: false, error: { code: "conflict", message: "任务附件在编辑期间已发生变化，请刷新后重试" } };
+						}
+						const nextAtts = composeEditAttachments(attachmentEdit.plan, attachmentEdit.existing, attachmentEdit.saved);
+						if (nextAtts.length !== attachmentEdit.plan.length) return { ok: false, error: { code: "internal", message: "附件重建条目数不一致，未保存" } };
+						if (nextAtts.length) t.attachments = nextAtts; else delete t.attachments;
+					}
 					if (hasContent) t.content = content;
 					if (hasTrigger) {
 						// v0.16.7（任务 #400）：待办（trigger=none）与有条件下发互转 —— 转正赋正式序列号；转待办撤号改草稿号。
@@ -4363,7 +4657,8 @@ async function renameQueueSessionForCancel(task) {
 						repeat: t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,
 						deferToOffpeak: t.deferToOffpeak === true,
 						model: t.model ?? null,
-						template: t.template ?? null
+						template: t.template ?? null,
+						attachmentCount: Array.isArray(t.attachments) ? t.attachments.length : 0
 					} };
 				});
 			}
