@@ -430,10 +430,15 @@ function probeWebServerUpgrade(ws) {
 	return Boolean(ws && typeof ws.registerUpgrade === "function");
 }
 
-/** 2026-11-24 增补 r6：`agentTeams` 探测 = 宿主团队服务存在且具备 membership/listMembers。 */
+/** 2026-11-24 增补 r6：`agentTeams` 探测 = 宿主团队服务存在且可判定团队成员。
+ *  2026-12-15 对齐 0.3.x TeamService（遗留 260 假阴根因）：现行接口是 `isEnabled(caller)` +
+ *  `setEnabled`（Agent Teams = root + 其 subagent 树，teammates 即 subagent）；旧文档里的
+ *  `membership(agent)/listMembers` 在 0.2.2-rc.5 与 0.3.0-rc.1 均不存在。两种形状任一可判定即算在位
+ *  （旧面保留兼容）；服务确实缺失时仍报 false，由消费方按可选接入如实注明（不静默）。 */
 function probeAgentTeams(ctx) {
 	const svc = ctxService(ctx, "agentTeams");
-	return Boolean(svc && typeof svc.membership === "function" && typeof svc.listMembers === "function");
+	if (!svc) return false;
+	return typeof svc.isEnabled === "function" || typeof svc.membership === "function";
 }
 
 /**
@@ -982,15 +987,20 @@ function sessionOf(payload, session) {
 /* ==========================================================================================
  * 2026-11-24 增补 r6 `agentTeams` —— **Agent Teams 团队成员判定（R7：中间件持唯一宿主接触点）**
  *
- * 背景：宿主团队服务 `agentTeams`（`dsh-experimental-agent-team`）的 `membership(agent)` 需
- *   **live Agent 作凭据**；插件不得直连宿主服务（ENV R7 / 契约 §2.4）。
- *   ⇒ 本文件只提供 **seam 纯函数**；两个解析器由 `lib/index.js` 的 apply 注入（字面量 ctx.get +
- *     惰性 + try/catch，**不外泄、不缓存服务引用**）。永不 throw、失败一律 `{ok:false,reason}`。
+ * 背景：宿主团队服务 `agentTeams` 需 **live Agent 作凭据**；插件不得直连宿主服务
+ *   （ENV R7 / 契约 §2.4）。⇒ 本文件只提供 **seam 纯函数**；两个解析器由 `lib/index.js` 的 apply
+ *   注入（字面量 ctx.get + 惰性 + try/catch，**不外泄、不缓存服务引用**）。永不 throw、失败一律
+ *   `{ok:false,reason}`。
+ * 判定口径（2026-12-15 对齐 0.3.x，遗留 260）：
+ *   · 现行 TeamService（0.3.x）：`isEnabled(agent)` 判该 Agent 所属 root 的 Team 模式是否开启；
+ *     开启且会话 `header.origin === "subagent"` ⇒ teammate（`isMember:true`）；开启且 root 自己
+ *     ⇒ lead（`isMember:false`，主会话回合恒走 task.done，不吃本分类）；未开启 ⇒ `{ok:false,reason:"team-off"}`；
+ *     root 不 live 等失败 ⇒ `{ok:false,reason:"team-root-unavailable:…"}`。
+ *   · 旧面（历史 `membership(agent)` 形状）：保留原逻辑 role=teammate/lead；非成员抛错 ⇒ `{ok:false,reason}`。
+ *   · 判定取不到/未开启/非成员/异常 ⇒ `{ok:false,reason}`，调用方回退 `subagent.done` 并如实记诊断
+ *     （禁静默改写语义）。
  * @param session 会话对象或会话 id（取 `.id` / `.sessionId`）
  * @returns {{ok:true,isMember:boolean,role:string,name:string|null,teamId:string|null}} | {{ok:false,reason:string}}
- *   · `isMember` **只对 teammate 为 true**（lead 也是团队成员但主会话回合恒走 task.done，不吃本分类）
- *   · 非团队成员（普通 subagent）⇒ 宿主 `membership()` 抛 TEAM_NOT_MEMBER ⇒ `{ok:false,reason}`，
- *     调用方须回退 `subagent.done` 并如实记诊断（禁静默改写语义）。
  * ========================================================================================== */
 
 let teamServiceResolver = null;
@@ -1034,9 +1044,25 @@ export function teamMemberOf(session, ctx) {
 			: (session && (session.id ?? session.sessionId));
 		if (typeof sid !== "string" || !sid) return { ok: false, reason: "bad-session" };
 		const svc = teamServiceOf(ctx);
-		if (!svc || typeof svc.membership !== "function") return { ok: false, reason: "agentTeams" };
+		const modern = Boolean(svc && typeof svc.isEnabled === "function");
+		const legacy = Boolean(svc && typeof svc.membership === "function");
+		if (!svc || (!modern && !legacy)) return { ok: false, reason: "agentTeams" };
 		const agent = liveAgentOf(sid, ctx);
 		if (!agent) return { ok: false, reason: "agent-not-live" };
+		if (modern) {
+			// 0.3.x：Team = root + 其 subagent 树；Team 模式开启时 descendant 即 teammate。
+			let enabled;
+			try {
+				enabled = svc.isEnabled(agent) === true;
+			} catch (err) {
+				return { ok: false, reason: `team-root-unavailable:${String(err?.message ?? err)}` };
+			}
+			if (!enabled) return { ok: false, reason: "team-off" };
+			const origin = agent?.session?.header?.origin ?? (typeof session === "object" ? session?.header?.origin : undefined);
+			const isChild = origin === "subagent";
+			return { ok: true, isMember: isChild, role: isChild ? "teammate" : "lead", name: null, teamId: null };
+		}
+		// 旧面（历史 TeamService 形状，保留兼容）
 		const m = svc.membership(agent);
 		if (!m || typeof m !== "object") return { ok: false, reason: "bad-membership" };
 		const role = typeof m.role === "string" ? m.role : "";

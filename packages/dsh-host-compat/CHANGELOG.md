@@ -1,5 +1,14 @@
 # 更新日志
 
+## [0.1.48] - 2026-12-15
+
+### 修复（官方 dsh 0.3.0-rc.2 前置，无新增功能）
+
+- **`ADAPTED_HOSTS` 补 `0.3.0-rc.2`**：rc.2 为 0.3.0 收口小版本，未新增通用 API 破坏面；补入后升级 rc.2 时 `versionMatched=true`、两个版本门控适配开关默认保持开启，面板不再显示「未适配 · 默认关」，点「恢复默认」不会把生效值关掉。
+- 客户端两处说明文案同步为「0.2.2-rc.5 / 0.3.0-rc.1 / 0.3.0-rc.2 默认开启」；服务端注释与团队默认日志文案同步。
+- 平台矩阵：Docker 已验证；macOS 未核；Windows 未核（判据与证据见 docs/plugins/dsh-host-compat.md 平台矩阵节）。
+- **r6 `agentTeams` 探测/判定对齐 0.3.x TeamService（修「Agent Teams 服务未接入（可选）」假阴，任务 #422）**：0.2.2-rc.5 与 0.3.0-rc.1 的团队服务均无旧文档写的 `membership/listMembers`，现行接口为 `isEnabled/setEnabled`（Agent Teams = root + 其 subagent 树，teammates 即 subagent）。探测改为 `isEnabled` 或 `membership` 任一可判定即在位（旧面保留兼容）；`teamMemberOf` 新面用 `isEnabled(agent) + session.header.origin` 判 teammate/lead（team 模式关 ⇒ `{ok:false,reason:"team-off"}`，root 不 live/取不到 ⇒ 原样回退并记诊断，不静默）。notify 团队成员回合因此正确走 `team.member.done`（默认不推语义不变），状态面板不再报该可选缺失。判据：`node scripts/notify-agentteams-test.mjs`（26 通过/0 失败 + 4 条 L1 变异臂全红）。
+
 ## [0.1.47] - 2026-12-13
 
 ### 修复（官方 dsh 0.3.0-rc.1 兼容，仅兼容性修复、无新增功能）

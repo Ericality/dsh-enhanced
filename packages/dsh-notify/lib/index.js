@@ -3225,7 +3225,7 @@ export function composeSynologyPages(title, question, answer, footerText, seps, 
 // "Cannot read properties of undefined" 且被上层静默吞掉 → **推送自 09-09 05:19 起完全停摆**
 // (日志证据: 最后一次 send fulfilled = 05:19:54, 之后 turn/end 只到 hasChannel=true 就没了)。
 // 改为: 观察者逐事件维护"各会话最近标题/用户问题/回答"缓存 (有界), 旧版仍回退扫 events。
-const sessionEventCache = new Map(); // sid -> { title, userQ, assistantA }
+const sessionEventCache = new Map(); // sid -> { title, label, userQ, assistantA }
 const SESSION_CACHE_MAX = 300;
 function cacheSessionEvent(session, event) {
 	try {
@@ -3233,7 +3233,7 @@ function cacheSessionEvent(session, event) {
 		if (!sid || !event?.type) return;
 		let e = sessionEventCache.get(sid);
 		if (!e) {
-			e = { title: "", userQ: "", assistantA: "" };
+			e = { title: "", label: "", userQ: "", assistantA: "" };
 			sessionEventCache.set(sid, e);
 			if (sessionEventCache.size > SESSION_CACHE_MAX) {
 				const oldest = sessionEventCache.keys().next().value;
@@ -3241,6 +3241,9 @@ function cacheSessionEvent(session, event) {
 			}
 		}
 		if (event.type === "session/title" && typeof event.data?.title === "string") e.title = event.data.title;
+		// ★0.12.22 子 agent 标题兜底：官方标题生成按设计排除 subagent ⇒ 子 agent 会话无 session/title；
+		//   其 subagent/descriptor.label 是宿主持久化的任务名（如「实现 mesh 面板唤醒对端」），缓存供标题回退复用。
+		if (event.type === "subagent/descriptor" && typeof event.data?.label === "string" && event.data.label.trim()) e.label = event.data.label.trim();
 		if (event.type === "user/message" && event.data?.source?.kind === "user") {
 			const b = event.data?.content?.[0];
 			if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) e.userQ = b.text.trim();
@@ -3280,18 +3283,58 @@ function sessionEventsOf(session) {
 
 /** 标题降级上报出口（apply 注入；未注入 ⇒ 只记日志 —— 仍然不静默） */
 let reportTitleDegraded = null;
+/** 子 agent 标题回退上报出口（apply 注入；state 不变、只留 note，不计降级） */
+let reportTitleFallback = null;
 /** 标题降级计数（sid → 次数）：日志每会话只记一行，次数进面板文案（**可见、可 grep**）；上界与事件缓存同向 */
 const titleDegradedCount = new Map();
 const TITLE_DEGRADE_MAX = 300;
+/** 子 agent 标题回退计数（sid → 次数）：日志与面板 note 每会话首见记一次，不判降级 */
+const titleFallbackCount = new Map();
 
-/** 最近一次会话标题 (session/title 事件), 无则空串（**取不到由调用方降级**） */
-function sessionTitle(session) {
+/** 是否子 agent 会话（与 turn/end 分流同一判据：header.origin === "subagent"；缺 header ⇒ false）。 */
+function isSubagentSession(session) {
+	const h = session?.header;
+	if (!h || typeof h !== "object") return false;
+	return h.origin === "subagent";
+}
+
+/** 子 agent 会话的标题兜底来源：descriptor label 优先，其次父会话标题（已观测事件缓存）。
+ *  官方标题生成排除 subagent ⇒ 子 agent 无 session/title 属设计行为，兜底不算降级；返回 null ⇒ 再回退短 id。 */
+function subagentTitleFallback(session, events) {
 	const cached = sessionEventCache.get(String(session?.id ?? ""));
-	if (cached?.title) return cached.title;
+	let label = cached?.label ?? "";
+	if (!label && Array.isArray(events)) {
+		const ev = events.findLast((e) => e.type === "subagent/descriptor" && typeof e.data?.label === "string" && e.data.label.trim());
+		label = ev?.data?.label?.trim() ?? "";
+	}
+	if (label) return { title: label, source: "descriptor-label" };
+	const parentId = String(session?.header?.parentSession ?? "");
+	if (parentId) {
+		const parentTitle = sessionEventCache.get(parentId)?.title;
+		if (parentTitle) return { title: parentTitle, source: "parent-title" };
+	}
+	return null;
+}
+
+/** 会话标题与来源：真标题 ⇒ {title, source:"event"}；子 agent 无标题 ⇒ descriptor label / 父会话标题兜底；
+ *  都没有 ⇒ {title:"", source:""}（由调用方决定降级/短 id）。 */
+function sessionTitleInfo(session) {
+	const cached = sessionEventCache.get(String(session?.id ?? ""));
+	if (cached?.title) return { title: cached.title, source: "event" };
 	const events = sessionEventsOf(session);
-	if (!events) return "";
-	const ev = events.findLast((e) => e.type === "session/title" && typeof e.data?.title === "string");
-	return ev?.data?.title ?? "";
+	let ev = null;
+	if (events) ev = events.findLast((e) => e.type === "session/title" && typeof e.data?.title === "string");
+	if (ev?.data?.title) return { title: ev.data.title, source: "event" };
+	if (isSubagentSession(session)) {
+		const fb = subagentTitleFallback(session, events);
+		if (fb) return fb;
+	}
+	return { title: "", source: "" };
+}
+
+/** 最近一次会话标题 (session/title 事件；子 agent 走 descriptor label / 父会话标题兜底), 无则空串。 */
+function sessionTitle(session) {
+	return sessionTitleInfo(session).title;
 }
 
 /** 本轮最后一个真实用户消息 (source.kind="user") 的文本（**同一读取面，一并收敛**；取不到 ⇒ ""） */
@@ -3327,13 +3370,42 @@ function lastAssistantAnswer(session) {
 	return "";
 }
 
+/** 子 agent 标题回退留痕：日志 + 面板 note（每会话首见一次）；state 不降级（宿主标题生成按设计排除 subagent）。 */
+function noteSubagentTitleFallback(session, sidShort, info) {
+	const sid = String(session?.id ?? "");
+	const n = (titleFallbackCount.get(sid) ?? 0) + 1;
+	if (!titleFallbackCount.has(sid) && titleFallbackCount.size >= TITLE_DEGRADE_MAX) {
+		titleFallbackCount.delete(titleFallbackCount.keys().next().value);
+	}
+	titleFallbackCount.set(sid, n);
+	if (n !== 1) return; // 每会话首见记一次，避免每次 turn/end 重复写日志/note
+	let total = 0;
+	for (const v of titleFallbackCount.values()) total += v;
+	const source = info?.source ?? "session-id";
+	if (info?.title) {
+		LOG(`会话标题回退：子 agent 会话无 session/title，使用 ${source === "descriptor-label" ? "subagent/descriptor.label" : "父会话标题"}「${info.title}」（会话 ${sidShort}）⇒ 按宿主设计不计降级`);
+	} else {
+		LOG(`会话标题回退：子 agent 会话无 session/title、无 descriptor label 与父会话标题（会话 ${sidShort}）⇒ 标题显示会话短 id（按宿主设计不计降级）`);
+	}
+	reportTitleFallback?.({ sidShort, source, title: info?.title ?? "", count: n, total });
+}
+
 /**
- * 通知标题里那一段「会话名」：真标题 ⇒ 用它；**取不到 ⇒ 会话短 id**（**禁字面量「会话」**）＋ 降级留痕。
+ * 通知标题里那一段「会话名」：真标题 ⇒ 用它；子 agent 会话无标题 ⇒ descriptor label / 父会话标题兜底
+ * （**按宿主设计不计降级**）；仍取不到 ⇒ 会话短 id（**禁字面量「会话」**）＋ 降级留痕。
  * `sidShort` = 调用点已算好的会话短 id（既有 `sidShort` 口径，三处 emit 点同款 ⇒ 恒非空）。
  */
 function titleOrShort(session, sidShort) {
-	const title = sessionTitle(session);
-	if (title) return title;
+	const info = sessionTitleInfo(session);
+	if (info.title) {
+		if (info.source === "descriptor-label" || info.source === "parent-title") noteSubagentTitleFallback(session, sidShort, info);
+		return info.title;
+	}
+	if (isSubagentSession(session)) {
+		// 子 agent 会话无 session/title 属宿主设计（官方标题生成排除 subagent）⇒ 回退短 id 也不判 DEGRADED
+		noteSubagentTitleFallback(session, sidShort, { title: "", source: "session-id" });
+		return sidShort;
+	}
 	const sid = String(session?.id ?? "");
 	const n = (titleDegradedCount.get(sid) ?? 0) + 1;
 	if (!titleDegradedCount.has(sid) && titleDegradedCount.size >= TITLE_DEGRADE_MAX) {
@@ -3549,6 +3621,22 @@ export async function apply(ctx, config) {
 		try { if (reporter) reporter.report(entry); else writeShard(ctx, entry); }
 		catch { try { writeShard(ctx, entry); } catch { /* 上报失败不影响主流程 */ } }
 	};
+	// ★0.12.22：子 agent 标题回退（descriptor label / 父会话标题 / 短 id）**只留日志与 note，不把 state 降为 DEGRADED**
+	//   （官方标题生成按设计排除 subagent；标题缺失是正常形态，不是插件适配失败）。state 沿用当前 capState。
+	reportTitleFallback = ({ sidShort, source, title, count, total }) => {
+		const how = source === "descriptor-label"
+			? `子 agent 使用 descriptor label「${title}」`
+			: source === "parent-title"
+				? `子 agent 使用父会话标题「${title}」`
+				: "子 agent 无 descriptor label 与父会话标题，显示会话短 id";
+		const entry = {
+			...capEntry,
+			state: capState,
+			note: `${finalNote}${finalNote ? " ｜ " : ""}会话标题回退: ${how}（会话 ${sidShort}；本会话第 ${count} 次／累计 ${total} 次）⇒ 按宿主设计不计降级 (reason:"subagent-title-fallback")`
+		};
+		try { if (reporter) reporter.report(entry); else writeShard(ctx, entry); }
+		catch { try { writeShard(ctx, entry); } catch { /* 上报失败不影响主流程 */ } }
+	};
 	// apply 早期（`reportDegraded` 就位之前）发生的降级 ⇒ **补报**（`loadReconcile` 已提前到 apply 开头）
 	for (const reason of pendingDegrades.splice(0)) reportDegraded(reason);
 
@@ -3696,9 +3784,7 @@ export async function apply(ctx, config) {
 	 *    同属血缘字段 ⇒ 保留它＝在 `origin` 之外多一条口径（本件裁定「判据 ＝ `origin === 'subagent'`」，**无特例**）。
 	 *  **缺 `header`／形状异常 ⇒ 返回 `false`（fail-open＝维持旧行为：仍按 `task.done` 推送/路由）**。 */
 	function isChildSession(s) {
-		const h = s?.header;
-		if (!h || typeof h !== "object") return false;
-		return h.origin === "subagent";
+		return isSubagentSession(s);
 	}
 
 	ctx.on("session/event", (session, event) => {

@@ -972,7 +972,7 @@ window.__ModuleLoader__.load({
 			);
 		}
 
-		/** ★0.1.13 适配开关区：两个开关，默认值按宿主版本（只适配 0.2.2-rc.5）；P1b 起改用 cfg-* 基元（38x21 role=switch） */
+		/** ★0.1.13 适配开关区：两个开关，默认值按宿主版本（0.2.2-rc.5 / 0.3.0-rc.1 / 0.3.0-rc.2）；P1b 起改用 cfg-* 基元（38x21 role=switch） */
 		function FeaturesSection(props) {
 			var runtime = props && props.runtime;
 			if (!runtime) return null;
@@ -1020,11 +1020,11 @@ window.__ModuleLoader__.load({
 			return pph("section", { className: "cfg-section", "data-hc-opts": "1", key: "hc-opts" }, [
 				pph("div", { className: "cfg-section-head", key: "sh" }, [
 					pph("span", { className: "cfg-section-t", key: "t" }, "适配开关"),
-					pph("span", { className: "cfg-section-meta", key: "m" }, "宿主 0.2.2-rc.5 / 0.3.0-rc.1 默认开启")
+					pph("span", { className: "cfg-section-meta", key: "m" }, "宿主 0.2.2-rc.5 / 0.3.0-rc.1 / 0.3.0-rc.2 默认开启")
 				]),
 				pph("div", { className: "cfg-fields", key: "fs" }, [
-					field("anchorFix", "旧内核弹层修复", "浏览器不支持 CSS 锚点定位时（如 macOS 15 / iOS 18 的 Safari），把菜单摆回触发元素旁。0.2.2-rc.5 与 0.3.0-rc.1 默认开启；其他版本默认关闭，需要可手动开。", "旧内核弹层修复", defaults.anchorFix === true),
-					field("teamDefault", "新会话默认开启团队协作", "新建会话默认开启 Agent Teams；恢复旧会话、已有保存选择的会话不受影响。同样对 0.2.2-rc.5 与 0.3.0-rc.1 默认开启。", "新会话默认开启团队协作", defaults.teamDefault === true)
+					field("anchorFix", "旧内核弹层修复", "浏览器不支持 CSS 锚点定位时（如 macOS 15 / iOS 18 的 Safari），把菜单摆回触发元素旁。0.2.2-rc.5、0.3.0-rc.1 与 0.3.0-rc.2 默认开启；其他版本默认关闭，需要可手动开。", "旧内核弹层修复", defaults.anchorFix === true),
+					field("teamDefault", "新会话默认开启团队协作", "新建会话默认开启 Agent Teams；恢复旧会话、已有保存选择的会话不受影响。同样对 0.2.2-rc.5、0.3.0-rc.1 与 0.3.0-rc.2 默认开启。", "新会话默认开启团队协作", defaults.teamDefault === true)
 				])
 			]);
 		}

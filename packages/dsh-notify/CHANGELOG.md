@@ -1,4 +1,11 @@
 # 更新日志
+## 0.12.22 子 agent 标题兜底与 Agent Teams 判定恢复（2026-12-15）
+
+### 修复
+- **子 agent 会话标题兜底（遗留 267）**：官方标题生成按设计排除 subagent，子 agent 会话无 `session/title` 属正常形态。标题改为优先取 `subagent/descriptor.label`，其次取父会话标题（已观测事件缓存），仍无则回退会话短 id。回退时保留日志与面板 note（reason `subagent-title-fallback`），不再把 state 从 OK 降为 DEGRADED；主会话无标题仍按原口径降级并保持 DEGRADED（不吞真降级）。
+- Agent Teams 团队成员判定恢复：随 host-compat 0.1.48 的 r6 seam 对齐 0.3.x TeamService（isEnabled），状态面板不再误报「Agent Teams 服务未接入（可选）」；团队模式开启的 root 下 subagent 回合走 team.member.done（默认不推不变）。
+- 平台矩阵：Docker 已验证；macOS 未核；Windows 未核（判据与证据见 docs/plugins/dsh-notify.md 平台矩阵节）。
+
 ## 0.12.21 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；无功能、UI 与默认值变化。
 
 ## 0.12.20 入口开关归位（2026-12-11）：登记 sidebarEntry 到宿主适配层顶部汇总条；本页入口行随内核 v12 压到 28px 单行。
