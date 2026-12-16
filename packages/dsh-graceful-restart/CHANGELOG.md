@@ -1,4 +1,6 @@
 # 更新日志
+## 0.5.2 说明块位置修正（2026-12-16）：0.5.1 把「优雅安装（P1）」说明块放在字段下方/保存按钮上方；生产实际打开插件设置页时首屏滚动位置使说明块标题被视口上沿裁掉（rect y=-39）。0.5.2 将其移到保存按钮下方（配置卡底部），生产 Playwright 复验整块首屏完整可见；不改说明文案与安装事务代码。
+
 ## 0.5.1 面板说明与文档补齐（2026-12-16）：设置卡字段下方新增「优雅安装（P1）」说明块（命令、两阶段 hold/回滚流程、不新增模型工具、默认超时与 settings.json 键；位于保存按钮上方，打开插件设置页首屏可见）；侧栏页副标题与入口菜单名同步提示优雅安装；插件列表描述与 README 安装版本更新；不改安装事务代码、工具表、`graceful_restart` 定义与配置默认值。
 
 ## 0.5.0 优雅安装 P1（2026-12-16）：新增 `graceful-install` 命令与 `gracefulInstall` 服务（不新增、不修改模型工具；`graceful_restart` 定义与重启状态机保持）。一次性安装事务：preflight → drain（只挂 agent loop 请求，运行中祖先豁免，不 cancel/不杀 jobs）→ quiesce（holdAll，loop+aux+新会话全挂，等 in-flight aux 归零或 3s 宽限）→ applying → verifying → 失败回滚/放行；registry/git 升级走 `updateBundle`（自带 restore；registry 可用 `--registry` 指定源），本地 tgz 升级 `removeBundle→installBundle` 并用 `--rollback` 旧包装回，新装 `installBundle` 验证失败则 `removeBundle`；指纹（模型+系统提示+按序工具表，agent 作用域优先，取不到标 unknown）与 `affectedWarmSessions`，`requireSameFingerprint=true` 变化即回滚并留档 `fingerprintAttempt`；restart/install 互斥；GR 自装拒绝；`install-journal.json` 每步落盘（0600、原子写、历史摘要）；drain/install/total 超时与安全点取消；`/graceful-install status|cancel`。P1 不含 canary、plugin-data 回滚与崩溃自动恢复。已知边界：`llm/stream` 挂点在提示装配之后，被挂请求携带安装前工具表/系统提示（放行时该请求按旧表发出、新表从下一步生效），结果/journal 记 `heldRequests.staleToolTable`。

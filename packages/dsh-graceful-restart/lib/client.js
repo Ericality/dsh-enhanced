@@ -548,12 +548,6 @@ window.__ModuleLoader__.load({
 					triggerState.ok === true ? "通知条专用文案：已启用（甲-2）——重启续跑消息显示「服务重启 · 断点续跑」" : triggerState.ok === false ? "通知条专用文案：已降级为默认「收到执行请求」（丙） · " + triggerState.reason : "通知条专用文案：等待宿主槽就位…"),
 				depNotice(),
 				React.createElement("div", { className: "cfg-fields", key: "fields" }, rows),
-				React.createElement("div", { className: "cfg-note cfg-install-note", key: "install-note", "data-gr-install-note": "p1" }, [
-					React.createElement("div", { className: "cfg-install-title", key: "t" }, t("installTitle")),
-					React.createElement("div", { key: "b1" }, t("installBody")),
-					React.createElement("div", { key: "b2" }, t("installBody2")),
-					React.createElement("div", { key: "b3" }, t("installBody3"))
-				]),
 				React.createElement("div", { className: "cfg-actions", key: "actions" }, [
 					status,
 					React.createElement("button", {
@@ -572,6 +566,12 @@ window.__ModuleLoader__.load({
 						disabled: !loaded || busy || !dirty,
 						onClick: save
 					}, busy ? t("saving") : t("save"))
+				]),
+				React.createElement("div", { className: "cfg-note cfg-install-note", key: "install-note", "data-gr-install-note": "p1" }, [
+					React.createElement("div", { className: "cfg-install-title", key: "t" }, t("installTitle")),
+					React.createElement("div", { key: "b1" }, t("installBody")),
+					React.createElement("div", { key: "b2" }, t("installBody2")),
+					React.createElement("div", { key: "b3" }, t("installBody3"))
 				])
 			]);
 		}
