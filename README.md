@@ -9,7 +9,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.20.1
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.21.0
 dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：横幅渲染器
 ```
 
@@ -41,7 +41,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.28 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.33 |
 | `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.31 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏 | 0.20.1 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复 | 0.21.0 |
 
 ## 共享库
 

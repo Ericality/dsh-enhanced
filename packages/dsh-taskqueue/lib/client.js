@@ -702,7 +702,7 @@ window.__ModuleLoader__.load({
 		}
 
 		function createController(connection) {
-			var store = createSnapshotStore({ status: "loading", loaded: false, enabled: false, peak: false, windowSource: "", peakSource: "", debug: "auto", exempt: {}, pause: true, pauseManual: null, pauseExempt: {}, paused: { count: 0, sessions: [] }, pauseInstalled: true, autoPeakPause: true, ui: { sidebarEntry: false } });
+			var store = createSnapshotStore({ status: "loading", loaded: false, enabled: false, peak: false, windowSource: "", peakSource: "", debug: "auto", exempt: {}, pause: true, pauseManual: null, pauseExempt: {}, paused: { count: 0, sessions: [] }, pauseInstalled: true, autoPeakPause: true, stepBudgetEnabled: false, stepBudgetSteps: 10, stepBudget: { active: [], pending: [], installed: true, degradedReason: null }, ui: { sidebarEntry: false } });
 			var cached = null; // { at, value }
 			function call(endpoint, payload) {
 				var rpc = connection && connection.rpc;
@@ -740,6 +740,15 @@ window.__ModuleLoader__.load({
 					pause: value.pause !== false,
 					pauseManual: (value.pauseManual === true || value.pauseManual === false) ? value.pauseManual : null,
 					autoPeakPause: value.autoPeakPause !== false,
+					// v0.20.1 错峰步数宽限（与自动暂停互不依赖）：mode.get 的配置 + stepBudget 摘要
+					stepBudgetEnabled: value.stepBudgetEnabled === true,
+					stepBudgetSteps: (function () { var n = Number(value.stepBudgetSteps); return Number.isInteger(n) && n >= 1 && n <= 50 ? n : 10; })(),
+					stepBudget: (value.stepBudget && typeof value.stepBudget === "object") ? {
+						active: Array.isArray(value.stepBudget.active) ? value.stepBudget.active : [],
+						pending: Array.isArray(value.stepBudget.pending) ? value.stepBudget.pending : [],
+						installed: value.stepBudget.installed !== false,
+						degradedReason: value.stepBudget.degradedReason ? String(value.stepBudget.degradedReason) : null
+					} : { active: [], pending: [], installed: true, degradedReason: null },
 					pauseExempt: (value.pauseExempt && typeof value.pauseExempt === "object") ? value.pauseExempt : {},
 					pauseInstalled: value.pauseInstalled !== false, // v0.9.0: 闸门自检失败 ⇒ 设置卡加一句可见提示
 					paused: pausedOf(value),
@@ -760,7 +769,7 @@ window.__ModuleLoader__.load({
 						publish(value);
 						return value;
 					}
-					store.set({ status: "error", loaded: true, enabled: false, peak: false, windowSource: "", peakSource: "", debug: "auto", exempt: {}, pause: true, pauseManual: null, pauseExempt: {}, paused: { count: 0, sessions: [] }, pauseInstalled: true, autoPeakPause: true, costTier: null, ui: { sidebarEntry: false } });
+					store.set({ status: "error", loaded: true, enabled: false, peak: false, windowSource: "", peakSource: "", debug: "auto", exempt: {}, pause: true, pauseManual: null, pauseExempt: {}, paused: { count: 0, sessions: [] }, pauseInstalled: true, autoPeakPause: true, stepBudgetEnabled: false, stepBudgetSteps: 10, stepBudget: { active: [], pending: [], installed: true, degradedReason: null }, costTier: null, ui: { sidebarEntry: false } });
 					return null;
 				});
 			}
@@ -800,6 +809,13 @@ window.__ModuleLoader__.load({
 				// v0.13.2（d.4）: 高峰自动开启暂停开关（同一 RPC；只写 autoPeakPause，不动 pause/pauseManual）
 				setAutoPeakPause: function (v) {
 					return call("mode.set", { autoPeakPause: v === true }).then(function (res) { return setter("mode.set", null, res); });
+				},
+				// v0.20.1 错峰步数宽限（与 pause 互不依赖；收窄写：只带对应键，不动其它字段）
+				setStepBudgetEnabled: function (v) {
+					return call("mode.set", { stepBudgetEnabled: v === true }).then(function (res) { return setter("mode.set", null, res); });
+				},
+				setStepBudgetSteps: function (n) {
+					return call("mode.set", { stepBudgetSteps: n }).then(function (res) { return setter("mode.set", null, res); });
 				},
 				// v0.10.0 S2: 本会话暂停豁免 (同端点 mode.exempt 的 pauseExempt 载荷)
 				setPauseExempt: function (sessionId, pauseExempt) {
@@ -1485,6 +1501,17 @@ window.__ModuleLoader__.load({
 			// v0.13.2（d.4）: 高峰自动开启暂停开关（默认开 = 现行行为）
 			var autoPeakBusy = React.useRef(false);
 			var [autoPeakFlash, setAutoPeakFlash] = React.useState(false);
+			// v0.20.1 错峰步数宽限（与自动暂停互不依赖；始终可编辑，不再随 pause 关置灰/禁用）
+			var stepBudgetBusy = React.useRef(false);
+			var [stepBudgetFlash, setStepBudgetFlash] = React.useState(false);
+			var stepBusy = React.useRef(false);
+			var stepFocus = React.useRef(false);
+			var [stepInput, setStepInput] = React.useState("10");
+			var [stepErr, setStepErr] = React.useState("");
+			var [stepFlash, setStepFlash] = React.useState(false);
+			React.useEffect(function () {
+				if (!stepFocus.current) setStepInput(String(state.stepBudgetSteps == null ? 10 : state.stepBudgetSteps));
+			}, [state.stepBudgetSteps]);
 			// ★批四: 派发文案（开头/结尾）本地编辑态；进入卡时从服务端 config.get 回填
 			var [tpl, setTpl] = React.useState({ loaded: false, busy: false, prefix: "", suffix: "", defaults: null, limits: null, error: "", warnings: [], flash: false,
 				// v0.16.0: 三类模板 + 全局派发默认模型（null = 跟随宿主）
@@ -1683,6 +1710,52 @@ window.__ModuleLoader__.load({
 					}, function () { autoPeakBusy.current = false; });
 				}, function () { autoPeakBusy.current = false; });
 			}
+			function toggleStepBudget() {
+				if (stepBudgetBusy.current || typeof props.setStepBudgetEnabled !== "function") return;
+				stepBudgetBusy.current = true;
+				// 同 togglePause 纪律: 先现读服务端真值再取反；与 pause 互不依赖，只窄写 stepBudgetEnabled
+				var fresh = typeof props.refreshStatus === "function" ? props.refreshStatus() : Promise.resolve(null);
+				fresh.then(function (v) {
+					var cur = v && typeof v.stepBudgetEnabled === "boolean" ? v.stepBudgetEnabled : null;
+					if (cur === null) { stepBudgetBusy.current = false; return null; }
+					return props.setStepBudgetEnabled(cur !== true).then(function () {
+						stepBudgetBusy.current = false;
+						setStepBudgetFlash(true);
+						setTimeout(function () { setStepBudgetFlash(false); }, 1200);
+					}, function () { stepBudgetBusy.current = false; });
+				}, function () { stepBudgetBusy.current = false; });
+			}
+			function commitStepInput() {
+				if (stepBusy.current) return;
+				var raw = String(stepInput == null ? "" : stepInput).trim();
+				var n = Number(raw);
+				var cur = state.stepBudgetSteps == null ? 10 : state.stepBudgetSteps;
+				if (raw === "" || !isFinite(n) || Math.floor(n) !== n) {
+					setStepErr(t("stepBudget.stepsInvalid"));
+					setStepInput(String(cur));
+					return;
+				}
+				n = Math.max(1, Math.min(50, n));
+				setStepErr("");
+				if (n === cur) { setStepInput(String(cur)); return; }
+				if (typeof props.setStepBudgetSteps !== "function") return;
+				stepBusy.current = true;
+				props.setStepBudgetSteps(n).then(function (res) {
+					stepBusy.current = false;
+					if (res && res.ok) {
+						setStepInput(String(n));
+						setStepFlash(true);
+						setTimeout(function () { setStepFlash(false); }, 1200);
+					} else {
+						setStepInput(String(cur));
+						setStepErr(t("stepBudget.stepsSaveFailed") + (res && res.error && res.error.message ? "：" + String(res.error.message) : ""));
+					}
+				}, function (err) {
+					stepBusy.current = false;
+					setStepInput(String(cur));
+					setStepErr(t("stepBudget.stepsSaveFailed") + (err && err.message ? "：" + String(err.message) : ""));
+				});
+			}
 			var statusState = !loaded ? "loading" : state.status === "error" ? "error" : (state.enabled ? (state.peak ? "peak" : "offpeak") : "off");
 			// v0.8.6: 模式开着但拦截器没装上 ⇒ 红字告警 (否则会显示"平峰·正常发送"误导用户)
 			var broken = state.enabled === true && loaded && state.status !== "error" && interceptorMissing();
@@ -1734,8 +1807,21 @@ window.__ModuleLoader__.load({
 				return settingsTab === key ? React.createElement("div", { className: "cfg-tabpanel", key: key, "data-tab": key }, children) : null;
 			}
 			// 3 处「已保存」闪烁合并为 1 处状态行；仍标出是哪个开关保存成功。
-			var savedWhich = flash ? t("modeOn") : (pauseFlash ? t("pauseLabel") : (autoPeakFlash ? t("autoPeakLabel") : ""));
+			var savedWhich = flash ? t("modeOn") : (pauseFlash ? t("pauseLabel") : (autoPeakFlash ? t("autoPeakLabel") : (stepBudgetFlash ? t("stepBudget.switchLabel") : (stepFlash ? t("stepBudget.stepsLabel") : ""))));
 			// ---- 错峰 Tab：3 开关 + 时段口径 + 合并保存反馈 ----
+			// v0.20.1 步数宽限状态：与「自动暂停」互不依赖（只开暂停=纯暂停；只开宽限=宽限；都开=宽限优先）
+			var sb = (state.stepBudget && typeof state.stepBudget === "object") ? state.stepBudget : null;
+			var sbActive = sb && Array.isArray(sb.active) ? sb.active.length : 0;
+			var sbPending = sb && Array.isArray(sb.pending) ? sb.pending.length : 0;
+			var sbInstalled = !sb || sb.installed !== false;
+			var sbOn = state.stepBudgetEnabled === true;
+			var sbSteps = state.stepBudgetSteps == null ? 10 : state.stepBudgetSteps;
+			var sbTone = !sbInstalled ? "warn" : (sbOn ? "ok" : "muted");
+			var sbStatus = !sbInstalled
+				? (t("stepBudget.notInstalled") + (sb && sb.degradedReason ? " · " + String(sb.degradedReason) : ""))
+				: !sbOn
+					? (state.pause === false ? t("stepBudget.statusOffNoPause") : t("stepBudget.statusOff"))
+					: (t("stepBudget.statusOn") + " · " + tqFmt(t("stepBudget.statusActive"), sbActive) + " · " + tqFmt(t("stepBudget.statusPending"), sbPending) + " · " + t("stepBudget.statusInstalled"));
 			var offpeakSection = React.createElement("section", { className: "cfg-section", key: "offpeak", "data-section": "offpeak" }, [
 				React.createElement("div", { className: "cfg-section-head", key: "h" }, [
 					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("offpeakTitle")),
@@ -1789,6 +1875,61 @@ window.__ModuleLoader__.load({
 							onClick: toggleAutoPeak
 						}))
 					]),
+					// v0.20.1 错峰步数宽限两行：开关 + 步数输入（始终可编辑；与自动暂停互不依赖）
+					React.createElement("div", { className: "cfg-row", key: "stepbudget", "data-tq": "step-budget-row" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, tqFmt(t("stepBudget.label"), sbSteps)),
+							React.createElement("span", { className: "cfg-row-d", key: "d", title: t("stepBudget.short") }, t("stepBudget.short"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("button", {
+							type: "button",
+							className: "cfg-switch",
+							"data-tq": "step-budget-switch",
+							role: "switch",
+							"aria-checked": sbOn,
+							"aria-label": tqFmt(t("stepBudget.label"), sbSteps),
+							"data-on": sbOn ? "true" : "false",
+							onClick: toggleStepBudget
+						}))
+					]),
+					React.createElement("div", { className: "cfg-row", key: "stepsteps", "data-tq": "step-budget-steps-row" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("stepBudget.stepsLabel")),
+							React.createElement("span", { className: "cfg-row-d", key: "d", title: t("stepBudget.stepsShort") }, t("stepBudget.stepsShort")),
+							stepErr ? React.createElement("span", { className: "cfg-status", key: "err", "data-tone": "error", "data-tq": "step-budget-error" }, stepErr) : null
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, [
+							React.createElement("input", {
+								key: "in", type: "number", className: "cfg-input", "data-tq": "step-budget-steps",
+								min: 1, max: 50, step: 1, inputMode: "numeric",
+								"aria-label": t("stepBudget.stepsLabel"),
+								value: stepInput,
+								onFocus: function () { stepFocus.current = true; },
+								onChange: function (ev) { setStepInput(String(ev.target.value)); if (stepErr) setStepErr(""); },
+								onBlur: function () { stepFocus.current = false; commitStepInput(); },
+								onKeyDown: function (ev) { if (ev.key === "Enter") { ev.preventDefault(); ev.target.blur(); } }
+							}),
+							React.createElement("span", { className: "cfg-hint", key: "u" }, t("stepBudget.stepsUnit"))
+						])
+					]),
+					React.createElement("div", { className: "cfg-row", key: "stepdesc", "data-tq": "step-budget-desc-row" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("div", { className: "cfg-hint", key: "d1" }, tqFmt(tqFmt(t("stepBudget.desc1"), sbSteps), sbSteps)),
+							React.createElement("div", { className: "cfg-hint", key: "d2" }, tqFmt(tqFmt(t("stepBudget.desc2"), sbSteps), sbSteps + 5)),
+							React.createElement("div", { className: "cfg-hint", key: "d3" }, t("stepBudget.desc3"))
+						])
+					]),
+					React.createElement("div", { className: "cfg-row", key: "stepstatus", "data-tq": "step-budget-status-row" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("stepBudget.statusLabel")),
+							React.createElement("span", { className: "cfg-status", key: "s", "data-tone": sbTone, "data-tq": "step-budget-status" }, sbStatus)
+						])
+					]),
+					(state.pause === false && sbOn && sbInstalled) ? React.createElement("div", { className: "cfg-row", key: "stepnote", "data-tq": "step-budget-pause-note-row" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("div", { className: "cfg-note", key: "n", "data-tq": "step-budget-pause-note" }, t("stepBudget.pauseOffNote"))
+						])
+					]) : null,
 					// ★批4 ② T33 常显行：健康 ⇒ 「时段口径：正常 · …」；受限/未知 ⇒ 点名 + 「当前保守按高峰处理」
 					React.createElement("div", {
 						className: "cfg-row",
@@ -2298,7 +2439,74 @@ window.__ModuleLoader__.load({
 			"tasks.sentTitle": "已派发",
 			"tasks.historyTitle": "历史记录",
 			"offpeakTitle": "错峰调度",
-			"offpeakHint": "三项开关相互独立；每次点击先现读服务端真值再取反，避免首点空转。",
+			"offpeakHint": "各项开关相互独立；每次点击先现读服务端真值再取反，避免首点空转。",
+			// v0.21.x 会话面板活动分栏「本会话任务」（A 方案；行文案/悬停卡/两击取消）
+			"sessionTasks.title": "本会话任务",
+			"sessionTasks.cancel": "取消",
+			"sessionTasks.confirmCancel": "确认取消",
+			"sessionTasks.cancelling": "取消中…",
+			"sessionTasks.cancelFailed": "取消失败",
+			"sessionTasks.ariaCancel": "取消任务：%s",
+			"sessionTasks.ariaConfirm": "再次点击确认取消任务：%s",
+			"sessionTasks.ariaBusy": "正在取消任务：%s",
+			"sessionTasks.ariaFailed": "取消失败，可再点一次重试：%s",
+			"sessionTasks.ariaOpenQueue": "打开任务队列",
+			"sessionTasks.cancelled": "已取消：%s",
+			"sessionTasks.cancelFailedToast": "取消失败：%s",
+			"sessionTasks.loadFailedToast": "本会话任务读取失败，稍后自动重试（保留上次结果）",
+			"sessionTasks.todoPrefix": "待办 · 未设条件",
+			"sessionTasks.offpeakPrefix": "等低谷",
+			"sessionTasks.scheduledPrefix": "定时",
+			"sessionTasks.restartPrefix": "重启后",
+			"sessionTasks.dispatchedPickup": "已派发 · 待接管",
+			"sessionTasks.dispatchedInbox": "已派发 · 已入收件箱（不可取消）",
+			"sessionTasks.runningPrefix": "运行中",
+			"sessionTasks.attentionPrefix": "待签收",
+			"sessionTasks.deferOffpeak": "推迟到低谷",
+			"sessionTasks.timeJustNow": "刚刚",
+			"sessionTasks.targetReuse": "复用会话",
+			"sessionTasks.targetNewOnce": "新建并复用",
+			"sessionTasks.targetNewEach": "每次新建",
+			"sessionTasks.targetPending": "待创建",
+			"sessionTasks.detailCond": "运行条件",
+			"sessionTasks.detailType": "类型",
+			"sessionTasks.detailTarget": "目标会话",
+			"sessionTasks.detailTargetShort": "目标",
+			"sessionTasks.detailCreated": "创建",
+			"sessionTasks.condTodo": "未设下发条件（待办）",
+			"sessionTasks.condDispatchedPickup": "已派发（消息在收件箱，待接管）",
+			"sessionTasks.condDispatchedInbox": "已派发（消息已入收件箱，不可取消）",
+			"sessionTasks.condRunning": "机械任务（running）",
+			"sessionTasks.condAttention": "机械任务（waiting_human）",
+			"sessionTasks.condRestart": "容器重启后",
+			"sessionTasks.condScheduled": "指定时间",
+			"sessionTasks.condOffpeak": "等低谷自动派发",
+			// v0.20.1 错峰步数宽限（与自动暂停互不依赖）
+			"stepBudget.label": "再允许 %s 步（错峰步数宽限）",
+			"stepBudget.switchLabel": "错峰步数宽限",
+			"stepBudget.short": "步数宽限 · 与自动暂停互不依赖",
+			"stepBudget.stepsLabel": "宽限步数 N",
+			"stepBudget.stepsShort": "1–50，默认 10；余量固定 +5 步（隐藏）",
+			"stepBudget.stepsUnit": "步",
+			"stepBudget.desc1": "高峰到达步骤边界时，不立即停，改为再允许 %s 步（含触发步）；请在 %s 步内完成当前任务，或交接并用 queue_add(target=\"new_once\") 布置一条错峰任务。",
+			"stepBudget.desc2": "名义 %s 步用满后再给 5 步收尾余量，第 %s 步起强制中止本回合；若未布置错峰任务且未自行结束，低谷自动续跑本会话。",
+			"stepBudget.desc3": "与「自动暂停」互不依赖：同时开启时本项优先（宽限优先）；只开自动暂停仍是纯暂停；关闭自动暂停不影响本项。",
+			"stepBudget.statusLabel": "状态",
+			"stepBudget.statusOn": "生效中",
+			"stepBudget.statusOff": "未启用 · 高峰仍按自动暂停处理",
+			"stepBudget.statusOffNoPause": "未启用 · 高峰不拦截（自动暂停已关闭）",
+			"stepBudget.statusActive": "活跃 %s",
+			"stepBudget.statusPending": "待续跑 %s",
+			"stepBudget.statusInstalled": "已安装",
+			"stepBudget.notInstalled": "步数宽限未安装（宿主不兼容）",
+			"stepBudget.pauseOffNote": "自动暂停关闭，不影响本项（仍按步数宽限执行）。",
+			"stepBudget.stepsInvalid": "步数须为 1–50 的整数（已回滚）",
+			"stepBudget.stepsSaveFailed": "步数保存失败",
+			// v0.20.1 行内胶囊短标签/短值（完整值仍走 tasks.cond/target/model… 进 title）
+			"tasks.chip.cond": "条件", "tasks.chip.target": "目标", "tasks.chip.model": "模型", "tasks.chip.template": "模板", "tasks.chip.created": "创建",
+			"tasks.chip.condOffpeak": "等低谷", "tasks.chip.condAt": "指定", "tasks.chip.condRestart": "重启后", "tasks.chip.condTodo": "待办",
+			"tasks.chip.targetReuse": "复用", "tasks.chip.targetOnce": "新建并复用", "tasks.chip.targetEach": "每次新建", "tasks.chip.targetPending": "待创建",
+			"tasks.chip.modelFollow": "跟随默认", "tasks.chip.templateOverride": "已覆盖", "tasks.chip.attachmentsVal": "附件 %s 张",
 			"copyTitle": "派发消息文案",
 			"copyHint": "占位符 {id}/{content}；开头不能为空且 {content} 必须出现；结尾留空 = 不追加。",
 			"copyPlaceholderRow": "占位符与上限",
@@ -2390,7 +2598,71 @@ window.__ModuleLoader__.load({
 			"tasks.sentTitle": "Dispatched",
 			"tasks.historyTitle": "History",
 			"offpeakTitle": "Off-peak scheduling",
-			"offpeakHint": "The three switches are independent; each click re-reads the server truth before flipping to avoid a no-op first click.",
+			"offpeakHint": "Each switch is independent; each click re-reads the server truth before flipping to avoid a no-op first click.",
+			"sessionTasks.title": "Session tasks",
+			"sessionTasks.cancel": "Cancel",
+			"sessionTasks.confirmCancel": "Confirm cancel",
+			"sessionTasks.cancelling": "Cancelling…",
+			"sessionTasks.cancelFailed": "Cancel failed",
+			"sessionTasks.ariaCancel": "Cancel task: %s",
+			"sessionTasks.ariaConfirm": "Click again to confirm cancel: %s",
+			"sessionTasks.ariaBusy": "Cancelling task: %s",
+			"sessionTasks.ariaFailed": "Cancel failed, click again to retry: %s",
+			"sessionTasks.ariaOpenQueue": "Open task queue",
+			"sessionTasks.cancelled": "Cancelled: %s",
+			"sessionTasks.cancelFailedToast": "Cancel failed: %s",
+			"sessionTasks.loadFailedToast": "Failed to read session tasks; retrying (keeping last result)",
+			"sessionTasks.todoPrefix": "Todo · no condition",
+			"sessionTasks.offpeakPrefix": "Off-peak",
+			"sessionTasks.scheduledPrefix": "Scheduled",
+			"sessionTasks.restartPrefix": "After restart",
+			"sessionTasks.dispatchedPickup": "Dispatched · awaiting pickup",
+			"sessionTasks.dispatchedInbox": "Dispatched · in inbox (not cancellable)",
+			"sessionTasks.runningPrefix": "Running",
+			"sessionTasks.attentionPrefix": "Awaiting sign-off",
+			"sessionTasks.deferOffpeak": "defer to off-peak",
+			"sessionTasks.timeJustNow": "now",
+			"sessionTasks.targetReuse": "Reuse session",
+			"sessionTasks.targetNewOnce": "Create & reuse",
+			"sessionTasks.targetNewEach": "New each run",
+			"sessionTasks.targetPending": "to be created",
+			"sessionTasks.detailCond": "Condition",
+			"sessionTasks.detailType": "Type",
+			"sessionTasks.detailTarget": "Target session",
+			"sessionTasks.detailTargetShort": "Target",
+			"sessionTasks.detailCreated": "Created",
+			"sessionTasks.condTodo": "no dispatch condition (todo)",
+			"sessionTasks.condDispatchedPickup": "dispatched (message in inbox, awaiting pickup)",
+			"sessionTasks.condDispatchedInbox": "dispatched (message in inbox, not cancellable)",
+			"sessionTasks.condRunning": "mechanical task (running)",
+			"sessionTasks.condAttention": "mechanical task (waiting_human)",
+			"sessionTasks.condRestart": "after container restart",
+			"sessionTasks.condScheduled": "scheduled time",
+			"sessionTasks.condOffpeak": "auto-dispatch off-peak",
+			"stepBudget.label": "Allow %s more steps (off-peak step grace)",
+			"stepBudget.switchLabel": "Off-peak step grace",
+			"stepBudget.short": "Step grace · independent of auto-pause",
+			"stepBudget.stepsLabel": "Grace steps N",
+			"stepBudget.stepsShort": "1–50, default 10; a hidden +5 step tail is always added",
+			"stepBudget.stepsUnit": "steps",
+			"stepBudget.desc1": "At a peak step boundary, do not stop immediately: allow %s more steps (including the triggering step). Finish the current task within %s steps, or hand off and queue an off-peak task via queue_add(target=\"new_once\").",
+			"stepBudget.desc2": "After the nominal %s steps, 5 hidden cleanup steps are granted; at step %s the turn is force-stopped. If no off-peak task was queued and the turn did not end by itself, it auto-resumes in the next off-peak window.",
+			"stepBudget.desc3": "Independent of Auto-pause: with both on, step grace takes priority; auto-pause alone stays a pure pause; turning auto-pause off does not affect this option.",
+			"stepBudget.statusLabel": "Status",
+			"stepBudget.statusOn": "Active",
+			"stepBudget.statusOff": "Off · peak still uses auto-pause",
+			"stepBudget.statusOffNoPause": "Off · peak passes through (auto-pause is off)",
+			"stepBudget.statusActive": "active %s",
+			"stepBudget.statusPending": "pending %s",
+			"stepBudget.statusInstalled": "installed",
+			"stepBudget.notInstalled": "Step grace NOT installed (host incompatible)",
+			"stepBudget.pauseOffNote": "Auto-pause is off; this option is unaffected (step grace still applies).",
+			"stepBudget.stepsInvalid": "Steps must be an integer 1–50 (rolled back)",
+			"stepBudget.stepsSaveFailed": "Failed to save steps",
+			"tasks.chip.cond": "Cond", "tasks.chip.target": "Target", "tasks.chip.model": "Model", "tasks.chip.template": "Template", "tasks.chip.created": "Created",
+			"tasks.chip.condOffpeak": "off-peak", "tasks.chip.condAt": "at", "tasks.chip.condRestart": "after restart", "tasks.chip.condTodo": "todo",
+			"tasks.chip.targetReuse": "reuse", "tasks.chip.targetOnce": "create & reuse", "tasks.chip.targetEach": "new each run", "tasks.chip.targetPending": "to be created",
+			"tasks.chip.modelFollow": "follow default", "tasks.chip.templateOverride": "overridden", "tasks.chip.attachmentsVal": "%s files",
 			"copyTitle": "Dispatch message text",
 			"copyHint": "Placeholders {id}/{content}; prefix cannot be empty and {content} must appear; empty suffix appends nothing.",
 			"copyPlaceholderRow": "Placeholders & limits",
@@ -2562,6 +2834,10 @@ PP_CSS += [
 			"@media (max-width:480px){.dsh-tq-panel .dsh-tq-toolhint{display:none}.dsh-tq-panel .dsh-tq-statusbar{gap:4px 12px;padding:5px 10px;min-height:32px}.dsh-tq-panel .dsh-tq-sb-item{font-size:11.5px}.dsh-tq-panel .dsh-tq-toolbar{gap:6px;padding:6px 10px}.dsh-tq-panel .dsh-tq-toolbar .dsh-tq-search{flex:1 1 100%;min-height:32px}.dsh-tq-panel .dsh-tq-toolbar .cfg-select{min-width:96px;min-height:32px}.dsh-tq-panel .dsh-tq-toolbar .cfg-btn{flex:1 1 auto;margin-left:0;min-height:32px}.dsh-tq-panel .dsh-tq-toolhint{margin:2px 10px 0}}",
 			// v5b 手机紧凑化：状态只留当前时段、工具区去说明/搜索整行、区块间距收紧，给任务列表让出纵向空间
 			"@media (max-width:480px){.dsh-tq-panel>.cfg-section{gap:2px;padding-top:8px;margin-top:8px}.dsh-tq-panel .cfg-section-head{margin-bottom:0}.dsh-tq-panel [data-section=task-status] .cfg-row{min-height:30px}.dsh-tq-panel [data-section=task-status] .cfg-row-d,.dsh-tq-panel [data-section=task-tools] .cfg-row-d{display:inline !important;white-space:normal !important;font-size:11px}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child .cfg-row-main{display:none}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child{min-height:30px}.dsh-tq-panel [data-section=task-tools] .cfg-row:first-child .cfg-row-ctl{margin-left:auto}.dsh-tq-panel [data-section=task-tools] .cfg-row:nth-child(2) .cfg-row-main{display:none}.dsh-tq-panel [data-section=task-tools] .cfg-row:nth-child(2) .cfg-row-ctl{flex:1 1 100%;max-width:none}.dsh-tq-panel .dsh-tq-search{width:100%;flex:1 1 auto}.dsh-tq-panel .cfg-section-t{font-size:12px}}",
+			// v0.20.1（2026-12-16 用户验收）任务行 UI 修复 + 胶囊精简/手机优先换行（最终版；源：evidence/2026-12-16-错峰步数保护与队列卡片UI/artifacts/tq-row-fix.css）
+			"/* ---------------------------------------------------------------------------\n * 任务队列面板 · 任务行修复预览补丁（候选，未改 client.js）\n * 目标文件：projects/dsh-plugins-publish/packages/dsh-taskqueue/lib/client.js\n * 落点：PP_CSS 末尾、第 2565 行 `].join(\"\")` 之前（追加为新的 CSS 字符串元素）\n *\n * 背景：其他插件的 client.js 会各自注入一份同源内核 CSS（如 notice-banner 的\n * #dsh-nt-kernel-css），若在 taskqueue 之后插入，`.cfg-road .cfg-row-t`(0,2,0)\n * 与 `.dsh-tq-row-main .cfg-row-t`(0,2,0) 同特异性但更靠后，会压掉\n * `white-space:normal`，编辑态 `[data-tq-row].editing .cfg-row-t` 只把\n * overflow 改回 visible，于是 nowrap 标题溢出到右侧操作按钮下面。\n *\n * 因此本补丁的面板规则统一加 `.dsh-pp-page .dsh-tq-panel` 前缀（0,4,0 起），\n * 不依赖注入顺序；不改 16 包共享内核，避免 kernel sync 扩散。\n * ------------------------------------------------------------------------- */\n\n/* 行容器：顺序无关的基准布局（压过 body .cfg-row / .cfg-road） */\n.dsh-pp-page .dsh-tq-panel [data-tq-row] {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  gap: 4px 8px;\n  padding: 4px 12px;\n  min-width: 0;\n}\n\n/* 标题区：给右侧操作区留出固定份额；空间不足时操作区整体换到下一行 */\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-main {\n  flex: 1 1 340px;\n  align-items: flex-start;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* 普通行：标题最多 2 行，超出省略号（不再被内核 nowrap 压成单行） */\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-main .cfg-row-t {\n  flex: 1 1 auto;\n  min-width: 0;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  word-break: break-word;\n  line-height: 16px;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n  overflow: hidden;\n}\n\n/* 编辑行：仍在自身列内换行，上限 3 行后省略（2 行基线 + 1 行编辑上下文；全文在\n   标题 title 与下方 textarea 里）。绝不 overflow:visible 溢出到操作区下面。 */\n.dsh-pp-page .dsh-tq-panel [data-tq-row].editing .cfg-row-t {\n  -webkit-line-clamp: 3;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n\n/* 行操作区：按钮间距 8px；必要时自身换行/整组掉到下一行，永不被标题覆盖 */\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-acts {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  align-items: center;\n  gap: 6px 8px;\n  flex: 0 1 auto;\n  margin-left: auto;\n  min-width: 0;\n  max-width: 100%;\n}\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-acts .cfg-btn {\n  flex: 0 1 auto;\n  max-width: 100%;\n}\n\n/* 危险按钮描边修正：内核 body .cfg-btn{border-color:accent 45%}（0,1,1）压掉了\n   .cfg-btn-danger 的红边（0,1,0）→ 取消任务原先是蓝边红字。\n   用 --dsw-alias-state-error-primary（浅 red-600 / 深 red-400）保证深色也是红边，\n   --pp-state-error 在深色里被 15% 混到近白（#f8e4e4），做描边会太淡。 */\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-acts .cfg-btn.cfg-btn-danger {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #f25a5a) 62%, var(--pp-row-line));\n}\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-acts .cfg-btn.cfg-btn-danger:hover:not(:disabled) {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #f25a5a) 80%, var(--pp-row-line));\n  background: color-mix(in srgb, var(--pp-state-error, var(--dsw-alias-state-error-primary)) 10%, transparent);\n}\n\n/* ① 编辑选中态：强调色淡底 + 强调色整圈边框 + 3px 左强调条 + 1px 外圈光晕\n   浅色 14% accent 底 / 深色 36% accent 底；不与编辑器「保存」实色主按钮抢色 */\n.dsh-pp-page .dsh-tq-panel [data-tq-row].editing {\n  border: 1px solid color-mix(in srgb, var(--pp-accent, var(--dsw-alias-state-business-primary)) 62%, var(--pp-row-line));\n  background: color-mix(in srgb, var(--pp-accent, var(--dsw-alias-state-business-primary)) 14%, color-mix(in srgb, var(--dsw-alias-bg-layer-2) 72%, transparent));\n  box-shadow: inset 3px 0 0 var(--pp-accent, var(--dsw-alias-state-business-primary)), 0 0 0 1px color-mix(in srgb, var(--pp-accent, var(--dsw-alias-state-business-primary)) 24%, transparent);\n}\nbody[data-ds-dark-theme] .dsh-pp-page .dsh-tq-panel [data-tq-row].editing {\n  border-color: color-mix(in srgb, var(--pp-accent, var(--dsw-alias-state-business-primary)) 72%, var(--pp-row-line));\n  background: color-mix(in srgb, var(--pp-accent, var(--dsw-alias-state-business-primary)) 36%, color-mix(in srgb, var(--dsw-alias-bg-layer-2) 76%, transparent));\n  box-shadow: inset 3px 0 0 var(--pp-accent, var(--dsw-alias-state-business-primary)), 0 0 0 1px color-mix(in srgb, var(--pp-accent, var(--dsw-alias-state-business-primary)) 32%, transparent);\n}\n\n/* ④ 胶囊：缩短文案 + 允许自动换 2 行 + 合理 max-width + 省略号截断；描边与内核行/按钮同口径\n   （2026-12-16 第二次反馈：用户黄框圈住胶囊行——一排挤满不换行、单枚太长。\n    文案精简在 JS（见 ui-root-cause.md §三.D）；这里只管布局/截断/描边。\n    meta 改 flex-wrap:wrap 后 4 枚短胶囊在 1440/900 舒适单行、560/390 自动折 2 行；\n    不再用 overflow:hidden 裁掉换行内容。单枚上限桌面 190px（内容盒，外宽 206px）、手机 170px（外宽 186px）。 */\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  flex: 1 1 100%;\n  min-width: 0;\n  overflow: visible;\n}\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-meta .cfg-chip {\n  /* 关键：内核 .cfg-chip 是 inline-flex，文本是匿名 flex item ⇒ text-overflow:ellipsis\n     在 Chromium 不出省略号（只是硬裁切）。此行里 chip 全是纯文本，改成 block 容器\n     （flex item 会被 blockify）后 ellipsis 才真正生效；高度仍由 min-height + padding 撑到 19px。 */\n  display: inline-block;\n  /* 手机优先换行：不 shrink（不够就折行，不把胶囊压扁）；上限 190 内容盒（外宽 206） */\n  flex: 0 0 auto;\n  min-width: 0;\n  max-width: min(190px, 100%);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  border-color: color-mix(in srgb, var(--pp-accent, var(--dsw-alias-state-business-primary)) 30%, var(--pp-row-line));\n}\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-meta .cfg-chip[data-on=\"1\"] {\n  border-color: color-mix(in srgb, var(--pp-accent, var(--dsw-alias-state-business-primary)) 58%, var(--pp-row-line));\n}\n.dsh-pp-page .dsh-tq-panel .dsh-tq-row-meta .dsh-tq-chip-more {\n  flex: none;\n  max-width: none;\n  font-variant-numeric: tabular-nums;\n}\n\n/* 手机：原 0.17.23 规则给 meta 设了 flex-wrap:nowrap !important / overflow:hidden !important，\n   chip 设了 max-width:100% !important；这里用更高特异性 + !important 压回「可换行 + 170px 上限」 */\n@media (max-width: 480px) {\n  /* 手机：行内左右 padding 收到 8px、胶囊 padding 收到 5px，让 320 宽也能把 4 枚折成 2 行\n     （条件 69 + 目标 108 / 模型 172 + 创建 93，行宽 272 → 269 放下），不压扁胶囊、不横向溢出 */\n  .dsh-pp-page .dsh-tq-panel [data-tq-row] {\n    padding-left: 8px;\n    padding-right: 8px;\n  }\n  .dsh-pp-page .dsh-tq-panel .dsh-tq-row-meta {\n    flex-wrap: wrap !important;\n    overflow: visible !important;\n  }\n  .dsh-pp-page .dsh-tq-panel .dsh-tq-row-meta .cfg-chip {\n    max-width: min(160px, 100%) !important;\n    padding-left: 5px;\n    padding-right: 5px;\n  }\n}\n",
+			// v0.21.x 会话面板活动分栏「本会话任务」行尾控件/提示条（A 方案；scoped 类）
+			"\n/* v0.21.x 会话面板活动分栏「本会话任务」：A 方案行尾控件 + 操作 toast（scoped 到自有类；官方 actions 基础样式仍生效，这里覆盖尺寸/颜色） */\nbutton.dsh-tq-act-cancel{display:inline-flex;flex:none;align-items:center;justify-content:center;width:auto;min-width:0;height:22px;margin:0;padding:0 6px;border:0;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer}\nbutton.dsh-tq-act-cancel:hover,button.dsh-tq-act-cancel:focus-visible{color:var(--dsw-alias-state-error-primary)}\nbutton.dsh-tq-act-cancel:focus-visible{outline:2px solid var(--dsw-alias-state-error-primary);outline-offset:-2px}\nbutton.dsh-tq-act-cancel.is-armed{height:20px;border-radius:var(--dsw-radius-sm);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--dsw-alias-state-error-primary)}\nbutton.dsh-tq-act-cancel.is-busy{color:var(--dsw-alias-state-error-primary);cursor:default}\nbutton.dsh-tq-act-cancel.is-failed{height:20px;border-radius:var(--dsw-radius-sm);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--dsw-alias-state-error-primary)}\nbutton.dsh-tq-act-arrow{display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;margin:-4px;padding:0;border:0;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}\nbutton.dsh-tq-act-arrow:hover,button.dsh-tq-act-arrow:focus-visible{color:var(--dsw-alias-label-primary)}\nbutton.dsh-tq-act-arrow:focus-visible{outline-offset:-2px}\nbutton.dsh-tq-act-arrow svg{display:block;width:14px;height:14px}\n.dsh-tq-act-toast{position:fixed;left:50%;bottom:24px;z-index:2147483000;max-width:min(520px,calc(100vw - 32px));padding:7px 12px;border-radius:10px;background:var(--dsw-alias-toast-bg,#303136);color:var(--dsw-alias-toast-label,#fff);font:var(--dsw-font-xs-13);font-size:12px;line-height:18px;box-shadow:var(--dsw-elevation-panel,0 4px 16px rgba(0,0,0,.18));opacity:0;pointer-events:none;transform:translateX(-50%) translateY(8px);transition:opacity .18s ease,transform .18s ease;text-align:center}\n.dsh-tq-act-toast.is-show{opacity:1;transform:translateX(-50%) translateY(0)}\n",
 		].join("");
 		function injectPageCss() {
 			try {
@@ -2723,6 +2999,35 @@ PP_CSS += [
 				: "跟随模型默认";
 			var src = m && m.source ? (label[m.source] || m.source) : "—";
 			return text + "（" + src + "）";
+		}
+		// v0.20.1 行内胶囊短文案：标签短、值短；完整值仍由 tqCondText/tqTargetText/tqModelText 生成并放 title
+		function tqChipCondShort(task, t) {
+			if (tqIsTodo(task)) return t ? t("tasks.chip.condTodo") : "todo";
+			if (task.trigger === "restart") return t ? t("tasks.chip.condRestart") : "after restart";
+			if (task.scheduledAt) return (t ? t("tasks.chip.condAt") : "at") + " " + tqTime(task.scheduledAt);
+			return t ? t("tasks.chip.condOffpeak") : "off-peak";
+		}
+		function tqChipTargetShort(task, sessMap, fallbackShort, t) {
+			var mode = tqTargetModeOf(task);
+			if (mode === "new_each") return (t ? t("tasks.chip.targetEach") : "new each run") + " #" + (task.sessionSerial || 1);
+			if (mode === "new_once") return t ? t("tasks.chip.targetOnce") : "create & reuse";
+			if (!task.sessionId) return t ? t("tasks.chip.targetPending") : "to be created";
+			var title = sessMap && sessMap[task.sessionId] ? (sessMap[task.sessionId].displayTitle || sessMap[task.sessionId].title) : "";
+			var name = "";
+			if (title) {
+				var raw = String(title).trim();
+				if (raw.indexOf(" · ") >= 0) name = raw.split(" · ")[0].trim();
+				else name = raw.length > 10 ? raw.slice(0, 10) + "…" : raw;
+				if (!name) name = raw.slice(0, 10) + "…";
+			} else {
+				name = String(task.sessionId).slice(0, 8) + "…";
+			}
+			return (t ? t("tasks.chip.targetReuse") : "reuse") + " " + name;
+		}
+		function tqChipModelShort(task, t) {
+			var m = task.effectiveModel || null;
+			if (!m || (!m.provider && !m.model)) return t ? t("tasks.chip.modelFollow") : "follow default";
+			return String(m.model || "") + (m.reasoningEffort ? " · " + m.reasoningEffort : "");
 		}
 		// ═══════════════════════════════════════════════════════════════════
 		// v0.16.1: 宿主模型目录（与会话内模型菜单**同源**）
@@ -3394,22 +3699,29 @@ PP_CSS += [
 				var condText = tqCondText(task, t);
 				var targetText = tqTargetText(task, sess.map, fallbackShort, t);
 				var modelText = tqModelText(task, t);
-				var metaChips = [
-					h("span", { className: "cfg-chip", key: "c1", title: t("tasks.cond") + "：" + condText }, t("tasks.cond") + "：" + condText),
-					h("span", { className: "cfg-chip", key: "c2", "data-on": task.deferredSession ? "1" : void 0, title: t("tasks.target") + "：" + targetText }, t("tasks.target") + "：" + targetText),
-					h("span", { className: "cfg-chip", key: "c3", "data-tq": "row-model", title: t("tasks.model") + "：" + modelText }, t("tasks.model") + "：" + modelText),
-					task.template ? h("span", { className: "cfg-chip", key: "c4", "data-tq": "row-template", title: t("tasks.templateHint") }, t("tasks.template") + "：" + t("tasks.templateOverride")) : null,
-					task.attachments && task.attachments.count > 0 ? h("span", { className: "cfg-chip", key: "c6", "data-tq": "row-attachments", title: t("tasks.attachments") + "：" + task.attachments.count }, t("tasks.attachments") + "：" + task.attachments.count) : null,
-					h("span", { className: "cfg-chip", key: "c5", title: t("tasks.created") + "：" + tqTime(task.createdAt) }, t("tasks.created") + "：" + tqTime(task.createdAt))
-				].filter(function (n) { return n !== null; });
-				// v0.17.23（逐页精修）：chips 单行最多 3 枚，超出折叠为 +N（完整值放 title）
-				var TQ_MAX_CHIPS = 3;
-				var metaChipsShown = metaChips.slice(0, TQ_MAX_CHIPS);
-				var metaChipsRest = metaChips.slice(TQ_MAX_CHIPS);
+				// v0.20.1（2026-12-16 用户验收）：胶囊短文案 + 常见 4 枚全显，其余折叠为 +N；完整值一律放 title
+				var baseChips = [
+					{ key: "c1", kind: "cond", full: t("tasks.cond") + "：" + condText, short: t("tasks.chip.cond") + " " + tqChipCondShort(task, t) },
+					{ key: "c2", kind: "target", on: task.deferredSession, full: t("tasks.target") + "：" + targetText, short: t("tasks.chip.target") + " " + tqChipTargetShort(task, sess.map, fallbackShort, t) },
+					{ key: "c3", kind: "model", tq: "row-model", full: t("tasks.model") + "：" + modelText, short: t("tasks.chip.model") + " " + tqChipModelShort(task, t) }
+				];
+				if (task.template) baseChips.push({ key: "c4", kind: "template", tq: "row-template", full: t("tasks.template") + "：" + t("tasks.templateOverride"), short: t("tasks.chip.template") + " " + t("tasks.chip.templateOverride") });
+				if (task.attachments && task.attachments.count > 0) baseChips.push({ key: "c6", kind: "attachments", tq: "row-attachments", full: t("tasks.attachments") + "：" + task.attachments.count, short: tqFmt(t("tasks.chip.attachmentsVal"), task.attachments.count) });
+				baseChips.push({ key: "c5", kind: "created", full: t("tasks.created") + "：" + tqTime(task.createdAt), short: t("tasks.chip.created") + " " + tqTime(task.createdAt) });
+				var TQ_MAX_CHIPS = 4;
+				var metaChipsShown = baseChips.slice(0, TQ_MAX_CHIPS).map(function (c) {
+					return h("span", {
+						className: "cfg-chip", key: c.key,
+						"data-on": c.on ? "1" : void 0,
+						"data-tq": c.tq || void 0,
+						title: c.full
+					}, c.short);
+				});
+				var metaChipsRest = baseChips.slice(TQ_MAX_CHIPS);
 				if (metaChipsRest.length) {
 					metaChipsShown = metaChipsShown.concat([h("span", {
 						className: "cfg-chip dsh-tq-chip-more", key: "cmore",
-						title: metaChipsRest.map(function (n) { return String((n && n.props && n.props.title) || ""); }).join(" · ")
+						title: metaChipsRest.map(function (c) { return c.full; }).join(" · ")
 					}, "+" + metaChipsRest.length)]);
 				}
 				var rowEl = h("div", {
@@ -3431,7 +3743,8 @@ PP_CSS += [
 					acts.length ? h("div", { className: "dsh-tq-row-acts", key: "acts" }, acts) : null,
 					// 第三行：胶囊（条件/目标/模型/模板/创建，单行最多 3 枚 + 折叠 +N）
 					h("div", { className: "dsh-tq-row-meta", key: "meta" }, metaChipsShown),
-					editing ? h("div", { className: "dsh-tq-edit-wrap", key: "edit" }, h("div", { className: "dsh-tq-edit" }, renderEditor())) : null
+					// v0.20.1：renderEditor 自身已返回 .dsh-tq-edit，不再套第二层（修复前 editLayers=2）
+					editing ? h("div", { className: "dsh-tq-edit-wrap", key: "edit" }, renderEditor()) : null
 				]);
 				return rowEl;
 			}
@@ -3886,6 +4199,447 @@ PP_CSS += [
 		 *   只读分栏，数据走既有队列自有 RPC（queue/list），不新增宿主接触点；
 		 *   分栏仅在面板打开时挂载，挂载即取 + 30s 轮询；无任务时不渲染，分栏标题随宿主隐藏。
 		 */
+		// ═══════════════════════════════════════════════════════════════════
+		// v0.21.x 会话面板活动分栏「本会话任务」（2026-12-16 用户验收方案 A；showOnIsland=false 只分栏）
+		//   · id 不能叫 taskqueue（静态四行分栏已占用，官方 projectSections 按 id 去重）；用 taskqueue-session-tasks。
+		//   · order=350（后台任务 300 之后）；标题「本会话任务 / Session tasks」；静态四行保留不动。
+		//   · 数据只走既有 controller.listTasks()（/queue list）；共享 15s 轮询，首订阅立即拉、末退订停；
+		//     失败保留上次结果 + 提示；不假绿；不新增宿主直连/RPC。
+		//   · 取消只对 pending 全部 + dispatched&&queuedSending；A 方案 actions 槽自定义「取消」两击确认；
+		//     不可取消行自绘 goto 箭头；取消走既有 controller.cancelTaskById（/queue cancel）。
+		// ═══════════════════════════════════════════════════════════════════
+		var TQ_ACTIVITY_ID = "taskqueue-session-tasks";
+		var TQ_ACTIVITY_ORDER = 350;
+		var TQ_ACTIVITY_POLL_MS = 15000;
+		var TQ_ACTIVITY_CANCEL_FAIL_MS = 2600;
+		var TQ_ACTIVITY_RECENT_CANCEL_MS = 20000; // 取消成功后短暂过滤旧列表（防 in-flight 轮询把已取消行“复活”）
+		var TQ_ACTIVITY_TIER = { attention: 0, running: 1, waiting: 2 };
+		function tqActivityT(t) { return typeof t === "function" ? t : function (k) { return k; }; }
+		function tqActivityS(t, key, fallback) {
+			try { var v = t(key); return v == null || v === key ? fallback : v; } catch (e) { return fallback; }
+		}
+		/** 任务态 → 活动状态；done/failed/cancelled 等终态返回 null（不进活动栏）。 */
+		function tqActivityStatus(task) {
+			if (!task || task.id == null) return null;
+			if (task.status === "pending" || task.status === "dispatched") return "waiting";
+			if (task.status === "running") return "running";
+			if (task.status === "waiting_human") return "attention";
+			return null;
+		}
+		/** 可取消判定：pending 全部 + dispatched 且消息仍在收件箱（queuedSending===true）。 */
+		function tqActivityCancelable(task) {
+			if (!task) return false;
+			return task.status === "pending" || (task.status === "dispatched" && task.queuedSending === true);
+		}
+		/** 活动项权重：>10 项自动折叠时优先折等待类，保留 attention/running（官方按折叠项总权重低→高折）。 */
+		function tqActivityWeight(status) {
+			return status === "waiting" ? 1 : 2;
+		}
+		function tqActivityTaskId(itemId) {
+			var s = String(itemId == null ? "" : itemId);
+			return s.indexOf("tq-") === 0 ? Number(s.slice(3)) : Number(s);
+		}
+		function tqActivityContent(task) {
+			var c = String(task && task.content != null ? task.content : "").trim();
+			return c || ("#" + String(task && task.id != null ? task.id : "?"));
+		}
+		function tqActivityTargetFull(task, t) {
+			var mode = task.targetMode === "new_each" ? "new_each" : (task.targetMode === "new_once" || task.targetMode === "new") ? "new_once" : "session";
+			if (task.sessionId && (mode === "session" || mode === "new_once")) {
+				var nm = task.sessionShort ? String(task.sessionShort) : String(task.sessionId);
+				return tqActivityS(t, mode === "new_once" ? "sessionTasks.targetNewOnce" : "sessionTasks.targetReuse", mode === "new_once" ? "create & reuse" : "reuse session") + " · " + nm;
+			}
+			if (mode === "new_each") return tqActivityS(t, "sessionTasks.targetNewEach", "new each run") + " · " + tqActivityS(t, "sessionTasks.targetPending", "to be created");
+			return tqActivityS(t, "sessionTasks.targetNewOnce", "create & reuse") + " · " + tqActivityS(t, "sessionTasks.targetPending", "to be created");
+		}
+		function tqActivityCondFull(task, t) {
+			if (tqIsTodo(task)) return tqActivityS(t, "sessionTasks.condTodo", "no dispatch condition (todo)");
+			if (task.status === "dispatched") return task.queuedSending === true
+				? tqActivityS(t, "sessionTasks.condDispatchedPickup", "dispatched (message in inbox, awaiting pickup)")
+				: tqActivityS(t, "sessionTasks.condDispatchedInbox", "dispatched (message in inbox, not cancellable)");
+			if (task.status === "running") return tqActivityS(t, "sessionTasks.condRunning", "mechanical task (running)");
+			if (task.status === "waiting_human") return tqActivityS(t, "sessionTasks.condAttention", "mechanical task (waiting_human)");
+			if (task.trigger === "restart") return tqActivityS(t, "sessionTasks.condRestart", "after container restart");
+			if (task.scheduledAt) return tqActivityS(t, "sessionTasks.condScheduled", "scheduled time") + " · " + (tqTime(task.scheduledAt) || "—") + (task.repeatText ? " · " + task.repeatText : "") + (task.deferToOffpeak === true ? " · " + tqActivityS(t, "sessionTasks.deferOffpeak", "defer to off-peak") : "");
+			return tqActivityS(t, "sessionTasks.condOffpeak", "auto-dispatch off-peak");
+		}
+		function tqActivityText(task, status, t) {
+			var content = tqActivityContent(task);
+			if (status === "attention") return tqActivityS(t, "sessionTasks.attentionPrefix", "Awaiting sign-off") + " · " + content;
+			if (status === "running") return tqActivityS(t, "sessionTasks.runningPrefix", "Running") + " · " + content;
+			if (task.status === "dispatched") {
+				return task.queuedSending === true
+					? tqActivityS(t, "sessionTasks.dispatchedPickup", "Dispatched · awaiting pickup") + "：" + content
+					: tqActivityS(t, "sessionTasks.dispatchedInbox", "Dispatched · in inbox (not cancellable)");
+			}
+			if (tqIsTodo(task)) return tqActivityS(t, "sessionTasks.todoPrefix", "Todo · no condition") + "：" + content;
+			if (task.trigger === "restart") return tqActivityS(t, "sessionTasks.restartPrefix", "After restart") + " · " + content;
+			if (task.scheduledAt) {
+				var head = tqActivityS(t, "sessionTasks.scheduledPrefix", "Scheduled") + " " + (tqTime(task.scheduledAt) || "—");
+				if (task.repeatText) head += " · " + task.repeatText;
+				if (task.deferToOffpeak === true) head += " · " + tqActivityS(t, "sessionTasks.deferOffpeak", "defer to off-peak");
+				return head + " · " + content;
+			}
+			return tqActivityS(t, "sessionTasks.offpeakPrefix", "Off-peak") + " · " + content;
+		}
+		function tqActivityTime(task, status, t) {
+			if (status === "attention") return tqActivityS(t, "sessionTasks.timeJustNow", "now");
+			var iso = status === "running" ? (task.acceptedAt || task.createdAt) : task.createdAt;
+			var ms = Date.parse(iso);
+			if (!isNaN(ms)) return ms; // running=官方计时；waiting 数值官方不显示，仅用于排序
+			return undefined;
+		}
+		/** 纯映射：单个任务 → 官方 SessionPanelActivityItem（终态/非本会话→null）。 */
+		function tqActivityItem(task, sessionId, t, openPanel) {
+			t = tqActivityT(t);
+			var status = tqActivityStatus(task);
+			if (!status) return null;
+			var content = tqActivityContent(task);
+			var mech = status === "running" || status === "attention";
+			var lines = [
+				tqActivityS(t, mech ? "sessionTasks.detailType" : "sessionTasks.detailCond", mech ? "Type" : "Condition") + "：" + tqActivityCondFull(task, t),
+				tqActivityS(t, mech ? "sessionTasks.detailTargetShort" : "sessionTasks.detailTarget", mech ? "Target" : "Target session") + "：" + tqActivityTargetFull(task, t),
+				tqActivityS(t, "sessionTasks.detailCreated", "Created") + "：" + (tqTime(task.createdAt) || "—")
+			];
+			return {
+				id: "tq-" + String(task.id),
+				status: status,
+				text: tqActivityText(task, status, t),
+				title: content,
+				time: tqActivityTime(task, status, t),
+				weight: tqActivityWeight(status),
+				details: { title: content, description: lines },
+				action: { kind: "goto", onClick: function () { if (typeof openPanel === "function") openPanel(); } }
+			};
+		}
+		/** 纯映射：任务列表 + 会话 id → 排序后的活动项（本会话相关、未终态、按 id 去重；空→[]）。 */
+		function tqActivityItems(tasks, sessionId, t, openPanel) {
+			t = tqActivityT(t);
+			var sid = String(sessionId == null ? "" : sessionId);
+			var list = Array.isArray(tasks) ? tasks : [];
+			var seen = {};
+			var out = [];
+			for (var i = 0; i < list.length; i++) {
+				var task = list[i];
+				if (!task || task.id == null) continue;
+				var key = "tq-" + String(task.id);
+				if (seen[key]) continue;
+				var related = (task.sessionId != null && String(task.sessionId) === sid) || (task.createdBySessionId != null && String(task.createdBySessionId) === sid);
+				if (!related) continue;
+				var item = tqActivityItem(task, sid, t, openPanel);
+				if (!item) continue;
+				seen[key] = true;
+				out.push(item);
+			}
+			out.sort(function (a, b) {
+				var d = (TQ_ACTIVITY_TIER[a.status] || 0) - (TQ_ACTIVITY_TIER[b.status] || 0);
+				if (d !== 0) return d;
+				var at = typeof a.time === "number" ? a.time : undefined;
+				var bt = typeof b.time === "number" ? b.time : undefined;
+				if (at === bt) return 0;
+				if (at === undefined) return 1;
+				if (bt === undefined) return -1;
+				return bt - at;
+			});
+			return out;
+		}
+		/** 操作提示条（取消成功/失败/读取失败）；复用单节点；无宿主 toast 依赖。 */
+		function tqActivityShowToast(msg) {
+			try {
+				if (typeof document === "undefined" || !document.body) return;
+				var el = document.getElementById("dsh-tq-act-toast");
+				if (!el) {
+					el = document.createElement("div");
+					el.id = "dsh-tq-act-toast";
+					el.className = "dsh-tq-act-toast";
+					el.setAttribute("role", "status");
+					el.setAttribute("aria-live", "polite");
+					document.body.appendChild(el);
+				}
+				el.textContent = String(msg == null ? "" : msg);
+				el.classList.add("is-show");
+				if (tqActivityShowToast._timer) clearTimeout(tqActivityShowToast._timer);
+				tqActivityShowToast._timer = setTimeout(function () { try { el.classList.remove("is-show"); } catch (e) {} }, 2400);
+			} catch (e) { /* 提示失败不影响取消 */ }
+		}
+		/**
+		 * 创建「本会话任务」活动源：共享轮询 + 每会话稳定快照 + 取消状态机 + actions 组件。
+		 * @param {{controller: object, t: Function, openPanel?: Function}} opts
+		 */
+		function tqCreateSessionTasksActivity(opts) {
+			opts = opts || {};
+			var controller = opts.controller || {};
+			var t = tqActivityT(opts.t);
+			var openPanel = typeof opts.openPanel === "function" ? opts.openPanel : function () {};
+			var tasks = [];
+			var tasksSig = "";
+			var loaded = false;
+			var error = null;
+			var inflight = null;
+			var timer = null;
+			var disposed = false;
+			var listeners = new Set();
+			var snapshotCache = {};
+			var cancelPhases = {};
+			var cancelTimers = {};
+			var recentlyCanceled = {};
+			var rev = 0;
+			var lastErrorToastAt = 0;
+			var store = createSnapshotStore({ rev: 0, tasks: [], loaded: false, error: null, cancel: {} });
+			function copyCancel() { var o = {}; for (var k in cancelPhases) if (Object.prototype.hasOwnProperty.call(cancelPhases, k)) o[k] = cancelPhases[k]; return o; }
+			function publish() {
+				rev += 1;
+				store.set({ rev: rev, tasks: tasks, loaded: loaded, error: error, cancel: copyCancel() });
+			}
+			function notify() {
+				publish();
+				listeners.forEach(function (fn) { try { fn(); } catch (e) { /* 订阅者异常不影响其它 */ } });
+			}
+			function filterRecentCanceled(list) {
+				var now = Date.now();
+				var out = [];
+				for (var i = 0; i < list.length; i++) {
+					var t = list[i];
+					if (!t || t.id == null) continue;
+					var k = String(t.id);
+					var ts = recentlyCanceled[k];
+					if (ts != null && now - ts < TQ_ACTIVITY_RECENT_CANCEL_MS) continue; // 旧列表里的已取消任务先过滤
+					if (ts != null) delete recentlyCanceled[k];
+					out.push(t);
+				}
+				for (var key in recentlyCanceled) {
+					if (Object.prototype.hasOwnProperty.call(recentlyCanceled, key) && now - recentlyCanceled[key] >= TQ_ACTIVITY_RECENT_CANCEL_MS) delete recentlyCanceled[key];
+				}
+				return out;
+			}
+			function snapshotFor(sid) {
+				var cached = snapshotCache[sid];
+				if (cached && cached.tasks === tasks) return cached.items;
+				var items = tqActivityItems(tasks, sid, t, openPanel);
+				snapshotCache[sid] = { tasks: tasks, items: items };
+				return items;
+			}
+			function degrade(err) {
+				error = String((err && err.message) || err || "list failed");
+				var now = Date.now();
+				if (now - lastErrorToastAt > 30000) { lastErrorToastAt = now; tqActivityShowToast(tqActivityS(t, "sessionTasks.loadFailedToast", "Failed to read session tasks; retrying (keeping last result)")); }
+				notify();
+			}
+			function refreshNow() {
+				if (inflight) return inflight;
+				inflight = Promise.resolve().then(function () { return controller.listTasks(); }).then(function (res) {
+					if (!(res && res.ok && res.value && Array.isArray(res.value.tasks))) {
+						throw new Error(res && res.error && res.error.message ? String(res.error.message) : "list failed");
+					}
+					var next = filterRecentCanceled(res.value.tasks);
+					var sig = JSON.stringify(next);
+					loaded = true;
+					if (sig !== tasksSig) {
+						tasks = next; tasksSig = sig; error = null; snapshotCache = {};
+						notify();
+					} else if (error !== null) {
+						error = null; notify();
+					}
+					return true;
+				}, function (err) { degrade(err); return false; }).then(function (ok) { inflight = null; return ok; }, function (err) { inflight = null; degrade(err); return false; });
+				return inflight;
+			}
+			function subscribe(listener) {
+				if (typeof listener !== "function") return function () {};
+				listeners.add(listener);
+				if (listeners.size === 1 && !disposed) {
+					if (!timer) timer = setInterval(function () { if (listeners.size > 0) refreshNow(); }, TQ_ACTIVITY_POLL_MS);
+					refreshNow();
+				}
+				return function () {
+					listeners.delete(listener);
+					if (listeners.size === 0 && timer) { clearInterval(timer); timer = null; }
+				};
+			}
+			function observe(sessionId) {
+				var sid = String(sessionId == null ? "" : sessionId);
+				return { getSnapshot: function () { return snapshotFor(sid); }, subscribe: subscribe };
+			}
+			function setCancelPhase(itemId, phase) {
+				if (phase) cancelPhases[itemId] = phase; else delete cancelPhases[itemId];
+				notify();
+			}
+			function failCancel(itemId, task, msg) {
+				cancelPhases[itemId] = "failed";
+				notify();
+				var content = task && task.content ? String(task.content).trim() : "";
+				var shortContent = content.length > 40 ? content.slice(0, 40) + "…" : content;
+				tqActivityShowToast(tqFmt(tqActivityS(t, "sessionTasks.cancelFailedToast", "Cancel failed: %s"), shortContent || tqActivityS(t, "sessionTasks.cancel", "Cancel")));
+				if (cancelTimers[itemId]) clearTimeout(cancelTimers[itemId]);
+				cancelTimers[itemId] = setTimeout(function () {
+					delete cancelTimers[itemId];
+					if (cancelPhases[itemId] === "failed") { delete cancelPhases[itemId]; notify(); }
+				}, TQ_ACTIVITY_CANCEL_FAIL_MS);
+			}
+			/** 两击确认：idle→armed（仅更新按钮态）；armed→busy→调 /queue cancel；失败 failed 2.6s 复位。 */
+			function cancel(sessionId, itemId) {
+				var id = String(itemId == null ? "" : itemId);
+				var phase = cancelPhases[id];
+				if (phase === "busy") return "busy";
+				if (phase !== "armed") { cancelPhases[id] = "armed"; notify(); return "armed"; }
+				var taskId = tqActivityTaskId(id);
+				var task = null;
+				for (var i = 0; i < tasks.length; i++) { if (tasks[i] && String(tasks[i].id) === String(taskId)) { task = tasks[i]; break; } }
+				if (!task || !tqActivityCancelable(task)) { delete cancelPhases[id]; notify(); return "noop"; }
+				cancelPhases[id] = "busy";
+				notify();
+				Promise.resolve().then(function () { return controller.cancelTaskById(taskId); }).then(function (res) {
+					if (res && res.ok) {
+						delete cancelPhases[id];
+						if (cancelTimers[id]) { clearTimeout(cancelTimers[id]); delete cancelTimers[id]; }
+						recentlyCanceled[String(taskId)] = Date.now(); // 防 in-flight 旧列表复活已取消行
+						tasks = tasks.filter(function (x) { return !(x && String(x.id) === String(taskId)); });
+						tasksSig = JSON.stringify(tasks);
+						snapshotCache = {};
+						notify();
+						var content = task && task.content ? String(task.content).trim() : "";
+						var shortContent = content.length > 40 ? content.slice(0, 40) + "…" : content;
+						tqActivityShowToast(tqFmt(tqActivityS(t, "sessionTasks.cancelled", "Cancelled: %s"), shortContent || ("#" + String(taskId))));
+						refreshNow();
+					} else {
+						failCancel(id, task, res && res.error && res.error.message);
+					}
+				}, function (err) { failCancel(id, task, err && err.message); });
+				return "busy";
+			}
+			/** actions 槽组件（A 方案）：可取消→自定义「取消」按钮；不可取消→自绘 goto 箭头按钮。 */
+			function SessionTasksActions(props) {
+				props = props || {};
+				var itemId = props.itemId != null ? String(props.itemId) : "";
+				var snap = null;
+				try { if (typeof props.useSessionTasks === "function") snap = props.useSessionTasks(function (s) { return s; }); } catch (e) { snap = null; }
+				if (!snap) snap = store.getSnapshot();
+				var taskId = tqActivityTaskId(itemId);
+				var task = null;
+				var list = (snap && snap.tasks) || [];
+				for (var i = 0; i < list.length; i++) { if (list[i] && String(list[i].id) === String(taskId)) { task = list[i]; break; } }
+				var phase = (snap && snap.cancel && snap.cancel[itemId]) || "idle";
+				var content = task ? tqActivityContent(task) : "";
+				var shortContent = content.length > 40 ? content.slice(0, 40) + "…" : content;
+				function onCancelClick(ev) {
+					try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
+					cancel(sessionIdOf(props), itemId);
+				}
+				function onOpenClick(ev) {
+					try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
+					try { openPanel(); } catch (e) {}
+					try { if (typeof props.dismissOverlay === "function") props.dismissOverlay(); } catch (e) {}
+				}
+				if (task && tqActivityCancelable(task)) {
+					var label = phase === "busy" ? tqActivityS(t, "sessionTasks.cancelling", "Cancelling…")
+						: phase === "failed" ? tqActivityS(t, "sessionTasks.cancelFailed", "Cancel failed")
+							: phase === "armed" ? tqActivityS(t, "sessionTasks.confirmCancel", "Confirm cancel")
+								: tqActivityS(t, "sessionTasks.cancel", "Cancel");
+					var aria = phase === "busy" ? tqFmt(tqActivityS(t, "sessionTasks.ariaBusy", "Cancelling task: %s"), shortContent)
+						: phase === "failed" ? tqFmt(tqActivityS(t, "sessionTasks.ariaFailed", "Cancel failed, click again to retry: %s"), shortContent)
+							: phase === "armed" ? tqFmt(tqActivityS(t, "sessionTasks.ariaConfirm", "Click again to confirm cancel: %s"), shortContent)
+								: tqFmt(tqActivityS(t, "sessionTasks.ariaCancel", "Cancel task: %s"), shortContent);
+					return h("button", {
+						type: "button",
+						className: "dsh-tq-act-cancel" + (phase === "armed" ? " is-armed" : "") + (phase === "busy" ? " is-busy" : "") + (phase === "failed" ? " is-failed" : ""),
+						"data-tq": "activity-cancel",
+						"data-item-id": itemId,
+						"data-phase": phase,
+						"aria-label": aria,
+						title: aria,
+						disabled: phase === "busy",
+						onClick: onCancelClick
+					}, label);
+				}
+				var openLabel = tqActivityS(t, "sessionTasks.ariaOpenQueue", "Open task queue");
+				return h("button", {
+					type: "button",
+					className: "dsh-tq-act-arrow",
+					"data-tq": "activity-goto",
+					"data-item-id": itemId,
+					"aria-label": openLabel,
+					title: openLabel,
+					onClick: onOpenClick
+				}, h("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", "aria-hidden": "true" }, h("path", { d: "M5 11L11 5M11 5H6M11 5V10", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" })));
+			}
+			function sessionIdOf(props) {
+				if (props && props.sessionId != null) return String(props.sessionId);
+				return "";
+			}
+			var definition = {
+				id: TQ_ACTIVITY_ID,
+				title: function () { return tqActivityS(t, "sessionTasks.title", "Session tasks"); },
+				order: TQ_ACTIVITY_ORDER,
+				showOnIsland: false,
+				observe: observe
+			};
+			return {
+				definition: definition,
+				store: store,
+				Actions: SessionTasksActions,
+				observe: observe,
+				cancel: cancel,
+				refreshNow: refreshNow,
+				snapshot: function (sessionId) { return snapshotFor(String(sessionId == null ? "" : sessionId)); },
+				getState: function () { return store.getSnapshot(); },
+				dispose: function () { disposed = true; if (timer) { clearInterval(timer); timer = null; } listeners.clear(); }
+			};
+		}
+		/** 挂载：actions 槽（key=taskqueue-session-tasks）+ 可选注入 sessionPanelActivities 注册活动。 */
+		function tqMountSessionTasksActivity(ctx, controller, t) {
+			var activity = tqCreateSessionTasksActivity({ controller: controller, t: t, openPanel: function () { return openPanelViaLayout(ctx, PANEL_ID); } });
+			var activityRegistered = false;
+			var disposeActivity = null;
+			try {
+				if (ctx && ctx.slots && typeof ctx.slots.inject === "function" && typeof ctx.slots.register === "function") {
+					ctx.slots.inject("conversation.session.panel.activity.item.actions", function () {
+						return ctx.slots.register({
+							name: "conversation.session.panel.activity.item.actions",
+							key: TQ_ACTIVITY_ID,
+							inject: function () { return { hooks: { sessionTasks: activity.store } }; }
+						}, activity.Actions);
+					});
+				}
+			} catch (e) {
+				try { console.warn("[dsh-taskqueue] 本会话任务 actions 槽注册跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
+			}
+			function registerWith(service) {
+				if (activityRegistered || !service || typeof service.register !== "function") return false;
+				var off = service.register(activity.definition);
+				activityRegistered = true;
+				disposeActivity = typeof off === "function" ? off : null;
+				return true;
+			}
+			function cleanup() {
+				if (disposeActivity) { try { disposeActivity(); } catch (e) { /* 忽略 */ } disposeActivity = null; }
+				activityRegistered = false;
+			}
+			try {
+				if (ctx && typeof ctx.inject === "function") {
+					ctx.inject(["sessionPanelActivities"], function (scope) {
+						var svc = scope && scope.sessionPanelActivities;
+						if (scope && typeof scope.effect === "function") {
+							scope.effect(function () { registerWith(svc); return cleanup; }, "taskqueue: session tasks activity");
+						} else {
+							registerWith(svc);
+						}
+					});
+				} else {
+					var svc2 = null;
+					try { svc2 = ctx && typeof ctx.get === "function" ? ctx.get("sessionPanelActivities", false) : null; } catch (e) { svc2 = null; }
+					if (svc2 && ctx && typeof ctx.effect === "function") {
+						ctx.effect(function () { registerWith(svc2); return cleanup; }, "taskqueue: session tasks activity");
+					} else if (svc2) {
+						registerWith(svc2);
+					} else {
+						try { console.warn("[dsh-taskqueue] sessionPanelActivities 不可用，本会话任务活动分栏跳过"); } catch (e) { /* 忽略 */ }
+					}
+				}
+			} catch (e) {
+				try { console.warn("[dsh-taskqueue] 本会话任务活动分栏注册跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
+			}
+			return activity;
+		}
 		function makePanelSection(controller, t) {
 			function row(icon, text, trailing, detail) {
 				return React.createElement("div", { "data-session-panel-row": "", key: String(text) },
@@ -4055,6 +4809,9 @@ PP_CSS += [
 					setEnabled: controller.setEnabled,
 					setPause: controller.setPause, // v0.9.0: 设置卡里的高峰暂停开关 (同一 RPC)
 					setAutoPeakPause: controller.setAutoPeakPause, // v0.13.2 (d.4)
+					setStepBudgetEnabled: controller.setStepBudgetEnabled, // v0.20.1 错峰步数宽限（与自动暂停互不依赖）
+					setStepBudgetSteps: controller.setStepBudgetSteps, // v0.20.1 宽限步数（窄写；1..50）
+
 					// ★批四：派发文案读写（设置卡两项可编辑）
 					getDispatchConfig: controller.getDispatchConfig,
 					setDispatchConfig: controller.setDispatchConfig,
@@ -4145,6 +4902,15 @@ PP_CSS += [
 			} catch (e) {
 				try { console.warn("[dsh-taskqueue] 会话面板分栏注册跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
 			}
+			// v0.21.x 会话面板活动分栏「本会话任务」（A 方案；showOnIsland=false 只分栏；不点岛/不注册图标槽）。
+			//   静态四行 #taskqueue（order 130）保留不动；本活动 id=taskqueue-session-tasks、order=350（后台任务 300 之后）。
+			//   数据走既有 controller.listTasks()；取消走既有 controller.cancelTaskById；跳转走 openPanelViaLayout(ctx, PANEL_ID)。
+			try {
+				var sessionTasksT = function (key, params) { try { return ctx.locale.bind(PANEL_NS)(key, params); } catch (e) { return key; } };
+				tqMountSessionTasksActivity(ctx, controller, sessionTasksT);
+			} catch (e) {
+				try { console.warn("[dsh-taskqueue] 本会话任务活动分栏挂载跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
+			}
 		}
 
 		exports.inject = inject;
@@ -4176,7 +4942,18 @@ PP_CSS += [
 				TQ_ATTACH_MEDIA: TQ_ATTACH_MEDIA,
 				pageInterceptorOk: pageInterceptorOk,
 				sessionInterceptorState: sessionInterceptorState,
-				debugState: debugState
+				debugState: debugState,
+				// v0.21.x 会话面板活动分栏「本会话任务」（映射纯函数 + 活动源/挂载；离线单测）
+				TQ_ACTIVITY_ID: TQ_ACTIVITY_ID,
+				TQ_ACTIVITY_ORDER: TQ_ACTIVITY_ORDER,
+				tqActivityStatus: tqActivityStatus,
+				tqActivityCancelable: tqActivityCancelable,
+				tqActivityWeight: tqActivityWeight,
+				tqActivityTaskId: tqActivityTaskId,
+				tqActivityText: tqActivityText,
+				tqActivityItems: tqActivityItems,
+				tqCreateSessionTasksActivity: tqCreateSessionTasksActivity,
+				tqMountSessionTasksActivity: tqMountSessionTasksActivity
 			};
 		}
 		return module.exports;

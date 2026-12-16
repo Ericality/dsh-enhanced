@@ -9,6 +9,30 @@ import { verifyRegistry, runControls, runGate, manifestSha, sha256File } from ".
 import { isMechanized, STATUS as MECH_STATUS, HEALTH as MECH_HEALTH, onClaim, readyToEvaluate, manifestGate, decideOutcome, applyGateRun, acceptPatch, revokeAcceptedPatch, healthOf, retryMaxOf, retryCountOf, releaseOf, gateArgsOf, MECH_STATUS_TEXT } from "./mech.js";
 import { validatePlanSpec, makeTasksFromPlan, dispatchGate, invalidateDownstream, planSummary } from "./plan.js";
 import { decideSignOutcome, awaySuppresses } from "./mech.js";
+import {
+	STEP_BUDGET_KILL_REASON,
+	STEP_BUDGET_INSTRUCTION_KIND,
+	STEP_BUDGET_CONTINUATION_KIND,
+	STEP_BUDGET_CONTINUATION_SUMMARY,
+	STEP_BUDGET_GRACE_STEPS,
+	STEP_BUDGET_RESUME_MAX_ATTEMPTS,
+	STEP_BUDGET_INDEPENDENCE_NOTE,
+	normalizeStepBudgetSteps,
+	normalizeStepBudgetEnabled,
+	normalizeJournal as normalizeStepBudgetJournal,
+	emptyJournal as emptyStepBudgetJournal,
+	canTriggerStepBudget,
+	createStepBudgetEntry,
+	stepBudgetStep,
+	classifyTurnEnd,
+	summarizeTurnEnd,
+	isHandoffScheduledBySession,
+	evaluateResume,
+	buildStepBudgetTriggerText,
+	buildStepBudgetNominalText,
+	buildStepBudgetContinuationText,
+	buildStepBudgetBanner
+} from "./step-budget.js";
 
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/taskqueue/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
@@ -154,6 +178,8 @@ const STATE_FILE = process.env.DSH_TASKQUEUE_STATE_FILE || joinPath(PLUGIN_DATA,
 // v0.7.0: 错峰出行模式 (offpeak mode) —— 设置里开启后, 高峰期间所有用户消息
 // (已有/新会话) 默认入队 (客户端把 session.prompt 转成 /queue RPC add), 平峰/关闭时正常发送。
 const MODE_FILE = process.env.DSH_TASKQUEUE_MODE_FILE || joinPath(PLUGIN_DATA, "offpeak-mode.json");
+/** v0.21.0: 错峰步数宽限运行时 journal（与配置/任务表分离；env 仅测试/隔离场重定向用）。 */
+const STEP_BUDGET_FILE = process.env.DSH_TASKQUEUE_STEP_BUDGET_FILE || joinPath(PLUGIN_DATA, "step-budget.json");
 /** 左栏常驻入口等界面状态（计划书 d.3）：独立 ui.json（任务队列的 mode/settings 文件均属行为配置，不放界面偏好）。 */
 const UI_FILE = process.env.DSH_TASKQUEUE_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
 const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
@@ -898,6 +924,7 @@ export const PAUSE_RELEASE_REASONS = Object.freeze({
 	"debug-offpeak": { title: "▶ 已恢复执行 · 强制平峰(debug)", detail: "已手动强制平峰(debug)，按平峰放行" },
 	"pause-off": { title: "▶ 已恢复执行 · 关闭自动暂停", detail: "自动暂停已被关闭" },
 	"pause-off-auto": { title: "▶ 已恢复执行 · 按时段自动关闭暂停", detail: "到达平峰时段，自动暂停按策略关闭" },
+	"step-budget-on": { title: "▶ 已恢复执行 · 步数宽限接管", detail: "已开启错峰步数宽限，改按宽限处理（下一步边界起不再暂停）" },
 	exempt: { title: "▶ 已恢复执行 · 本会话已豁免错峰", detail: "本会话错峰豁免已生效（同时不再暂停）" },
 	"pause-exempt": { title: "▶ 已恢复执行 · 本会话暂停豁免", detail: "本会话暂停豁免已生效" },
 	abort: { title: "▶ 已恢复执行 · 你点了停止", detail: "回合被停止（abort）" },
@@ -1051,10 +1078,13 @@ export function normalizeMode(m) {
 		pauseExempt: (m?.pauseExempt && typeof m.pauseExempt === "object" && !Array.isArray(m.pauseExempt)) ? m.pauseExempt : {},
 		pauseEpoch: typeof m?.pauseEpoch === "string" ? m.pauseEpoch : null,
 		// v0.13.2（2026-11-27 插件统一优化 d.4）: 高峰自动开启暂停（默认 true = 现行行为）
-		autoPeakPause: m?.autoPeakPause !== false
+		autoPeakPause: m?.autoPeakPause !== false,
+		// v0.21.0: 错峰步数宽限（默认关；步数 1..50 默认 10；余量 5 为代码常量，不落配置）
+		stepBudgetEnabled: m?.stepBudgetEnabled === true,
+		stepBudgetSteps: ((v) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 50 ? n : 10; })(m?.stepBudgetSteps)
 	};
 }
-export function defaultMode() { return { enabled: false, exempt: {}, debug: "auto", pause: true, pauseManual: null, pauseExempt: {}, pauseEpoch: null, autoPeakPause: true }; }
+export function defaultMode() { return { enabled: false, exempt: {}, debug: "auto", pause: true, pauseManual: null, pauseExempt: {}, stepBudgetEnabled: false, stepBudgetSteps: 10, pauseEpoch: null, autoPeakPause: true }; }
 async function readMode() {
 	try {
 		return normalizeMode(JSON.parse(await readFile(MODE_FILE, "utf8")));
@@ -1168,7 +1198,7 @@ function peakSourceText(mode, windowSource) {
  * ⚠️ `paused` / `pauseInstalled` 由调用方**显式传入** (坑 19: 等待者表在 apply() 闭包内,
  *    模块级 helper 不得引用闭包变量)。
  */
-function modeValue(mode, windows, windowSource, paused, pauseInstalled) {
+function modeValue(mode, windows, windowSource, paused, pauseInstalled, stepBudget = null) {
 	return {
 		enabled: mode.enabled,
 		peak: effectivePeak(mode, windows),
@@ -1184,6 +1214,10 @@ function modeValue(mode, windows, windowSource, paused, pauseInstalled) {
 		paused: (paused && typeof paused === "object") ? paused : { count: 0, sessions: [] },
 		// v0.9.0 可见性: 暂停闸门自检结果 (false = 本版本宿主不兼容, 暂停路径已停用)
 		pauseInstalled: pauseInstalled !== false,
+		// v0.21.0: 步数宽限配置 + 运行时摘要（active/pending/installed/degradedReason）
+		stepBudgetEnabled: mode.stepBudgetEnabled === true,
+		stepBudgetSteps: normalizeStepBudgetSteps(mode.stepBudgetSteps),
+		stepBudget: (stepBudget && typeof stepBudget === "object") ? stepBudget : { active: [], pending: [], installed: true, degradedReason: null, note: STEP_BUDGET_INDEPENDENCE_NOTE },
 		// v0.11.0 可见性: 时段判定库 (cost-tier) 的接入/降级态 —— 未加载 ⇒ 时段按"保守高峰"并如实暴露
 		costTier: costTierHealth()
 	};
@@ -1907,6 +1941,8 @@ function buildNextRepeatTask(state, task, plan) {
 	if (task.model) next.model = { ...task.model };
 	if (task.modelInherited) next.modelInherited = { ...task.modelInherited };
 	if (task.template) next.template = { ...task.template };
+	if (task.createdBySessionId) next.createdBySessionId = task.createdBySessionId;
+	if (task.createdByKind) next.createdByKind = task.createdByKind;
 	return next;
 }
 /** v0.16.0: 派发成功后推进序列（次数用尽/始终重复两分支）；返回新任务或 null。 */
@@ -2081,24 +2117,27 @@ async function renameQueueSessionForCancel(task) {
 	// 产生真实 turn/start → 侧边栏可见、离开不消失、不会被 connectWorkspace 当
 	// 新会话复用。确认 turn 只回一句"已创建, 等待派发", 不执行任何操作。
 	// config.ownSession=true 时保留 v0.3.0 行为: 排队即新建专属会话。
-	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null, repeat = null, deferToOffpeak = false, model = null, template = null, targetMode = null, draft = false, userInitiated = false, attachments = null }) {
+	async function enqueueTask({ state, id, content, at, when, agent: agentIn, sessionId: explicitSessionId, panelTarget = null, repeat = null, deferToOffpeak = false, model = null, template = null, targetMode = null, draft = false, userInitiated = false, attachments = null, skipBinding = false, provenance = null }) {
 		const explicit = explicitSessionId ?? null;
 		// v0.8.4: 只给 sessionId 的调用方 (高峰期客户端拦截 RPC add) 内部反查 live agent ——
 		// 否则拿不到 session ⇒ blank 判定(转正) 与队列横幅都会静默丢失
 		const agent = agentIn ?? (explicit ? ctx.agents?.get?.(explicit) ?? null : null);
 		const session = agent?.session;
 		// v0.7.0: RPC add (客户端错峰拦截) 无 agent 但带明确 sessionId → 优先用显式会话绑定
-		const sessionId = explicit ?? agent?.id ?? session?.id ?? null;
+		// v0.21.0: queue_add target=new_once/new_each 时 skipBinding=true —— 不绑当前会话、不转正、不改当前会话标题
+		const sessionId = skipBinding ? null : (explicit ?? agent?.id ?? session?.id ?? null);
 		// v0.16.0: 入队时捕获"继承模型" —— 绑会话取该会话 agent.model.current()；新建会话取宿主新会话默认；取不到留空。
 		const inheritedModel = (() => {
 			try {
-				if (agent?.model && typeof agent.model.current === "function") {
+				// v0.21.0 task-7: 新建会话目标（skipBinding=true，target=new_once/new_each）与 RPC add 同语义 —
+				// 新会话缺省继承宿主默认模型，不继承创建者当前会话模型；target=session 仍继承当前会话。
+				if (!skipBinding && agent?.model && typeof agent.model.current === "function") {
 					const cur = agent.model.current();
 					const norm = normalizeModelObject(cur);
 					if (norm) return norm;
 				}
 			} catch { /* 读不到 ⇒ 留空（不猜） */ }
-			if (!sessionId) return normalizeModelObject(hostDefaultSelection());
+			if (!sessionId || skipBinding) return normalizeModelObject(hostDefaultSelection());
 			return null;
 		})();
 		// v0.16.0: 指定时间重复 —— 只有 trigger=at 才有重复；seriesId/seriesBaseAt/occurrence/skipped 一次定好。
@@ -2127,6 +2166,11 @@ async function renameQueueSessionForCancel(task) {
 			...(model ? { model: { ...model } } : {}),
 			...(template ? { template: { ...template } } : {}),
 			...(inheritedModel ? { modelInherited: inheritedModel } : {}),
+			// v0.21.0 错峰步数宽限: 任务来源（仅判定「本会话已布置错峰任务」用；用户/面板/RPC 不算）
+			...(provenance && typeof provenance === "object" ? {
+				...(typeof provenance.createdBySessionId === "string" && provenance.createdBySessionId ? { createdBySessionId: provenance.createdBySessionId } : {}),
+				...(typeof provenance.createdByKind === "string" && provenance.createdByKind ? { createdByKind: provenance.createdByKind } : {})
+			} : {}),
 			// 2026-12-11（任务队列附件支持，additive）：附件引用元数据（无附件不写键 ⇒ 旧任务字节不变）
 			...(Array.isArray(attachments) && attachments.length ? { attachments: attachments.map((a) => ({ type: a.type, attachment: { ...a.attachment } })) } : {})
 		};
@@ -2138,7 +2182,7 @@ async function renameQueueSessionForCancel(task) {
 					? "容器重启后"
 					: "等低谷时段自动执行";
 		let engaged = false; // v0.8.4: 是否因本任务触发 blank 会话转正 (确认 turn)
-		if (cfg.ownSession && !panelTarget) {
+		if (!skipBinding && cfg.ownSession && !panelTarget) {
 			// 专属会话模式 (默认关闭): 排队时新建独立会话
 			// 面板带 target 的入队不走本模式（面板自己决定新建/复用，见 normalizePanelTarget）
 			const cwd = session?.header?.cwd;
@@ -2150,7 +2194,7 @@ async function renameQueueSessionForCancel(task) {
 			} catch (err) {
 				ctx.logger?.warn?.(`dsh-taskqueue: 任务 #${id} 专属会话创建失败, 回退绑定当前会话: ${String(err?.message ?? err)}`);
 			}
-		} else {
+		} else if (!skipBinding) {
 			// 默认模式: blank 会话 → 极简确认 turn 转正 (防串台: GUI 会复用 blank 会话当"新会话")
 			// v0.8.4 (2026-09-12): 0.1.2 起 `session.events` 已不存在, 旧写法
 			// `Array.isArray(session?.events)` 恒 false ⇒ blank 恒 false ⇒ **转正从未触发**;
@@ -2188,7 +2232,7 @@ async function renameQueueSessionForCancel(task) {
 		try {
 			// v0.8.4: 0.1.2 起 session.events 不存在 → readSessionEvents(); 读不到(null)按"无标题"处理(旧行为)
 			const hasTitle = hasSessionEvent(session, "session/title") === true;
-			if (session && !hasTitle) {
+			if (!skipBinding && session && !hasTitle) {
 				session.append("session/title", {
 					title: `任务 #${id} · ${oneLine(content).slice(0, 20)}`,
 					messageSeqs: [],
@@ -2526,6 +2570,15 @@ async function renameQueueSessionForCancel(task) {
 			if (event?.type === "user/message" && id && dispatchedMsgIds.has(id)) claimedMsgIds.add(id);
 			// v0.19.x C1: 确认消息若走旧确认 turn 落成 user/message（C1 未生效/回退），从内存表清理，避免残留
 			if (event?.type === "user/message" && id && confirmMessageIds.has(id)) confirmMessageIds.delete(id);
+			// v0.21.0 错峰步数宽限: 记录本回合起点（交接任务窗口）+ turn/end 退出分类（只记账，不同步 append）
+			if (_sid && event?.type === "turn/start") {
+				const _t = Number.isFinite(Number(event?.time)) ? Number(event.time) : Date.now();
+				sessionTurnStartAt.set(_sid, _t);
+				if (stepBudgetJournalLoaded && stepBudgetEntries.has(_sid)) void stepBudgetOnTurnStart(_sid, event);
+			}
+			if (_sid && event?.type === "turn/end" && stepBudgetJournalLoaded && stepBudgetEntries.has(_sid)) {
+				void stepBudgetOnTurnEnd(_sid, event);
+			}
 			// ★段U17 B1：识别"本条 tool/call 是不是 queue_add"（字段名按实测：`event.data.name`；生产日志核验 seq=438828 dataKeys=[turn,step,callId,name,arguments]）
 			if (event?.type === "tool/call" && QUEUE_ROW_TOOLS.has(String(event?.data?.name ?? "")) && typeof event.seq === "number") lastQueueToolCall = { sid: String(_session?.id ?? ""), seq: event.seq, turn: Number.isInteger(event?.data?.turn) ? event.data.turn : null };
 		} catch { /* 忽略 */ }
@@ -3397,6 +3450,9 @@ async function renameQueueSessionForCancel(task) {
 			if (!tickHadError) tickFailStreak = 0;
 			for (const t of pendingAlerts) { if (awaySuppresses(awayState, "notify")) continue; alertTask(t, `任务 #${t.id} 已熔断为 failed: ${t.failReason ?? "未知原因"} (不重发; 需重跑请人工 /queue run-now ${t.id} --force)`); }
 			if (changed) await writeState(state);
+			// v0.21.0 错峰步数宽限: 低谷释放 active / 续跑 pending（与任务派发同 tick 串行，避免同刻双 followup）
+			try { await stepBudgetTick({ mode: gate.ok ? gate.mode : null, peakEff: gate.ok ? gate.peakEff : null }); }
+			catch (err) { void appendDiag({ event: "step-budget.tick-error", error: String(err?.message ?? err).slice(0, 160) }); }
 		});
 	}
 
@@ -3697,9 +3753,400 @@ async function renameQueueSessionForCancel(task) {
 		void appendDiag({ event: "pause.handoff.done", sessionId: shortSession(sessionId), step: w.step, turn: w.turn, releasedReason: w.releasedReason });
 	}
 
+	// ================= v0.21.0: 错峰步数宽限（step-budget） =================
+	// 触发=甲（暂停闸门软停）；仅根会话；名义 N 步（告知 agent），隐藏余量 5 步；
+	// N+5 步 pre-step 边界 agent.cancel({kind:'hook', reason:'dsh-taskqueue/step-budget'}, {keepInbox:true})；
+	// 低谷由 tick 复用 resumeSessionAgent + followup(source.kind='offpeak-continuation')；
+	// 「已布置错峰任务」只认 createdBySessionId + createdByKind==='agent_tool' + 非 draft + 窗口内。
+	const stepBudgetEntries = new Map(); // sessionId -> entry（journal 内存镜像）
+	const stepBudgetSeen = new Map();    // sessionId -> windowKey（同峰窗只触发一次）
+	let stepBudgetJournalLoaded = false;
+	let stepBudgetGateProblem = null;    // 非空 = 步数宽限路径停用（pre-step 不可用）
+	let stepBudgetCancelProblem = null;  // 非空 = agent.cancel 不可用 ⇒ 不再启动/继续预算
+	let stepBudgetChain = Promise.resolve();
+	const sessionTurnStartAt = new Map(); // sessionId -> 本回合起点 ms（交接任务窗口）
+
+	function withStepBudget(fn) {
+		const p = stepBudgetChain.then(fn, fn);
+		stepBudgetChain = p.then(() => {}, () => {});
+		return p;
+	}
+	function stepBudgetInstalled() { return pauseGateReason === null && stepBudgetGateProblem === null && stepBudgetCancelProblem === null; }
+	function stepBudgetProblemText() { return pauseGateReason ?? stepBudgetGateProblem ?? stepBudgetCancelProblem ?? null; }
+	function stepBudgetSummary() {
+		const active = [], pending = [];
+		for (const e of stepBudgetEntries.values()) {
+			if (e.phase === "active") {
+				active.push({ sessionId: shortSession(e.sessionId), stepsUsed: e.stepsUsed, allowedSteps: e.allowedSteps, graceSteps: e.graceSteps, triggeredAt: e.triggeredAt, turn: e.triggerTurn, step: e.triggerStep, windowKey: e.windowKey });
+			} else {
+				pending.push({ sessionId: shortSession(e.sessionId), phase: e.phase, exitClass: e.exitClass || "", stepsUsed: e.stepsUsed, allowedSteps: e.allowedSteps, resumeAttempts: e.resumeAttempts, lastError: e.lastError, triggeredAt: e.triggeredAt, windowKey: e.windowKey });
+			}
+		}
+		return { active, pending, installed: stepBudgetInstalled(), degradedReason: stepBudgetProblemText(), note: STEP_BUDGET_INDEPENDENCE_NOTE };
+	}
+	async function loadStepBudgetJournal() {
+		if (stepBudgetJournalLoaded) return;
+		let raw = null;
+		try { raw = JSON.parse(await readFile(STEP_BUDGET_FILE, "utf8")); }
+		catch (err) { if (err && err.code !== "ENOENT") void appendDiag({ event: "step-budget.state-read-failed", error: String(err?.message ?? err).slice(0, 160) }); }
+		const j = normalizeStepBudgetJournal(raw);
+		stepBudgetEntries.clear();
+		for (const [sid, e] of Object.entries(j.entries)) stepBudgetEntries.set(sid, e);
+		stepBudgetSeen.clear();
+		for (const [sid, key] of Object.entries(j.seen)) stepBudgetSeen.set(sid, key);
+		stepBudgetJournalLoaded = true;
+	}
+	async function writeStepBudgetJournal() {
+		try {
+			await ensurePluginDataDir();
+			const tmp = `${STEP_BUDGET_FILE}.tmp`;
+			const body = { schemaVersion: 1, entries: Object.fromEntries(stepBudgetEntries), seen: Object.fromEntries(stepBudgetSeen) };
+			await writeFile(tmp, JSON.stringify(body, null, 2), "utf8");
+			await rename(tmp, STEP_BUDGET_FILE);
+			return true;
+		} catch (err) {
+			void appendDiag({ event: "step-budget.state-write-failed", error: String(err?.message ?? err).slice(0, 160) });
+			return false;
+		}
+	}
+	async function stepBudgetReleaseAll(reason) {
+		await withStepBudget(async () => {
+			await loadStepBudgetJournal();
+			let n = 0;
+			for (const [sid, e] of [...stepBudgetEntries.entries()]) {
+				if (e.phase !== "active") continue;
+				stepBudgetEntries.delete(sid);
+				n++;
+				void appendDiag({ event: "step-budget.release", sessionId: shortSession(sid), reason: String(reason ?? "release") });
+			}
+			if (n) await writeStepBudgetJournal();
+		}).catch(() => {});
+	}
+	async function stepBudgetReleaseEntry(sessionId, reason) {
+		if (!sessionId) return;
+		await withStepBudget(async () => {
+			await loadStepBudgetJournal();
+			const e = stepBudgetEntries.get(sessionId);
+			if (!e || e.phase !== "active") return;
+			stepBudgetEntries.delete(sessionId);
+			await writeStepBudgetJournal();
+			void appendDiag({ event: "step-budget.release", sessionId: shortSession(sessionId), reason: String(reason ?? "release") });
+		}).catch(() => {});
+	}
+	async function stepBudgetClear() {
+		return await withStepBudget(async () => {
+			await loadStepBudgetJournal();
+			const cleared = stepBudgetEntries.size;
+			stepBudgetEntries.clear();
+			stepBudgetSeen.clear();
+			await writeStepBudgetJournal();
+			void appendDiag({ event: "step-budget.clear", cleared });
+			return cleared;
+		}).catch(() => 0);
+	}
+	/** turn/end 观察者：只记账；真正的低谷续跑判定在 tick 里读会话日志后做。 */
+	async function stepBudgetOnTurnEnd(sessionId, event) {
+		if (!sessionId) return;
+		await withStepBudget(async () => {
+			await loadStepBudgetJournal();
+			const e = stepBudgetEntries.get(sessionId);
+			if (!e) return;
+			if (e.phase !== "active") {
+				stepBudgetEntries.delete(sessionId);
+				await writeStepBudgetJournal();
+				void appendDiag({ event: "step-budget.skip", sessionId: shortSession(sessionId), reason: "new-activity" });
+				return;
+			}
+			const summary = summarizeTurnEnd(event?.data?.reason, STEP_BUDGET_KILL_REASON);
+			e.exitClass = summary.exitClass;
+			e.lastTurnEnd = summary;
+			e.exitSeq = Number.isInteger(event?.seq) ? event.seq : null;
+			e.exitAt = new Date().toISOString();
+			e.updatedAt = e.exitAt;
+			const resumable = summary.exitClass === "killed-by-budget" || summary.exitClass === "error-exit" || summary.exitClass === "max-tokens";
+			if (resumable) {
+				e.phase = "pending";
+				await writeStepBudgetJournal();
+				void appendDiag({ event: "step-budget.exit", sessionId: shortSession(sessionId), exitClass: summary.exitClass, turn: event?.data?.turn ?? null });
+				if (summary.exitClass === "killed-by-budget") {
+					const a = ctx.agents?.get?.(sessionId) ?? null;
+					if (a?.session) { try { appendQueueBanner(a.session, { cardKey: `step-budget-${sessionId}`, ...buildStepBudgetBanner({ event: "kill", steps: e.allowedSteps, stepsUsed: e.stepsUsed }) }); } catch { /* ignore */ } }
+				}
+			} else {
+				stepBudgetEntries.delete(sessionId);
+				await writeStepBudgetJournal();
+				void appendDiag({ event: "step-budget.skip", sessionId: shortSession(sessionId), reason: summary.exitClass });
+			}
+		}).catch((err) => { void appendDiag({ event: "step-budget.exit-error", error: String(err?.message ?? err).slice(0, 160) }); });
+	}
+	async function stepBudgetOnTurnStart(sessionId, event) {
+		if (!sessionId) return;
+		await withStepBudget(async () => {
+			await loadStepBudgetJournal();
+			const e = stepBudgetEntries.get(sessionId);
+			if (!e) return;
+			// active: 同一预算跨回合继续（用户插话开新回合）；resuming: 是本功能自己的续跑回合；其余视为用户已继续
+			if (e.phase === "active" || e.phase === "resuming") return;
+			stepBudgetEntries.delete(sessionId);
+			await writeStepBudgetJournal();
+			void appendDiag({ event: "step-budget.skip", sessionId: shortSession(sessionId), reason: "new-activity" });
+		}).catch(() => {});
+	}
+	/** 低谷续跑单条（tick 内调用；skipped 也清条目，failed 留待人工/clear 可见）。 */
+	async function stepBudgetResumeOne(entry, { mode, taskState } = {}) {
+		const sid = entry.sessionId;
+		const skip = async (reason) => {
+			await withStepBudget(async () => {
+				await loadStepBudgetJournal();
+				stepBudgetEntries.delete(sid);
+				await writeStepBudgetJournal();
+			}).catch(() => {});
+			void appendDiag({ event: "step-budget.skip", sessionId: shortSession(sid), reason: String(reason ?? "skip") });
+		};
+		const update = async (patch) => {
+			let cur = null;
+			await withStepBudget(async () => {
+				await loadStepBudgetJournal();
+				cur = stepBudgetEntries.get(sid) ?? null;
+				if (!cur) return;
+				Object.assign(cur, patch, { updatedAt: new Date().toISOString() });
+				await writeStepBudgetJournal();
+			}).catch(() => {});
+			return cur;
+		};
+		// 拍板：已 kill/异常待续跑的 pending 条目即使在低谷时开关已关也要续跑（用户可 /queue step-budget clear 显式清）；
+		// 关闭开关只释放 active（stepBudgetReleaseAll），不静默遗弃 pending。
+		if ((entry.resumeAttempts ?? 0) >= STEP_BUDGET_RESUME_MAX_ATTEMPTS) {
+			await update({ phase: "failed", lastError: entry.lastError || "max-attempts" });
+			void appendDiag({ event: "step-budget.resume-fail", sessionId: shortSession(sid), reason: "max-attempts" });
+			return;
+		}
+		// 已布置错峰任务：只认 agent 工具创建、窗口内、非 draft；任务状态不限
+		const tasks = Array.isArray(taskState?.tasks) ? taskState.tasks : [];
+		if (tasks.some((t) => isHandoffScheduledBySession(t, sid, entry.windowStartMs ?? entry.triggeredAtMs ?? 0))) {
+			await skip("handoff-task");
+			return;
+		}
+		let agent = ctx.agents?.get?.(sid) ?? null;
+		if (!agent) {
+			try { agent = await resumeSessionAgent(sid); } catch { agent = null; }
+		}
+		if (!agent) { await skip("session-missing"); return; }
+		const events = readSessionEvents(agent.session);
+		if (events === null) {
+			const attempts = (entry.resumeAttempts ?? 0) + 1;
+			if (attempts >= STEP_BUDGET_RESUME_MAX_ATTEMPTS) {
+				await update({ phase: "failed", resumeAttempts: attempts, lastError: "session-log-unreadable" });
+				void appendDiag({ event: "step-budget.resume-fail", sessionId: shortSession(sid), reason: "session-log-unreadable", attempts });
+			} else {
+				await update({ phase: "pending", resumeAttempts: attempts, lastError: "session-log-unreadable" });
+				void appendDiag({ event: "step-budget.resume-retry", sessionId: shortSession(sid), reason: "session-log-unreadable", attempts });
+			}
+			return;
+		}
+		let lastTurnEndEvent = null;
+		for (let i = events.length - 1; i >= 0; i--) {
+			if (events[i]?.type === "turn/end") { lastTurnEndEvent = events[i]; break; }
+		}
+		const lastTurnEnd = lastTurnEndEvent?.data?.reason;
+		const exitSeq = Number.isInteger(entry.exitSeq) ? entry.exitSeq : (Number.isInteger(lastTurnEndEvent?.seq) ? lastTurnEndEvent.seq : null);
+		// 只在「本次退出之后」找新活动/续跑消息：避免旧宽限窗/旧重启留下的 source 误判本次为 own/native/restart。
+		// 优先 seq > exitSeq；无 exitSeq（异常/无 turn/end）时退化为 event.time > 触发时刻。
+		const afterExit = (e) => {
+			if (exitSeq !== null && Number.isInteger(e?.seq)) return e.seq > exitSeq;
+			if (Number.isFinite(entry.triggeredAtMs) && Number.isFinite(Number(e?.time))) return Number(e.time) > entry.triggeredAtMs;
+			return false;
+		};
+		const hasNewTurnAfterExit = events.some((e) => e?.type === "turn/start" && afterExit(e));
+		const sources = new Set();
+		for (const e of events) {
+			if (e?.type === "user/message" && afterExit(e) && typeof e?.data?.source?.kind === "string") sources.add(e.data.source.kind);
+		}
+		const inboxPending = !!(agent.inbox && ((Array.isArray(agent.inbox.nextTurn) && agent.inbox.nextTurn.length > 0) || (Array.isArray(agent.inbox.nextStep) && agent.inbox.nextStep.length > 0) || agent.inbox.hasPending === true));
+		const decision = evaluateResume({
+			lastTurnEnd,
+			handoffTask: false,
+			nativeResume: sources.has("session-auto-resume"),
+			restartContinuation: sources.has("restart-continuation"),
+			ownContinuation: sources.has("offpeak-continuation"),
+			newTurnAfterExit: hasNewTurnAfterExit,
+			agentRunning: agent.status === "running",
+			inboxPending,
+			sessionMissing: false,
+			featureEnabled: true
+		});
+		if (!decision.resume) { await skip(decision.reason || "not-eligible"); return; }
+		const attempts = (entry.resumeAttempts ?? 0) + 1;
+		await update({ phase: "resuming", resumeAttempts: attempts, exitClass: decision.exitClass || entry.exitClass || "" });
+		const msg = createUserMessage({
+			content: [{ type: "text", text: buildStepBudgetContinuationText({ exitClass: decision.exitClass || entry.exitClass || "" }) }],
+			source: { kind: STEP_BUDGET_CONTINUATION_KIND, form: "notice", summary: STEP_BUDGET_CONTINUATION_SUMMARY }
+		});
+		try {
+			agent.followup(msg);
+		} catch (err) {
+			const msgErr = String(err?.message ?? err).slice(0, 160);
+			if (attempts >= STEP_BUDGET_RESUME_MAX_ATTEMPTS) {
+				await update({ phase: "failed", resumeAttempts: attempts, lastError: msgErr });
+				try { appendQueueBanner(agent.session, { cardKey: `step-budget-${sid}`, ...buildStepBudgetBanner({ event: "failed", steps: entry.allowedSteps }) }); } catch { /* ignore */ }
+				void appendDiag({ event: "step-budget.resume-fail", sessionId: shortSession(sid), attempts, error: msgErr });
+			} else {
+				await update({ phase: "pending", resumeAttempts: attempts, lastError: msgErr });
+				void appendDiag({ event: "step-budget.resume-retry", sessionId: shortSession(sid), attempts, error: msgErr });
+			}
+			return;
+		}
+		await withStepBudget(async () => {
+			await loadStepBudgetJournal();
+			stepBudgetEntries.delete(sid);
+			await writeStepBudgetJournal();
+		}).catch(() => {});
+		try { appendQueueBanner(agent.session, { cardKey: `step-budget-${sid}`, ...buildStepBudgetBanner({ event: "resume", steps: entry.allowedSteps, exitClass: decision.exitClass || entry.exitClass }) }); } catch { /* ignore */ }
+		void appendDiag({ event: "step-budget.resume", sessionId: shortSession(sid), exitClass: decision.exitClass || entry.exitClass || "", attempts });
+	}
+	/** 低谷 tick：active 在低谷释放（不杀）；pending 逐条判定并 resume/followup；失败有限重试可见。 */
+	async function stepBudgetTick({ mode, peakEff } = {}) {
+		if (!mode || typeof peakEff !== "boolean") return;
+		if (peakEff !== false) return;
+		let snapshot = [];
+		let taskState = null;
+		await withStepBudget(async () => {
+			await loadStepBudgetJournal();
+			let changed = false;
+			for (const [sid, e] of [...stepBudgetEntries.entries()]) {
+				if (e.phase === "active") {
+					stepBudgetEntries.delete(sid);
+					changed = true;
+					void appendDiag({ event: "step-budget.release", sessionId: shortSession(sid), reason: "offpeak" });
+				} else if (e.phase === "pending" || e.phase === "resuming") {
+					snapshot.push({ ...e });
+				}
+			}
+			if (changed) await writeStepBudgetJournal();
+		}).catch((err) => { void appendDiag({ event: "step-budget.tick-error", error: String(err?.message ?? err).slice(0, 160) }); });
+		if (!snapshot.length) return;
+		try { taskState = await readState(); } catch { taskState = null; }
+		for (const entry of snapshot) {
+			try { await stepBudgetResumeOne(entry, { mode, taskState }); }
+			catch (err) { void appendDiag({ event: "step-budget.resume-fail", sessionId: shortSession(entry.sessionId), error: String(err?.message ?? err).slice(0, 160) }); }
+		}
+	}
+	/** pre-step 内的步数宽限评估（由 pauseGate 调用）。返回 null=交给暂停/常规路径；{messages}=放行并注入；{kill}=到边界杀。 */
+	async function stepBudgetPreStep({ payload, sessionId, step, turn, messages, mode, peakNow, nextAt, now, windowKey: wkey } = {}) {
+		if (!sessionId) return null;
+		const agent = payload?.agent ?? null;
+		const session = agent?.session ?? null;
+		const eligible = session?.header?.origin !== "subagent";
+		const featureOn = mode?.stepBudgetEnabled === true;
+		// 宽限与自动暂停互不依赖：触发/释放都不看 pauseOn（只由 feature/豁免/低谷等决定）
+		const exempt = !!(sessionId && (mode?.pauseExempt?.[sessionId] === true || mode?.exempt?.[sessionId] === true));
+		const turnAllowed = !!(sessionId && pauseTurnAllow.has(`${sessionId}:${turn}`));
+		const nowMs = now instanceof Date ? now.getTime() : (Number(now) || Date.now());
+		const nextAtMs = nextAt instanceof Date ? nextAt.getTime() : (Number.isFinite(Number(nextAt)) ? Number(nextAt) : null);
+		let out = null;
+		await withStepBudget(async () => {
+			await loadStepBudgetJournal();
+			const entry = stepBudgetEntries.get(sessionId);
+			if (entry && entry.phase === "active") {
+				const res = stepBudgetStep({ entry, nowMs, peakNow, exempt, featureOn });
+				if (res.action === "release") {
+					stepBudgetEntries.delete(sessionId);
+					await writeStepBudgetJournal();
+					void appendDiag({ event: "step-budget.release", sessionId: shortSession(sessionId), reason: res.reason });
+					if (session) { try { appendQueueBanner(session, { cardKey: `step-budget-${sessionId}`, ...buildStepBudgetBanner({ event: "release", steps: entry.allowedSteps, reason: res.reason }) }); } catch { /* ignore */ } }
+					return;
+				}
+				if (res.action === "kill") {
+					if (typeof agent?.cancel !== "function") {
+						stepBudgetCancelProblem = "agent.cancel unavailable";
+						stepBudgetEntries.delete(sessionId);
+						await writeStepBudgetJournal();
+						void appendDiag({ event: "step-budget.degraded", sessionId: shortSession(sessionId), reason: "cancel-unavailable", action: "fallback-pause" });
+						return;
+					}
+					entry.killRequestedAt = new Date(nowMs).toISOString();
+					entry.updatedAt = entry.killRequestedAt;
+					await writeStepBudgetJournal();
+					void appendDiag({ event: "step-budget.kill-request", sessionId: shortSession(sessionId), stepsUsed: entry.stepsUsed, allowedSteps: entry.allowedSteps, maxSteps: res.maxSteps });
+					out = { kill: true, sessionId };
+					return;
+				}
+				if (res.action === "allow") {
+					entry.stepsUsed = res.stepsUsed;
+					entry.updatedAt = new Date(nowMs).toISOString();
+					const msgs = [];
+					if (res.nominal) {
+						entry.nominalWarned = true;
+						msgs.push(createUserMessage({
+							content: [{ type: "text", text: buildStepBudgetNominalText({ steps: entry.allowedSteps }) }],
+							source: { kind: STEP_BUDGET_INSTRUCTION_KIND, form: "notice", summary: "错峰出行 · 步数用满" }
+						}));
+					}
+					await writeStepBudgetJournal();
+					if (res.nominal) {
+						if (session) { try { appendQueueBanner(session, { cardKey: `step-budget-${sessionId}`, ...buildStepBudgetBanner({ event: "nominal", steps: entry.allowedSteps, stepsUsed: entry.stepsUsed }) }); } catch { /* ignore */ } }
+						void appendDiag({ event: "step-budget.nominal", sessionId: shortSession(sessionId), steps: entry.allowedSteps });
+					}
+					out = msgs.length ? { messages: msgs } : { allow: true };
+					return;
+				}
+			}
+			if (entry && entry.phase !== "active") {
+				// kill/异常后出现新一步 = 用户已继续：清条目、跳过续跑（同峰窗 seen 仍阻止再触发）
+				stepBudgetEntries.delete(sessionId);
+				await writeStepBudgetJournal();
+				void appendDiag({ event: "step-budget.skip", sessionId: shortSession(sessionId), reason: "new-activity" });
+				return;
+			}
+			if (!featureOn || !eligible) return;
+			if (typeof agent?.cancel !== "function") {
+				stepBudgetCancelProblem = "agent.cancel unavailable";
+				void appendDiag({ event: "step-budget.degraded", sessionId: shortSession(sessionId), reason: "cancel-unavailable", action: "fallback-pause" });
+				return;
+			}
+			const messagesEmpty = Array.isArray(messages) && messages.length === 0;
+			const alreadyTriggered = stepBudgetSeen.get(sessionId) === wkey;
+			const degraded = stepBudgetGateProblem !== null || pauseGateReason !== null || stepBudgetCancelProblem !== null;
+			const ok = canTriggerStepBudget({ enabled: featureOn, eligible, degraded, exempt, turnAllowed, step, messagesEmpty, peakNow, nextAtMs, nowMs, minLeadMs: PAUSE_MIN_LEAD_MS, alreadyTriggered });
+			if (!ok) return;
+			// 交接任务窗口 = 本次宽限触发时刻（插话时刻）起算：只认触发后由 agent 工具新建的错峰任务；
+			// 本回合更早、与本次交接无关的 queue_add 不计入（用户口径：agent 在宽限内交接）。
+			const windowStartMs = nowMs;
+			const newEntry = createStepBudgetEntry({ sessionId, windowKey: wkey, allowedSteps: mode.stepBudgetSteps, graceSteps: STEP_BUDGET_GRACE_STEPS, nowMs, turn, step, windowStartMs });
+			newEntry.stepsUsed = 1; // 触发步计入 N
+			newEntry.injectedAt = new Date(nowMs).toISOString();
+			stepBudgetEntries.set(sessionId, newEntry);
+			stepBudgetSeen.set(sessionId, wkey);
+			const wrote = await writeStepBudgetJournal();
+			if (!wrote) {
+				stepBudgetEntries.delete(sessionId);
+				stepBudgetSeen.delete(sessionId);
+				await writeStepBudgetJournal().catch(() => {});
+				void appendDiag({ event: "step-budget.state-write-failed", sessionId: shortSession(sessionId), action: "fallback-pause" });
+				return;
+			}
+			const msg = createUserMessage({
+				content: [{ type: "text", text: buildStepBudgetTriggerText({ steps: newEntry.allowedSteps, turn, step }) }],
+				source: { kind: STEP_BUDGET_INSTRUCTION_KIND, form: "notice", summary: "错峰出行 · 再允许 N 步" }
+			});
+			if (session) { try { appendQueueBanner(session, { cardKey: `step-budget-${sessionId}`, ...buildStepBudgetBanner({ event: "trigger", steps: newEntry.allowedSteps, triggerStep: step }) }); } catch { /* ignore */ } }
+			void appendDiag({ event: "step-budget.trigger", sessionId: shortSession(sessionId), steps: newEntry.allowedSteps, turn, step, window: wkey });
+			out = { messages: [msg] };
+		}).catch((err) => { void appendDiag({ event: "step-budget.error", sessionId: shortSession(sessionId), error: String(err?.message ?? err).slice(0, 160) }); });
+		return out;
+	}
+	// 启动对账：载入 journal（真正生死判定在低谷 tick 用会话日志做；这里只留可见痕迹）
+	void withStepBudget(async () => {
+		await loadStepBudgetJournal();
+		const active = [...stepBudgetEntries.values()].filter((e) => e.phase === "active").length;
+		const pending = [...stepBudgetEntries.values()].filter((e) => e.phase === "pending" || e.phase === "resuming").length;
+		if (active || pending) void appendDiag({ event: "step-budget.boot-reconcile", active, pending });
+	}).catch(() => {});
+
 	/**
 	 * 闸门评估 (返回即"可以放行"): 触发条件见文首冻结契约。
 	 * 任一条件不满足 ⇒ 记 skip diag 并立即返回 (调用方随即 next())。
+	 * v0.21.0: 返回非空 = 步数宽限接管（{messages} 放行并注入；{kill} 到边界杀）；null = 走暂停/常规放行。
 	 */
 	async function pauseGate(payload) {
 		const sessionId = payload?.agent?.session?.id ? String(payload.agent.session.id) : null;
@@ -3722,6 +4169,16 @@ async function renameQueueSessionForCancel(task) {
 		// v0.11.0: 时段判定库未接入 ⇒ 如实记一条 (时段按"保守高峰"; 绝不静默失效)
 		const ctHealth = costTierHealth();
 		if (!ctHealth.loaded) void appendDiag({ event: "pause.cost-tier-unavailable", reason: ctHealth.reason ?? "not-warmed", sessionId: shortSession(sessionId) });
+		const now = new Date();
+		const peakNow = peakAtMs(mode, windowsNow, now.getTime());
+		let nextAt = null, synthetic = false;
+		if (peakNow) {
+			const r = effectiveNextOffpeak(mode, windowsNow, now);
+			nextAt = r.at; synthetic = r.synthetic;
+		}
+		// v0.21.0: 步数宽限优先评估（active 计步/释放；本应暂停时改为启动预算并放行）
+		const sb = await stepBudgetPreStep({ payload, sessionId, step, turn, messages, mode, peakNow, nextAt, now, windowKey: windowKey(windowsNow, now) });
+		if (sb) return sb;
 		// v0.10.0 真并列: **不再要求 enabled** —— 错峰出行关着时"自动暂停"照样生效
 		if (mode.pause === false) return diagSkip(sessionId, "pause-off");
 		if (sessionId && mode.pauseExempt?.[sessionId]) return diagSkip(sessionId, "pause-exempt");
@@ -3729,21 +4186,17 @@ async function renameQueueSessionForCancel(task) {
 		if (sessionId && pauseTurnAllow.has(`${sessionId}:${turn}`)) return diagSkip(sessionId, "turn-allowed");
 		if (step < 2) return diagSkip(sessionId, "step1");                                  // 规则①: 第一步永不拦
 		if (!Array.isArray(messages) || messages.length !== 0) return diagSkip(sessionId, "has-messages"); // 规则①: 本步有消息不拦
-		const now = new Date();
-		const peakNow = peakAtMs(mode, windowsNow, now.getTime());
-		let nextAt = null, synthetic = false;
 		if (peakNow) {
 			// 高峰中停: 等低谷 (debug=peak 时合成"模拟低谷边界"); 距低谷不足 5min ⇒ 不暂停
-			const r = effectiveNextOffpeak(mode, windowsNow, now);
-			nextAt = r.at; synthetic = r.synthetic;
 			if (!nextAt || nextAt.getTime() - now.getTime() < PAUSE_MIN_LEAD_MS) return diagSkip(sessionId, "min-lead");
 		}
 		// 平峰手动暂停: **立刻停**, 无 min-lead、不等低谷, 提问卡是唯一放行路径
 		await waitForPause({ sessionId, agent: payload?.agent ?? null, session: payload?.agent?.session ?? null, step, turn, signal: payload?.signal, nextAt, synthetic, degraded: !ctHealth.loaded, mode: peakNow ? "peak" : "offpeak", windowsNow });
+		return null;
 	}
 
 	/** RPC 统一返回体: 注入闸门自检结果 (坑 19: 闭包变量必须显式传参, 不用模块级 helper 读闭包) */
-	const modeOut = (mode, windows) => modeValue(mode, windows, windowSource, pauseSummary(), pauseGateReason === null);
+	const modeOut = (mode, windows) => modeValue(mode, windows, windowSource, pauseSummary(), pauseGateReason === null, stepBudgetSummary());
 
 	// 安装自检 (路径级降级): pre-step 订不上 ⇒ **只停用"高峰暂停"这一条路径**, 其余功能照旧。
 	try {
@@ -3752,16 +4205,39 @@ async function renameQueueSessionForCancel(task) {
 		// agent(pre-step 属于 agent 自己的作用域) 事件根本不会到达本 handler —— 表现为"闸门装上了但从不触发"
 		// (VM 真机实测: turn 跑完也无任何 pause.* diag)。本插件既有观察者(session/event、inbox/claimed)同法。
 		ctx.on("agent/pre-step", async (payload, next) => {
+			let sbPlan = null;
 			try {
-				if (!pauseGateReason) await pauseGate(payload);
+				if (!pauseGateReason) sbPlan = await pauseGate(payload);
 			} catch (err) {
 				// 规则② fail-open: 闸门内任何异常立即放行 (绝不阻塞、绝不吞消息)
 				void appendDiag({ event: "pause.skip", reason: "error", error: String(err?.message ?? err) });
+				sbPlan = null;
 			}
 			// P6: 释放后必须"纯内存置位 + 立即 next()" —— next() 不得跨任何锁/网络/文件 IO
 			// ★批一 b.6: 此处不再记 `pause.handoff.next`（原实现每个 step≥2 都记一条 ⇒ 每会话每步刷屏）；
 			//   真实交接的 `pause.handoff.next` 已移到 releaseWaiter 释放点（只在等待者被放行时记一条）。
-			return next(); // ⚠️ next() 恰好调用一次 (暂停/放行两条路径都走这里)
+			const decision = await next(); // ⚠️ next() 恰好调用一次 (暂停/放行/预算三条路径都走这里)
+			// v0.21.0 步数宽限：X+5 边界先拿到 decision 再 cancel（保留 reject 语义；不进入模型调用）
+			if (sbPlan && sbPlan.kill) {
+				if (decision && decision.kind === "enter") {
+					try {
+						if (typeof payload?.agent?.cancel !== "function") throw new Error("agent.cancel 不可用");
+						payload.agent.cancel({ kind: "hook", reason: STEP_BUDGET_KILL_REASON }, { keepInbox: true });
+					} catch (err) {
+						stepBudgetCancelProblem = String(err?.message ?? err);
+						void appendDiag({ event: "step-budget.degraded", reason: "cancel-unavailable", error: String(err?.message ?? err) });
+						await stepBudgetReleaseAll("cancel-unavailable").catch(() => {});
+					}
+				} else {
+					await stepBudgetReleaseEntry(sbPlan.sessionId ?? null, "pre-step-reject").catch(() => {});
+				}
+				return decision;
+			}
+			// v0.21.0 插话：只在真实 enter 决策上追加，不被外层插件反包、不丢 claimed 用户消息
+			if (sbPlan && Array.isArray(sbPlan.messages) && sbPlan.messages.length && decision && decision.kind === "enter") {
+				return { ...decision, messages: [...(Array.isArray(decision.messages) ? decision.messages : []), ...sbPlan.messages] };
+			}
+			return decision;
 		}, { global: true });
 		ctx.effect(() => () => { if (pauseTimer) { clearInterval(pauseTimer); pauseTimer = null; } });
 	} catch (err) {
@@ -3893,7 +4369,7 @@ async function renameQueueSessionForCancel(task) {
 				return await mutateState(async (state) => {
 					const id = nextTaskId(state); // v0.19.0：待办为负号草稿号，正序列号只能由 nextTaskId 取（旧写法在只有待办时会算出 0）
 					// v0.3.1: 任务绑当前会话; blank 会话走极简确认 turn 转正
-					const r = await enqueueTask({ state, id, content, at, when: on, agent: invocation?.agent });
+					const r = await enqueueTask({ state, id, content, at, when: on, agent: invocation?.agent, provenance: { createdBySessionId: invocation?.agent?.id ?? invocation?.agent?.session?.id ?? null, createdByKind: "user_command" } });
 					return { kind: "success", text: withCardLine(`任务 #${r.id} 已入队`, r.id, "已入队") };
 				});
 			}
@@ -4063,7 +4539,7 @@ async function renameQueueSessionForCancel(task) {
 					// v0.10.0: 命令切 pause = **手动覆盖** (记 pauseManual); P1: 收窄写
 					await patchMode({ pause, pauseManual: pause });
 					await appendDiag({ event: pause ? "pause.switch-on" : "pause.switch-off", via: "slash", pauseManual: pause });
-					if (!pause) releaseAllForReason("pause-off");
+					if (!pause) releaseAllForReason("pause-off"); // v0.21.0 解耦：关暂停不释放步数宽限 active（宽限独立）
 					return { kind: "success", text: [
 						`高峰暂停(全局)已${pause ? "开启" : "关闭"} (offpeak-mode.json 的 pause=${pause})`,
 						pause ? "高峰时段正在跑的回合会停在步骤边界, 到低谷自动继续" : "等待中的回合已立即恢复执行; 其余错峰功能不变"
@@ -4091,6 +4567,44 @@ async function renameQueueSessionForCancel(task) {
 					"用法: /queue pause on | off | status"
 				].join("\n") };
 			}
+			case "step-budget": case "budget": {
+				const args = rest.split(/\s+/).filter(Boolean);
+				const sub = (args[0] ?? "status").toLowerCase();
+				if (sub === "on" || sub === "off") {
+					const enabled = sub === "on";
+					await patchMode({ stepBudgetEnabled: enabled });
+					await appendDiag({ event: "step-budget.switch", via: "slash", enabled });
+					if (enabled) releaseAllForReason("step-budget-on"); // 让当前暂停等待者继续，下一步边界由宽限接管；不动 pause/autoPeakPause
+					if (!enabled) await stepBudgetReleaseAll("feature-off").catch(() => {});
+					return { kind: "success", text: `错峰步数宽限已${enabled ? "开启" : "关闭"} (offpeak-mode.json 的 stepBudgetEnabled=${enabled})${enabled ? "；当前暂停等待者已释放，将按宽限接管；未改自动暂停开关" : "；active 预算已释放；已 kill/异常的 pending 仍会在低谷续跑（如需放弃请 /queue step-budget clear）"}` };
+				}
+				if (sub === "steps") {
+					const n = Number(args[1]);
+					if (!Number.isInteger(n) || n < 1 || n > 50) return { kind: "error", text: "用法: /queue step-budget steps <1..50>" };
+					await patchMode({ stepBudgetSteps: n });
+					await appendDiag({ event: "step-budget.steps-set", via: "slash", steps: n });
+					return { kind: "success", text: `错峰步数宽限的步数已设为 ${n}（余量 5 步仍为代码常量；对已触发的预算不追改）` };
+				}
+				if (sub === "clear") {
+					const cleared = await stepBudgetClear();
+					return { kind: "success", text: `已清空错峰步数宽限状态：${cleared} 条（active 已释放、pending 不再续跑；不杀正在跑的回合）` };
+				}
+				if (sub !== "status") return { kind: "error", text: "用法: /queue step-budget [on|off|steps N|status|clear]" };
+				await withStepBudget(() => loadStepBudgetJournal()).catch(() => {});
+				const mode = await readMode();
+				const ws = await resolveWindows();
+				const sb = stepBudgetSummary();
+				const peak = effectivePeak(mode, ws);
+				return { kind: "success", text: [
+					`错峰步数宽限: ${mode.stepBudgetEnabled === true ? "开" : "关"} · N=${mode.stepBudgetSteps} 步 · 隐藏余量=${STEP_BUDGET_GRACE_STEPS} 步（关闭只释放 active；pending 仍低谷续跑，clear 可放弃）`,
+					`与自动暂停关系: ${STEP_BUDGET_INDEPENDENCE_NOTE}`,
+					`自动暂停=${mode.pause === false ? "关" : "开"} · 当前=${peak ? "高峰" : "平峰"} · 闸门/取消能力=${sb.installed ? "已就绪" : `不可用(${sb.degradedReason ?? "unknown"})`}`,
+					`生效条件: 仅根会话；高峰且 step>=2/本步无消息/距低谷>=5min 时再允许 N 步（不要求自动暂停开启）；N 步内无法完成应交接并 queue_add(target="new_once") 布置错峰任务`,
+					`active 预算: ${sb.active.length ? sb.active.map((x) => `${x.sessionId}(${x.stepsUsed}/${x.allowedSteps}+${x.graceSteps})`).join(", ") : "无"}`,
+					`pending 待续跑: ${sb.pending.length ? sb.pending.map((x) => `${x.sessionId}[${x.phase}${x.exitClass ? "/" + x.exitClass : ""}${x.resumeAttempts ? "/retry" + x.resumeAttempts : ""}]`).join(", ") : "无"}`,
+					"用法: /queue step-budget on | off | steps <1..50> | status | clear"
+				].join("\n") };
+			}
 			case "help": case "":
 				return { kind: "success", text: [
 					"/queue add <内容>                   入队(绑当前会话), 等低谷自动执行",
@@ -4103,7 +4617,8 @@ async function renameQueueSessionForCancel(task) {
 					"/queue run-now <id>                 立即派发(不等低谷)",
 					"/queue target [会话id]              查看/设置兜底派发目标会话",
 					"/queue debug peak|offpeak|auto      强制当前时段 (调试: 平峰期实测错峰功能)",
-					"/queue pause [on|off|status]        高峰暂停: 高峰期把正在跑的回合停在步骤边界, 到低谷自动继续 (默认开)",
+					"/queue pause [on|off|status]        高峰暂停: 高峰期把正在跑的回合停在步骤边界, 到低谷自动继续 (默认开; 与步数宽限独立, 宽限优先)",
+					"/queue step-budget [on|off|steps N|status|clear]  错峰步数宽限: 高峰 step>=2/无消息时再允许 N 步(默认10,1..50); 公告 N 步, 隐藏余量 5 步后强制终止; 低谷自动续跑; 与自动暂停独立, 同时开启时宽限优先, 关暂停不影响本项",
 					"/queue help                         本帮助",
 					"低谷时段由官方页动态解析(当前: 周一至周五 9-12/14-18 高峰, 其余低谷)"
 				].join("\n") };
@@ -4116,12 +4631,52 @@ async function renameQueueSessionForCancel(task) {
 	// ---------- 模型工具 (不依赖客户端斜杠命令, 自然语言即可调用) ----------
 	ctx.tools.register(defineTool({
 		name: "queue_add",
-		description: "把任务加入低谷时段任务队列(任务绑定当前会话执行): 默认等官方低谷价时段(动态解析官方页)自动派发到当前会话执行, 也可用 at 指定时间(北京时区 HH:mm 或 YYYY-MM-DD HH:mm), 或用 when=\"restart\" 指定容器重启后(且在低谷时段)自动派发; draft=true 则只加为待办(不设下发条件、不占序列号、不自动派发, 之后可指定条件或立即派发)",
+		description: "把任务加入低谷时段任务队列: 默认 target=\"session\" 绑当前会话执行, 等官方低谷价时段(动态解析官方页)自动派发; target=\"new_once\" 新建会话并复用整条序列, target=\"new_each\" 每次派发新建会话 (新会话在低谷派发时创建, cwd 取当前会话)。也可用 at 指定时间(北京时区 HH:mm 或 YYYY-MM-DD HH:mm), 或用 when=\"restart\" 指定容器重启后(且在低谷时段)自动派发; draft=true 则只加为待办(不设下发条件、不占序列号、不自动派发, 之后可指定条件或立即派发)。可选细项与面板/RPC 同语义: model={provider,model,reasoningEffort?} 指定派发模型(缺省继承当前会话/宿主默认); template={prefix?,suffix?} 任务级头尾模板(缺省继承类型/全局配置, 入队前按任务>类型>全局组合校验); repeat={intervalMs,count?} 仅配合 at 的重复(缺省 count=null 始终重复); deferToOffpeak=true 仅配合 at 的推迟到低谷; attachments=[{type:\"image\"|\"file\", data:<base64>, mediaType?, name?}] 附件(图片需 mediaType), 均与 target 三态可组合",
 		parameters: {
 			content: { type: "string", required: true, description: "任务内容" },
 			at: { type: "string", description: "可选指定时间: HH:mm 或 YYYY-MM-DD HH:mm (北京时区)" },
 			when: { type: "string", description: "可选发送时机: restart=容器重启后自动派发 (v0.8.5 起同样遵循错峰: 重启发生在高峰时等到低谷再执行; 每次重启尝试一次, 失败等下次重启; 默认缺省=等低谷时段自动派发)" },
-			draft: { type: "boolean", description: "v0.16.7: true=只作为待办加入（不设下发条件、不占序列号、一直不自动派发；可之后指定下发条件或立即派发）" }
+			draft: { type: "boolean", description: "v0.16.7: true=只作为待办加入（不设下发条件、不占序列号、一直不自动派发；可之后指定下发条件或立即派发）" },
+			target: { type: "string", description: "可选目标三态: session(默认,绑当前会话) / new_once(新建会话并复用) / new_each(每次派发新建); 用于「交接并布置错峰任务, 让新对话继续」时选 new_once" },
+			model: {
+				type: "object", additionalProperties: false,
+				description: "可选派发模型覆盖 {provider, model, reasoningEffort?}; 缺省继承当前会话/宿主默认; reasoningEffort 留空=跟随模型默认",
+				properties: {
+					provider: { type: "string", required: true, description: "模型提供方 (如 official / openai)" },
+					model: { type: "string", required: true, description: "模型 id" },
+					reasoningEffort: { type: "string", description: "可选推理档位: off / minimal / low / medium / high / xhigh / max (留空=跟随模型默认)" }
+				}
+			},
+			template: {
+				type: "object", additionalProperties: false,
+				description: "可选任务级头尾模板 {prefix?, suffix?} (至少一个键); 缺省继承类型/全局模板; 入队前按 任务>类型>全局 组合校验",
+				properties: {
+					prefix: { type: "string", description: "派发消息开头 (可含 {id}/{content}); 留空=继承上层" },
+					suffix: { type: "string", description: "派发消息结尾 (可含 {id}/{content}); 留空=继承上层" }
+				}
+			},
+			repeat: {
+				type: "object", additionalProperties: false,
+				description: "可选重复 {intervalMs, count?}; 仅配合 at(指定时间) 开放; count 省略/null=始终重复; 最小间隔 1 分钟",
+				properties: {
+					intervalMs: { type: "number", required: true, description: "重复间隔毫秒 (60000..366天)" },
+					count: { type: "integer", description: "可选总次数 1..10000; 省略/null=始终重复" }
+				}
+			},
+			deferToOffpeak: { type: "boolean", description: "可选: true=到 at 指定时间若为高峰则推迟到低谷再派发; 仅配合 at 开放" },
+			attachments: {
+				type: "array",
+				description: "可选附件数组 (base64, 同 RPC add): [{type:\"image\"|\"file\", data:<base64>, mediaType?, name?}]; 图片需 mediaType 且在部署限制内; 成功存为宿主附件引用",
+				items: {
+					type: "object", additionalProperties: false,
+					properties: {
+						type: { type: "string", enum: ["image", "file"], required: true, description: "附件类型: image 或 file" },
+						data: { type: "string", required: true, description: "base64 编码内容 (非 data URL)" },
+						mediaType: { type: "string", description: "图片 MIME 类型 (image 必填; 如 image/png)" },
+						name: { type: "string", description: "可选文件名" }
+					}
+				}
+			}
 		},
 		output: {
 			schema: {
@@ -4140,11 +4695,73 @@ async function renameQueueSessionForCancel(task) {
 			if (args.at && !at) throw new Error("at 时间格式无效 (HH:mm 或 YYYY-MM-DD HH:mm, 且需为未来)");
 			if (args.when && args.when !== "restart") throw new Error("when 仅支持 restart (容器重启后派发)");
 			if (draft && (args.at || args.when)) throw new Error("draft=true 表示暂不下发，不能同时指定 at / when（可之后编辑任务指定条件）");
+			const targetRaw = (args.target === undefined || args.target === null || args.target === "") ? null : String(args.target).trim();
+			let targetMode = null;
+			if (targetRaw !== null && targetRaw !== "session") {
+				const tr = normalizeTargetPayload({ mode: targetRaw });
+				if (tr.error) throw new Error(tr.error);
+				targetMode = tr.target.mode;
+			} else if (targetRaw === "session") {
+				targetMode = "session";
+			}
+			// v0.21.0 对齐面板/RPC add: repeat / deferToOffpeak / model / template / attachments 一律在入队前校验
+			// （失败抛 Error、不写 state；模板按 任务>类型>全局 组合后 validateDispatchTemplates）。
+			const hasRepeat = Object.prototype.hasOwnProperty.call(args, "repeat");
+			const hasDefer = Object.prototype.hasOwnProperty.call(args, "deferToOffpeak");
+			const hasModel = Object.prototype.hasOwnProperty.call(args, "model");
+			const hasTemplate = Object.prototype.hasOwnProperty.call(args, "template");
+			const hasAttachments = Object.prototype.hasOwnProperty.call(args, "attachments");
+			const repeatRes = hasRepeat ? normalizeRepeatPayload(args.repeat) : { repeat: null, error: null };
+			if (repeatRes.error) throw new Error(repeatRes.error);
+			const deferToOffpeak = hasDefer && args.deferToOffpeak === true;
+			if (draft && (repeatRes.repeat || deferToOffpeak)) throw new Error("待办任务（draft=true）不能带 repeat / deferToOffpeak（先指定下发条件）");
+			if (repeatRes.repeat && (!at || args.when === "restart")) throw new Error("repeat 只对 at（指定时间）开放");
+			if (deferToOffpeak && (!at || args.when === "restart")) throw new Error("deferToOffpeak 只对 at（指定时间）开放");
+			const modelRes = hasModel ? validateModelPayload(args.model) : { model: null, error: null };
+			if (modelRes.error) throw new Error(modelRes.error);
+			const templateRes = hasTemplate ? normalizeTaskTemplate(args.template) : { template: null, error: null };
+			if (templateRes.error) throw new Error(templateRes.error);
+			if (templateRes.template) {
+				const settingsNow = (await readDispatchSettings()).settings;
+				const probeTask = { id: 1, content: args.content, ...(at ? { scheduledAt: at } : {}), ...(args.when === "restart" ? { trigger: "restart" } : {}), template: templateRes.template };
+				const composed = resolveDispatchTemplates(probeTask, settingsNow);
+				const v = validateDispatchTemplates({ prefix: composed.prefix, suffix: composed.suffix });
+				if (!v.ok) throw new Error(`任务级模板校验失败: ${v.errors.join("；")}`);
+			}
+			let savedAttachments = [];
+			if (hasAttachments) {
+				const partsRes = normalizeAttachmentParts(args.attachments, attachmentLimitsSafe());
+				if (partsRes.error) throw new Error(partsRes.error);
+				if (partsRes.attachments.length) {
+					const saved = await saveAttachmentsSafe(partsRes.attachments);
+					if (!saved.ok) {
+						throw new Error(`附件保存失败: ${saved.reason}${Number.isInteger(saved.index) ? `（第 ${saved.index + 1} 个）` : ""}`);
+					}
+					savedAttachments = Array.isArray(saved.attachments) ? saved.attachments : [];
+					void appendDiag({ event: "enqueue.attachments-saved", count: savedAttachments.length, kinds: savedAttachments.map((a) => a.type), via: "queue_add" });
+				}
+			}
+			const createdBySessionId = exec?.agent?.id ?? exec?.agent?.session?.id ?? null;
 			return await mutateState(async (state) => {
 				// v0.16.7（任务 #400）：待办用负数草稿号（不占序列号）；有条件下发用正式序列号
 				const id = draft ? nextDraftId(state) : nextTaskId(state);
-				// v0.3.1: 任务绑当前会话; blank 会话走极简确认 turn 转正
-				const r = await enqueueTask({ state, id, content: args.content, at, when: args.when, agent: exec?.agent, draft });
+				// v0.3.1: 默认绑当前会话; v0.21.0 target=new_once/new_each 时不绑当前会话、不转正、不改当前会话标题
+				const r = await enqueueTask({
+					state, id, content: args.content, at, when: args.when, agent: exec?.agent, draft,
+					targetMode,
+					repeat: repeatRes.repeat,
+					deferToOffpeak,
+					model: modelRes.model,
+					template: templateRes.template,
+					attachments: savedAttachments,
+					skipBinding: targetMode !== null && targetMode !== "session",
+					provenance: { createdBySessionId, createdByKind: "agent_tool" }
+				});
+				const t = state.tasks.find((x) => x.id === r.id);
+				if (t && targetMode) {
+					t.targetMode = targetMode;
+					if (targetMode !== "session") t.cwd = t.cwd ?? resolveTaskCwd(createdBySessionId);
+				}
 				return { id: r.id, text: draft ? `已加入待办（未设下发条件；可用队列面板指定条件或立即派发）` : `任务 #${r.id} 已入队` };
 			});
 		},
@@ -4342,6 +4959,9 @@ async function renameQueueSessionForCancel(task) {
 					sessionId: t.sessionId ?? null,
 					// v0.16.0: targetMode 三值（旧 "new" 读作 new_once；无该字段按有无 sessionId 归一）
 					targetMode: normalizeTargetMode(t),
+					// v0.21.0: 活动分栏只读 provenance（additive；缺省显式 null，形状恒在）
+					createdBySessionId: t.createdBySessionId ?? null,
+					createdByKind: t.createdByKind ?? null,
 					deferredSession: normalizeTargetMode(t) !== "session" && !t.sessionId,
 					ownedSession: !!(t.ownSession === true || t.taskSession === true), // 队列自有会话 (取消时改名)
 					// v0.16.0 只读回显: 重复参数 / 推迟开关 / 已发生点与已跳过数 / 序列标识 / 任务级模型与模板 / 实际派发模型
@@ -4761,6 +5381,7 @@ async function renameQueueSessionForCancel(task) {
 				await syncPausePolicy(); // 边界自动管理 (每 epoch 一次; UI 15s 轮询即能反映)
 				const mode = await readMode();
 				const windowsNow = await resolveWindows();
+				await withStepBudget(() => loadStepBudgetJournal()).catch(() => {});
 				return { ok: true, value: { ...modeOut(mode, windowsNow), diag: diagRecent.slice(-8) } };
 			}
 			case "mode.set": {
@@ -4773,8 +5394,21 @@ async function renameQueueSessionForCancel(task) {
 				}
 				// v0.13.2（2026-11-27 d.4）: 高峰自动开启暂停开关（收窄写；不影响 pause/pauseManual 现值）
 				if (payload && Object.prototype.hasOwnProperty.call(payload, "autoPeakPause")) patch.autoPeakPause = payload.autoPeakPause !== false;
+				// v0.21.0: 错峰步数宽限开关/步数（收窄写；非法值拒收、原值不变）
+				if (payload && Object.prototype.hasOwnProperty.call(payload, "stepBudgetEnabled")) patch.stepBudgetEnabled = payload.stepBudgetEnabled === true;
+				if (payload && Object.prototype.hasOwnProperty.call(payload, "stepBudgetSteps")) {
+					const rawSteps = payload.stepBudgetSteps;
+					const n = typeof rawSteps === "number" ? rawSteps : Number(rawSteps);
+					if (!Number.isInteger(n) || n < 1 || n > 50) return { ok: false, error: { code: "bad-request", message: "stepBudgetSteps 必须是 1..50 的整数" } };
+					patch.stepBudgetSteps = n;
+				}
 				const { mode: next } = await patchMode(patch);
+				// v0.21.0 解耦：开宽限时释放暂停等待者（宽限优先接管）；关暂停只释放暂停等待者，不释放宽限 active；
+				// 只有显式 stepBudgetEnabled=false 才释放 active 宽限（pending 仍低谷续跑）。
+				const budgetExplicit = payload && Object.prototype.hasOwnProperty.call(payload, "stepBudgetEnabled");
+				if (budgetExplicit && payload.stepBudgetEnabled === true) releaseAllForReason("step-budget-on");
 				if (next.pause === false) releaseAllForReason("pause-off");
+				if (budgetExplicit && payload.stepBudgetEnabled === false) await stepBudgetReleaseAll("feature-off").catch(() => {});
 				const windowsNow = await resolveWindows();
 				return { ok: true, value: modeOut(next, windowsNow) };
 			}
@@ -4784,7 +5418,7 @@ async function renameQueueSessionForCancel(task) {
 				}
 				const { mode: next } = await patchMode({ pause: payload.pause, pauseManual: payload.pause }); // 手动覆盖 (收窄写)
 				await appendDiag({ event: payload.pause ? "pause.switch-on" : "pause.switch-off", via: "rpc" });
-				if (!payload.pause) releaseAllForReason("pause-off");
+				if (!payload.pause) releaseAllForReason("pause-off"); // v0.21.0 解耦：关暂停不释放步数宽限 active
 				const windowsNow = await resolveWindows();
 				return { ok: true, value: modeOut(next, windowsNow) };
 			}
@@ -4824,7 +5458,7 @@ async function renameQueueSessionForCancel(task) {
 				const windowsNow = await resolveWindows();
 				await appendDiag({ event: "mode.debug", debug });
 				if (debug === "offpeak") releaseAllForReason("debug-offpeak"); // ★批一 b.2: 强制平峰 ≠ 真实低谷 ⇒ 独立原因码
-				return { ok: true, value: modeOut({ enabled: cur.enabled, exempt: cur.exempt, debug, pause: cur.pause }, windowsNow) };
+				return { ok: true, value: modeOut({ ...cur, debug }, windowsNow) };
 			}
 			// v0.8.3 客户端诊断: 错峰拦截器在浏览器里, 静默失效时无从取证 —— 客户端 apply/渲染/命中都上报。
 			case "diag": {
@@ -4938,6 +5572,29 @@ async function renameQueueSessionForCancel(task) {
 				if (hasDefer && payload.deferToOffpeak === true && trigRes.trigger !== "at") {
 					return { ok: false, error: { code: "bad-request", message: "deferToOffpeak 只对 trigger=at（指定时间）开放" } };
 				}
+				// v0.16.7（任务 #400）：trigger=none ⇒ 待办（不占序列号；id 用负数草稿号，直到人工派发/指定条件才赋号）
+				const draft = trigRes.trigger === TRIGGER_NONE;
+				if (draft && (repeatRes.repeat || (hasDefer && payload.deferToOffpeak === true))) {
+					return { ok: false, error: { code: "bad-request", message: "待办任务（trigger=none）不能带 repeat / deferToOffpeak（先指定下发条件）" } };
+				}
+				// v0.21.0 task-9：任务级模板组合校验前置到任何 state 写入/附件保存之前（与 queue_add 同口径）。
+				// 探针任务补齐 targetMode/trigger/repeat/defer 等字段；组合 = 任务 > 类型 > 全局。
+				if (templateRes.template) {
+					const settingsNow = (await readDispatchSettings()).settings;
+					const probeTask = {
+						id: 0, content,
+						...(at ? { scheduledAt: at } : {}),
+						...(when === "restart" ? { trigger: "restart" } : {}),
+						...(draft ? { trigger: TRIGGER_NONE } : {}),
+						...(targetRes.target ? { targetMode: targetRes.target.mode } : {}),
+						...(repeatRes.repeat ? { repeat: repeatRes.repeat } : {}),
+						...(hasDefer && payload.deferToOffpeak === true ? { deferToOffpeak: true } : {}),
+						template: templateRes.template
+					};
+					const composed = resolveDispatchTemplates(probeTask, settingsNow);
+					const v = validateDispatchTemplates({ prefix: composed.prefix, suffix: composed.suffix });
+					if (!v.ok) return { ok: false, error: { code: "bad-request", message: `任务级模板校验失败: ${v.errors.join("；")}` } };
+				}
 				// 2026-12-11（任务队列附件支持，方案 A）：可选附件（图片/文件 base64）⇒ 经 host-compat seam 存成宿主附件引用
 				const hasAttachments = !!payload && Object.prototype.hasOwnProperty.call(payload, "attachments");
 				let savedAttachments = [];
@@ -4955,11 +5612,6 @@ async function renameQueueSessionForCancel(task) {
 					}
 				}
 				return await mutateState(async (state) => {
-					// v0.16.7（任务 #400）：trigger=none ⇒ 待办（不占序列号；id 用负数草稿号，直到人工派发/指定条件才赋号）
-					const draft = trigRes.trigger === TRIGGER_NONE;
-					if (draft && (repeatRes.repeat || (hasDefer && payload.deferToOffpeak === true))) {
-						return { ok: false, error: { code: "bad-request", message: "待办任务（trigger=none）不能带 repeat / deferToOffpeak（先指定下发条件）" } };
-					}
 					const id = draft ? nextDraftId(state) : nextTaskId(state);
 					// 绑客户端传来的会话: 先查 live agent (有则走完整入队含转正/横幅), 无则仅绑会话 id
 					const agent = sessionId ? ctx.agents?.get?.(sessionId) ?? null : null;
@@ -4971,7 +5623,13 @@ async function renameQueueSessionForCancel(task) {
 						deferToOffpeak: hasDefer && payload.deferToOffpeak === true,
 						model: modelRes.model,
 						template: templateRes.template,
-						attachments: savedAttachments
+						attachments: savedAttachments,
+						provenance: {
+							createdBySessionId: (typeof payload?.sessionId === "string" && payload.sessionId) ? payload.sessionId : (sessionId ?? null),
+							// v0.21.0: 客户端错峰拦截走同一 RPC add（client.js 只发 content/sessionId[/attachments]）⇒ 按载荷形状区分；
+							// 面板/外部的带条件 add 仍记 user_rpc。两者都不是 agent_tool，不参与「已布置错峰任务」判定。
+							createdByKind: (!payload?.target && !payload?.trigger && !payload?.repeat && !payload?.deferToOffpeak && !payload?.model && !payload?.template && !Object.prototype.hasOwnProperty.call(payload ?? {}, "draft")) ? "client_intercept" : "user_rpc"
+						}
 					});
 					const t = state.tasks.find((x) => x.id === id);
 					if (t && targetRes.target) {
@@ -4984,13 +5642,6 @@ async function renameQueueSessionForCancel(task) {
 							delete t.confirmMessageId;
 							t.cwd = t.cwd ?? resolveTaskCwd(contextSessionId);
 						}
-					}
-					if (t && templateRes.template) {
-						// 任务级模板保存前按"任务 > 类型 > 全局"组合后校验（与 batch 4 的 validateDispatchTemplates 同口径）
-						const settingsNow = (await readDispatchSettings()).settings;
-						const composed = resolveDispatchTemplates(t, settingsNow);
-						const v = validateDispatchTemplates({ prefix: composed.prefix, suffix: composed.suffix });
-						if (!v.ok) return { ok: false, error: { code: "bad-request", message: `任务级模板校验失败: ${v.errors.join("；")}` } };
 					}
 					// v0.8.4: 回传 engaged (blank 会话已发转正确认 turn) —— 客户端诊断用, 也可远程确证防串台机制生效
 					return { ok: true, value: {
