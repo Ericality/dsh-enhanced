@@ -8,10 +8,29 @@
 export const SETTINGS_UI_DEFAULT = Object.freeze({ sidebarEntry: false });
 /** 断点续跑文案默认值（用户 2026-12-08 冻结口径：默认用用户认可那句，且设置里可编辑）。 */
 export const DEFAULT_CONTINUATION_TEXT = "服务已按计划重启，请从当前进度继续；先核对已完成步骤，不要重复有副作用的操作。";
-/** 默认值 = 改造前常量（QUIET_WINDOW_MS=10s、TIMEOUT_MS=15min、允许模型工具触发）。 */
-export const SETTINGS_DEFAULTS = Object.freeze({ quietWindowSec: 10, timeoutMin: 15, allowAgentTrigger: true, continuationText: DEFAULT_CONTINUATION_TEXT, ui: SETTINGS_UI_DEFAULT });
-export const SETTINGS_NUMBERS = Object.freeze({ quietWindowSec: [3, 120], timeoutMin: [1, 120] });
-export const SETTINGS_BOOLS = Object.freeze(["allowAgentTrigger"]);
+/**
+ * 默认值 = 改造前常量（QUIET_WINDOW_MS=10s、TIMEOUT_MS=15min、允许模型工具触发）。
+ * 2026-12-16 优雅安装 P1：新增 installEnabled 与三段超时（默认 120s / 300s / 600s，可在设置或请求覆盖）。
+ */
+export const SETTINGS_DEFAULTS = Object.freeze({
+	quietWindowSec: 10,
+	timeoutMin: 15,
+	allowAgentTrigger: true,
+	continuationText: DEFAULT_CONTINUATION_TEXT,
+	ui: SETTINGS_UI_DEFAULT,
+	installEnabled: true,
+	installDrainTimeoutMs: 120 * 1000,
+	installTimeoutMs: 300 * 1000,
+	installTotalTimeoutMs: 600 * 1000
+});
+export const SETTINGS_NUMBERS = Object.freeze({
+	quietWindowSec: [3, 120],
+	timeoutMin: [1, 120],
+	installDrainTimeoutMs: [5000, 30 * 60 * 1000],
+	installTimeoutMs: [10000, 60 * 60 * 1000],
+	installTotalTimeoutMs: [10000, 60 * 60 * 1000]
+});
+export const SETTINGS_BOOLS = Object.freeze(["allowAgentTrigger", "installEnabled"]);
 /** 字符串设置项：[最小长度, 最大长度]（trim 后判定；空串/超长回默认值）。 */
 export const SETTINGS_STRINGS = Object.freeze({ continuationText: [1, 2000] });
 /** 断点续跑消息的 source.kind（客户端触发条专用文案依据；非 user 来源 ⇒ 历史里不是用户气泡）。 */

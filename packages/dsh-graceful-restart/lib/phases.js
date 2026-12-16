@@ -126,3 +126,39 @@ export function compatView(realPhase, note = "") {
 	}
 	return { phase, panelPhase: realPhase, statusNote };
 }
+
+/**
+ * 优雅安装 P1 相位（与重启相位分表，不进入 PHASE / COMPAT_PHASE，避免影响重启卡与旧客户端兼容）。
+ * preflight → draining → quiescing → quiesced → applying → verifying → rolling-back → releasing → done/failed/cancelled。
+ */
+export const INSTALL_PHASE = Object.freeze({
+	PREFLIGHT: "preflight",
+	DRAINING: "draining",
+	QUIESCING: "quiescing",
+	QUIESCED: "quiesced",
+	APPLYING: "applying",
+	VERIFYING: "verifying",
+	ROLLING_BACK: "rolling-back",
+	RELEASING: "releasing",
+	DONE: "done",
+	FAILED: "failed",
+	CANCELLED: "cancelled"
+});
+
+/** 安装相位 → 面向用户/状态的短名。 */
+export function installPhaseText(phase) {
+	switch (phase) {
+	case INSTALL_PHASE.PREFLIGHT: return "施工前检查";
+	case INSTALL_PHASE.DRAINING: return "等待步骤收口";
+	case INSTALL_PHASE.QUIESCING: return "等待辅助请求收口";
+	case INSTALL_PHASE.QUIESCED: return "已静默";
+	case INSTALL_PHASE.APPLYING: return "安装中";
+	case INSTALL_PHASE.VERIFYING: return "验证中";
+	case INSTALL_PHASE.ROLLING_BACK: return "回滚中";
+	case INSTALL_PHASE.RELEASING: return "放行中";
+	case INSTALL_PHASE.DONE: return "已完成";
+	case INSTALL_PHASE.FAILED: return "已失败";
+	case INSTALL_PHASE.CANCELLED: return "已取消";
+	default: return "空闲";
+	}
+}

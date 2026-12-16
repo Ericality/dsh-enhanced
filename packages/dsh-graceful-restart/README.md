@@ -9,7 +9,7 @@ Schedules a graceful host restart that waits for all sessions and teammates to g
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-graceful-restart@0.4.23
+dsh plugin --profile web add @ericality/dsh-graceful-restart@0.5.0
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例；横幅卡片由 @ericality/dsh-notice-banner 渲染。
@@ -33,6 +33,18 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.4.23
 - 桌面端手动重启（Windows/macOS，0.4.23）：Desktop 上停稳后不自动退出宿主，改为抑制全部会话、写恢复清单并显示全屏不可关闭提示；用户完全退出 DeepSeek Harness 后重新打开，重启后按自有清单续跑。Web/容器保持原自动退出重启语义；HMR 可覆盖的插件安装、升级、启停与配置变更不调用本工具。
 - 入口开关：左栏「优雅重启」入口开关默认关闭，打开后左栏显示入口，关闭时收进「更多」菜单。
 
+## 优雅安装（P1，0.5.0）
+
+在同一个插件里提供与重启并列的第二个功能，不新增、不修改模型工具（`graceful_restart` 定义不变，工具表里没有 `graceful_install`），也不新增系统提示或 guidance。
+
+- 命令：`/graceful-install <package> [--target <已装名>] [--version <版本>] [--rollback <旧tgz/旧spec>] [--registry <url>] [--reason <原因>] [--require-same-fingerprint] [--drain-timeout-ms N] [--install-timeout-ms N] [--total-timeout-ms N]`；`/graceful-install status` 查看状态，`/graceful-install cancel` 在安全点取消。`--registry` 仅用于显式指定 registry 更新源（默认用宿主配置的 registry；本地隔离场实测时有用）。
+- 服务：`ctx.provide("gracefulInstall", { install(request), status() })`。服务调用必须已获用户授权，并在 `request.reason` 写清来源；命令调用视为用户本回合授权。
+- 流程：preflight（解析 target/版本/自装/回滚包/指纹/热会话）→ drain（只挂 agent loop 请求，让当前步骤与压缩跑完；运行中祖先的后代请求放行以避免父子等待死锁；不 cancel、不杀后台 jobs）→ quiesce（loop+aux+新会话请求全挂，等 in-flight aux 归零或 3s 宽限）→ applying（备份旧元数据/快照；卸载/安装）→ verifying（版本/启用/加载）→ 失败回滚旧版或移除新包 → 放行。restart 与 install 互斥；GR 自身升级仍走重启，`target` 为 GR 或目标 bundle 含 GR 行时直接拒绝。
+- 两条升级路径：registry/git 用 `pluginManager.updateBundle`（需 `--version`，git 的 `package` 传固定 40 位 commit 的 spec；失败由 updateBundle 自带 restore，guard 再核对并补回滚）；本地 tgz/目录升级由 guard 做 `removeBundle→installBundle(新)`，失败装回 `--rollback` 旧包（本地升级缺 `--rollback` 在 preflight 拒绝）。新装走 `installBundle`，验证失败则 `removeBundle`。`restart-required`、`pendingBuilds`（需审批）与异常一律按失败回滚，不自动批准构建脚本。
+- 指纹：模型（provider/model/reasoningEffort）+ 系统提示 + 按序工具表（name/description/parameters）的 sha256；优先 `systemPrompt.assemble`，取不到标 `unknown` 不猜。`affectedWarmSessions` 列出指纹变化的热会话；`requireSameFingerprint: true` 时变化或不可确认即回滚。
+- 记账：`plugin-data/graceful-restart/install-journal.json`（每步原子写、0600、保留最近历史摘要）；`logs/graceful-restart/debug.log`（`DSH_GR_DEBUG=1`）。P1 不自动恢复崩溃中的事务，开机只读取并留痕。
+- 已知边界（P1）：`llm/stream` 挂点在系统提示装配之后，被挂住的那一次请求携带安装前的工具表/系统提示（放行时按旧表发出，新表从下一步生效）；quiesce 期间到达的新会话同理。结果与 journal 的 `heldRequests.staleToolTable` 如实记录数量。canary、plugin-data 回滚、自动杀后台 jobs、崩溃开机对账与专用 UI 卡属于 P2。
+
 ## 配置
 
 | 键 | 默认值 | 说明 |
@@ -42,6 +54,10 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.4.23
 | allowAgentTrigger | true | 关闭后模型工具不能发起重启，用户命令仍可用 |
 | continuationText | 用户认可那句（见上） | 断点续跑文案，1 到 2000 字；清空保存恢复默认 |
 | 左栏入口 | 关闭 | 打开后左栏显示「优雅重启」；关闭时收进「更多」菜单 |
+| installEnabled | true | 关闭后 `/graceful-install` 与 `gracefulInstall.install` 拒绝（返回 disabled） |
+| installDrainTimeoutMs | 120000 | drain 等待上限（5 秒到 30 分钟）；请求可用 `--drain-timeout-ms` 覆盖 |
+| installTimeoutMs | 300000 | applying 上限（10 秒到 60 分钟）；请求可用 `--install-timeout-ms` 覆盖 |
+| installTotalTimeoutMs | 600000 | 整次安装总超时（10 秒到 60 分钟）；请求可用 `--total-timeout-ms` 覆盖 |
 
 保存后下一次排程即按新配置执行，不需要重启；已在排程中的重启不会因改配置被取消。
 

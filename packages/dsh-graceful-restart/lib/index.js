@@ -10,7 +10,13 @@ import { dirname, join } from "node:path";
 import { SETTINGS_DEFAULTS, SETTINGS_NUMBERS, SETTINGS_BOOLS, SETTINGS_STRINGS, SETTINGS_UI_DEFAULT, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND, cleanSettings, validateSettings } from "./settings.js";
 import { countRestartRows, restartStatsValues } from "./counts.js";
 import { pickAnchorFromIndex } from "./anchor.js";
-import { PHASE, CONFIRM_NOTE, titleOf, actionAuth, compatView, phaseText } from "./phases.js";
+import { PHASE, CONFIRM_NOTE, INSTALL_PHASE, titleOf, actionAuth, compatView, phaseText, installPhaseText } from "./phases.js";
+import {
+	DEFAULT_INSTALL_TIMEOUTS, QUIESCE_AUX_GRACE_MS, INSTALL_USAGE,
+	canonicalJson, compareFingerprints, fingerprintParts, fingerprintSummary, normalizeModelSelection,
+	normalizeInstallRequest, parseInstallCommand, readPackageMeta, renderSystemPrompt,
+	sanitizeRequestForJournal, selfCheck, sha256Hex, toolSchemaOf, toErrorInfo
+} from "./install.js";
 import { toServiceQuestions, questionAnswerText, mergePendingQuestions, dropPendingQuestion, isValidPendingQuestion } from "./questions.js";
 export { cleanSettings, validateSettings, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND } from "./settings.js";
 export { pickAnchorFromIndex } from "./anchor.js";
@@ -404,6 +410,64 @@ function writeLastContinue(value) {
 }
 
 /* ==========================================================================================
+ * ★优雅安装 P1（2026-12-16）：install journal（每步落盘）与历史摘要
+ *   自有数据（doctrine R2）：只写 plugin-data/graceful-restart/install-journal.json（原子写 0600）。
+ *   P1 不自动恢复崩溃中的事务；保留 phase 供开机/人工读取，P2 再做开机对账。
+ * ========================================================================================== */
+const INSTALL_JOURNAL_FILE = join(GR_DIR, "install-journal.json");
+const INSTALL_JOURNAL_TMP = `${INSTALL_JOURNAL_FILE}.tmp`;
+const INSTALL_JOURNAL_SCHEMA = 1;
+const MAX_INSTALL_HISTORY = 20;
+
+/** 只读安装 journal（缺文件/坏 JSON ⇒ null，绝不 throw）。 */
+function readInstallJournal() {
+	try {
+		if (!existsSync(INSTALL_JOURNAL_FILE)) return null;
+		const raw = JSON.parse(readFileSync(INSTALL_JOURNAL_FILE, "utf8"));
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+		return raw;
+	} catch (err) {
+		debug(`install journal read fail: ${String(err?.message ?? err)}`);
+		return null;
+	}
+}
+
+/** 原子写安装 journal（0600；失败 ⇒ false，不 throw）。 */
+function writeInstallJournal(value) {
+	try {
+		mkdirSync(dirname(INSTALL_JOURNAL_FILE), { recursive: true, mode: 0o700 });
+		writeFileSync(INSTALL_JOURNAL_TMP, `${JSON.stringify(value, null, "\t")}\n`, { mode: 0o600 });
+		try { chmodSync(INSTALL_JOURNAL_TMP, 0o600); } catch { /* 平台不支持 ⇒ 忽略 */ }
+		renameSync(INSTALL_JOURNAL_TMP, INSTALL_JOURNAL_FILE);
+		return true;
+	} catch (err) {
+		debug(`install journal write fail: ${String(err?.message ?? err)}`);
+		return false;
+	}
+}
+
+/** 上一份 journal 的摘要（写进新 journal 的 history；不含 request/指纹大字段）。 */
+function installJournalSummary(j) {
+	if (!j || typeof j !== "object" || !j.operationId) return null;
+	return {
+		operationId: j.operationId,
+		at: typeof j.at === "number" ? j.at : null,
+		updatedAt: typeof j.updatedAt === "number" ? j.updatedAt : null,
+		phase: typeof j.phase === "string" ? j.phase : null,
+		ok: typeof j.ok === "boolean" ? j.ok : null,
+		kind: typeof j.kind === "string" ? j.kind : null,
+		target: j.target ?? null,
+		from: j.from ?? null,
+		to: j.to ?? null,
+		applied: j.applied === true,
+		rolledBack: j.rolledBack === true,
+		rollbackFailed: j.rollbackFailed === true,
+		toolSetChanged: typeof j.toolSetChanged === "boolean" ? j.toolSetChanged : null,
+		error: j.error ?? null
+	};
+}
+
+/* ==========================================================================================
  * ★件C（2026-12-09，用户 2026-12-08 23:5x 口述）：ask_user_question 的「先打断、后原样重问」＋ 取消恢复
  *   用户口径（逐条对应）：
  *     ① ask_user_question 要特殊处理：它属于「活跃的阻塞等待」，立即重启停稳时应**先打断**，不等 120s 兜底；
@@ -523,6 +587,14 @@ export const apply = (ctx) => {
 	let intent = null; // { reason, askedAt, cutoffMs, notifySessionId, userOk, phase, pollTimer, quietTimer, quietSince }
 	let inboxShapeWarned = false; // v0.1.10: inbox 形状异常只告警一次
 	let lastParkedSig = ""; // v0.1.10: 滞留 nextStep 上下文日志签名 (去重)
+	/** 优雅安装 P1（2026-12-16）：进程内当前安装操作；同一时刻只允许一个 operation（与 intent 互斥）。 */
+	let installOp = null;
+	/** 最近一次已结束的安装结果（status 快速读取；权威记录仍是 install-journal.json）。 */
+	let lastInstallResult = null;
+	/** 在飞 aux（非 agent loop）模型请求数；quiesce 等它归零或 3s 宽限。 */
+	let activeAux = 0;
+	/** 安装闸门请求 id 序号（gate.held 按请求 id 存，不按 sessionId）。 */
+	let installHoldSeq = 0;
 
 	/* ---------------- 件B：请求边界闸门（立即重启）的进程内状态 ---------------- */
 	/** 子→父血缘（本进程内由 subagent/start 记录；跨重启由 journal 的 depth/rootId 承载）。 */
@@ -609,11 +681,46 @@ export const apply = (ctx) => {
 	 *   confirm（确认卡三选项）→ draining（全量拦截 + 等待关系/后台作业打断 + 收敛）
 	 *   → 落恢复清单 + 发卡 + appExit → 开机 recoverImmediate（父静默、子续跑、自然回报）
 	 * ========================================================================================== */
-	let gate = null; // { held: Map, cancelled: Set, deadlockAt, stable, fired, armedAt, rows, removed }
+	let gate = null; // { held: Map<rid,{sid,kind,at,resolve,reject}>, cancelled: Set, ..., operation: "restart"|"install" }
 	let confirmTimer = null;
 	let immediateWatchdog = null;
-	function newGate(fired = false) {
-		return { held: new Map(), cancelled: new Set(), deadlockAt: 0, timedOutAt: 0, stable: 0, fired, armedAt: Date.now(), removed: [], restoreQuestions: [] };
+	function newGate(fired = false, operation = "restart") {
+		return { held: new Map(), cancelled: new Set(), deadlockAt: 0, timedOutAt: 0, stable: 0, fired, armedAt: Date.now(), removed: [], restoreQuestions: [], operation };
+	}
+	/** gate.held 按请求 id 存；以下按会话聚合（restart 的 deadlock/stable 与 status 都按会话看）。 */
+	function heldSessions(g = gate) {
+		const out = new Set();
+		if (g?.held) for (const holder of g.held.values()) if (holder?.sid) out.add(String(holder.sid));
+		return out;
+	}
+	function heldRequestCount(g = gate) { return g?.held?.size ?? 0; }
+	/**
+	 * 把一次被挂起的模型请求登记进 gate.held（按请求 id），返回 promise。
+	 * resolve/reject 只生效一次；signal abort 时自行移除并 reject（与旧实现同义）。
+	 */
+	function waitHeld(g, { sid, kind = "loop", options = null, toolsHash = null } = {}) {
+		return new Promise((resolve, reject) => {
+			const rid = `h${++installHoldSeq}`;
+			const holder = { rid, sid: String(sid ?? ""), kind, at: Date.now(), toolsHash: toolsHash ?? null, settled: false, resolve: null, reject: null };
+			let onAbort = null;
+			const cleanup = () => {
+				try { if (onAbort) options?.signal?.removeEventListener?.("abort", onAbort); } catch { /* ignore */ }
+			};
+			holder.resolve = () => {
+				if (holder.settled) return;
+				holder.settled = true; cleanup(); g.held.delete(rid); resolve();
+			};
+			holder.reject = (err) => {
+				if (holder.settled) return;
+				holder.settled = true; cleanup(); g.held.delete(rid); reject(err);
+			};
+			onAbort = () => holder.reject(new Error("dsh-graceful-restart: gated request aborted"));
+			try {
+				if (options?.signal?.aborted) { holder.reject(new Error("dsh-graceful-restart: gated request aborted")); return; }
+				options?.signal?.addEventListener?.("abort", onAbort, { once: true });
+			} catch { /* 无 abort 面 ⇒ 只能等 release */ }
+			g.held.set(rid, holder);
+		});
 	}
 
 	function clearConfirmTimer() { if (confirmTimer) { clearInterval(confirmTimer); confirmTimer = null; } }
@@ -625,9 +732,9 @@ export const apply = (ctx) => {
 	}
 	function releaseGate(reject) {
 		if (!gate) return;
-		for (const [sid, holder] of gate.held) {
+		for (const [rid, holder] of gate.held) {
 			try { reject ? holder.reject(new Error("dsh-graceful-restart: released")) : holder.resolve(); } catch { /* ignore */ }
-			debug(`${reject ? "unhold-reject" : "release"} ${sid}`);
+			debug(`${reject ? "unhold-reject" : "release"} ${holder?.sid ?? "?"} rid=${rid} kind=${holder?.kind ?? "loop"}`);
 		}
 		gate.held.clear();
 	}
@@ -759,7 +866,7 @@ export const apply = (ctx) => {
 
 	/** 闸门 RPC/命令用到的状态文本（面板与状态查询同源）。 */
 	function gateStatusText() {
-		const held = gate ? [...gate.held.keys()] : [];
+		const held = gate ? [...heldSessions(gate)] : [];
 		const agents = liveAgents().map((a) => `${String(a.id ?? "").slice(-10)}:${a.status}`);
 		return `phase=${intent?.phase ?? "none"} mode=${intent?.mode ?? "-"} held=${held.length} jobs=${liveJobs().length} agents=[${agents.join(" ")}]`;
 	}
@@ -1022,10 +1129,11 @@ export const apply = (ctx) => {
 			const agents = liveAgents();
 			// 2026-12-09：停稳期间才落地的用户提问（模型请求已在飞、工具随后才到）⇒ 立刻打断并记录待重问。
 			interruptQuestionWaits("drain");
-			const held = [...gate.held.keys()];
+			const heldSet = heldSessions(gate);
+			const held = [...heldSet];
 			const busy = agents.filter((a) => {
 				const sid = String(a.id ?? "");
-				if (gate.held.has(sid) || gate.cancelled.has(sid)) return false;
+				if (heldSet.has(sid) || gate.cancelled.has(sid)) return false;
 				return a.status !== "idle" || pendingInboxCount(a) > 0;
 			});
 			// 死锁：被 hold 的请求存在「运行中的祖先」（父在工具内同步等子）⇒ 宽限后打断该祖先及其被拦后代
@@ -1082,7 +1190,7 @@ export const apply = (ctx) => {
 		if (intent.pollTimer) { clearInterval(intent.pollTimer); intent.pollTimer = null; }
 		const settings = await readSettings().catch(() => ({ ...SETTINGS_DEFAULTS }));
 		const scheduleId = intent.scheduleId;
-		const touched = new Set([...gate.held.keys(), ...gate.cancelled]);
+		const touched = new Set([...heldSessions(gate), ...gate.cancelled]);
 		// 件C：被打断的用户提问先落盘（跨重启唯一依据；开机 recoverImmediate 读它 ⇒ 跳过续跑、按原提问原样重问）
 		const restoreQuestions = Array.isArray(gate.restoreQuestions) ? gate.restoreQuestions.slice() : [];
 		if (restoreQuestions.length) {
@@ -1388,6 +1496,7 @@ export const apply = (ctx) => {
 	 *  ★`#A193` 件②（2026-09-23）：第 4 参 `row` ＝ **本次排程的行身份**（`{ commandId }` 命令面 ／ `{ anchorSeq }` 工具面）；
 	 *  取不到 ⇒ `null`（**不猜**）⇒ 该卡如实无行身份，由写入闸门如实处理（撤族级豁免后＝拒收 ＋ 面板可见）。 */
 	function schedule(reason, sessionId, confirmedByAgent, row = null, settings = null, mode = null) {
+		if (isInstallActive()) throw new Error(installBusyText());
 		const quietWindowMs = Math.max(1000, Math.round((Number(settings?.quietWindowSec) || SETTINGS_DEFAULTS.quietWindowSec) * 1000));
 		const timeoutMs = Math.max(60000, Math.round((Number(settings?.timeoutMin) || SETTINGS_DEFAULTS.timeoutMin) * 60000));
 		intent = {
@@ -1426,11 +1535,1109 @@ export const apply = (ctx) => {
 		return PHASE.SCHEDULED;
 	}
 
+	/* ==========================================================================================
+	 * ★优雅安装 P1（2026-12-16）：/graceful-install 命令 + ctx.provide("gracefulInstall") 服务
+	 *   口径：docs/任务记录/2026-12-16-优雅安装实现计划与交接.md（c–f 节）
+	 *   - 单一 operation：installOp 非空即占用；与 restart intent 互斥；gate.operation="install"。
+	 *   - 两阶段 hold：draining 只挂 loop（运行中祖先豁免，避免父子等待死锁；不 cancel、不杀 jobs）
+	 *     → quiescing 起 holdAll（loop+aux+新会话全挂，等 activeAux 归零或 3s 宽限）
+	 *     → quiesced → applying → verifying → rolling-back? → releasing → done/failed/cancelled。
+	 *   - 安装只经 pluginManager：registry/git 升级 updateBundle（自带 restore）；本地 tgz/目录升级
+	 *     removeBundle→installBundle→失败装回 rollback；新装 installBundle→验证失败 removeBundle；
+	 *     restart-required / pendingBuilds / 异常一律失败并回滚；回滚失败 fail-loud。
+	 *   - 指纹：系统提示装配优先（systemPrompt.assemble）＋按序工具表＋模型；取不到如实 unknown。
+	 *   - 放行前完成回滚；任何失败/超时/取消都必须走到 releasing，绝不永久 freeze。
+	 * ========================================================================================== */
+	const INSTALL_FINAL_PHASES = new Set([INSTALL_PHASE.DONE, INSTALL_PHASE.FAILED, INSTALL_PHASE.CANCELLED]);
+
+	function isInstallActive() { return Boolean(installOp && installOp.finished !== true); }
+	function installBusyText() {
+		const phase = installOp?.phase ? installPhaseText(installOp.phase) : "进行中";
+		const target = installOp?.target ?? installOp?.request?.target ?? "";
+		return `优雅安装进行中（${phase}${target ? `，target=${target}` : ""}），暂不能发起重启或再次安装；等待结束或 /graceful-install cancel。`;
+	}
+	function installError(code, message) {
+		const e = new Error(String(message ?? code));
+		e.code = String(code ?? "error");
+		return e;
+	}
+	function normalizeInstallError(err) {
+		const info = toErrorInfo(err);
+		if (!info.code || info.code === "error") info.code = "internal";
+		return { code: info.code, message: info.message, ...(info.diagnostic ? { diagnostic: info.diagnostic } : {}) };
+	}
+	function installRejectedResult(error, request) {
+		const err = error && typeof error === "object"
+			? { code: String(error.code ?? "bad-request"), message: String(error.message ?? error) }
+			: { code: "bad-request", message: String(error ?? "bad-request") };
+		return {
+			ok: false, operationId: null, kind: request?.target ? "upgrade" : "install", target: request?.target ?? null, from: null, to: null,
+			applied: false, rolledBack: false, rollbackFailed: false, toolSetChanged: null, fingerprint: null, affectedWarmSessions: [],
+			warmSessions: null, error: { ...err, phase: "preflight" }, releasedAt: null, durationMs: 0, phase: "preflight", journalPath: INSTALL_JOURNAL_FILE
+		};
+	}
+
+	/** 安装 drain 只挂 loop；若存在未挂且非 idle 的祖先（父在等子），放行后代让父步跑完，父挂起后后代不再豁免。 */
+	function installShouldHoldLoop(sid) {
+		if (!installOp || !sid) return false;
+		if (installOp.holdAll === true) return true;
+		if (installOp.phase !== INSTALL_PHASE.DRAINING) return false;
+		const heldSids = heldSessions(gate);
+		const runningAncestors = ancestorsOf(sid).filter((p) => {
+			const a = agentOf(p);
+			return a && a.status !== "idle" && !heldSids.has(p);
+		});
+		if (runningAncestors.length) {
+			debug(`install drain pass sid=${sid} running-ancestors=${runningAncestors.join(",")}`);
+			return false;
+		}
+		return true;
+	}
+
+	/** 热会话候选：有 request header / 有消息 / 非 idle 的 live agent；空白冷会话不计。 */
+	function installEligibleSessions() {
+		const out = [];
+		const seen = new Set();
+		for (const a of liveAgents()) {
+			const sid = String(a?.id ?? "");
+			if (!sid || seen.has(sid)) continue;
+			seen.add(sid);
+			const session = a.session;
+			let hasHeader = false;
+			try { hasHeader = Boolean(session?.requestHeader?.()); } catch { /* ignore */ }
+			let msgCount = 0;
+			try { const msgs = session?.deriveMessages?.(); msgCount = Array.isArray(msgs) ? msgs.length : 0; } catch { /* ignore */ }
+			const active = a.status !== "idle";
+			if (!hasHeader && msgCount === 0 && !active) continue;
+			out.push({ agent: a, sid, active });
+		}
+		return out;
+	}
+
+	function modelSelectionOf(agent, session, fallback) {
+		try {
+			const cur = normalizeModelSelection(agent?.model?.current?.());
+			if (cur) return cur;
+		} catch { /* ignore */ }
+		try {
+			const cur = normalizeModelSelection(session?.requestContext?.());
+			if (cur) return cur;
+		} catch { /* ignore */ }
+		try {
+			const cur = normalizeModelSelection(session?.requestHeader?.()?.config);
+			if (cur) return cur;
+		} catch { /* ignore */ }
+		if (fallback) return fallback;
+		return null;
+	}
+
+	/**
+	 * 采集指纹：全局（systemPrompt.assemble({})）与热会话（assemble({agent,session,scope:agent})）。
+	 * 取不到的部分标 unknown（hash=null），不猜；模型取 agent.model.current / 默认选择 / 会话记录。
+	 */
+	async function captureInstallFingerprints({ includeSessions = true, referenceSessionId = null } = {}) {
+		const sp = svc("systemPrompt");
+		const toolsSvc = svc("tools") ?? ctx.tools ?? null;
+		const defaultSelection = normalizeModelSelection(svc("agentDefaultModel")?.currentSelection?.());
+		const eligible = installEligibleSessions();
+		const ref = (referenceSessionId ? eligible.find((e) => e.sid === referenceSessionId) : null) ?? eligible[0] ?? null;
+		const readAssembly = async (ctxArg, agent = null) => {
+			let asm = null;
+			if (sp && typeof sp.assemble === "function") {
+				try { asm = await sp.assemble(ctxArg); } catch (err) { debug(`install fingerprint: assemble fail: ${String(err?.message ?? err)}`); }
+			}
+			let prompt = null;
+			if (asm) {
+				try { prompt = renderSystemPrompt(asm); } catch (err) { debug(`install fingerprint: renderPrompt fail: ${String(err?.message ?? err)}`); }
+			}
+			let tools = Array.isArray(asm?.tools) ? asm.tools : null;
+			if (tools === null) {
+				try { const all = typeof toolsSvc?.getAll === "function" ? toolsSvc.getAll(agent ?? undefined) : null; if (Array.isArray(all)) tools = all; } catch (err) { debug(`install fingerprint: tools.getAll fail: ${String(err?.message ?? err)}`); }
+			}
+			return { prompt, tools };
+		};
+		// 指纹必须是模型可见的 agent 作用域（global assemble 只有全局工具，不含 agent/session 作用域工具）。
+		let global;
+		{
+			const refModel = ref ? modelSelectionOf(ref.agent, ref.agent.session, defaultSelection) : defaultSelection;
+			const { prompt, tools } = ref
+				? await readAssembly({ agent: ref.agent, session: ref.agent.session, scope: ref.agent }, ref.agent)
+				: await readAssembly({}, null);
+			global = fingerprintParts({ model: refModel, systemPrompt: prompt, tools });
+		}
+		const sessions = [];
+		if (includeSessions) {
+			for (const { agent: a, sid } of eligible) {
+				const session = a.session;
+				const model = modelSelectionOf(a, session, defaultSelection);
+				const { prompt, tools } = await readAssembly({ agent: a, session, scope: a }, a);
+				const fp = fingerprintParts({ model, systemPrompt: prompt, tools });
+				sessions.push({ sessionId: sid, status: a.status ?? null, fingerprint: fp });
+			}
+		}
+		return { at: Date.now(), global, sessions, reference: ref ? { sessionId: ref.sid } : null, scope: ref ? "agent" : "global" };
+	}
+
+	async function captureProfileSnapshot(pm) {
+		const list = await pm.listBundles();
+		const rows = (Array.isArray(list) ? list : [])
+			.map((b) => ({ name: String(b?.name ?? ""), installed: b?.installed === true, enabled: b?.enabled === true, version: b?.version ?? null, source: typeof b?.source === "string" ? b.source : null }))
+			.filter((x) => x.name)
+			.sort((x, y) => x.name.localeCompare(y.name));
+		return { hash: sha256Hex(canonicalJson(rows)), count: rows.length, rows };
+	}
+
+	function sanitizeChangeResult(res) {
+		if (!res || typeof res !== "object") return null;
+		const out = {
+			changed: res.changed === true,
+			application: res.application ?? null,
+			stage: res.stage ?? null,
+			target: res.target ?? null,
+			enabled: typeof res.enabled === "boolean" ? res.enabled : null,
+			version: res.version ?? null,
+			bundle: res.bundle ?? null,
+			restartReason: res.restartReason ?? null,
+			error: res.error ? toErrorInfo(res.error) : null
+		};
+		if (Array.isArray(res.pendingBuilds) && res.pendingBuilds.length) out.pendingBuilds = res.pendingBuilds.slice(0, 20);
+		return out;
+	}
+	function sanitizeUpdateResult(upd) {
+		if (!upd || typeof upd !== "object") return null;
+		return { from: upd.from ?? null, to: upd.to ?? null, step: upd.step ?? null, result: sanitizeChangeResult(upd.result), restore: upd.restore ? sanitizeChangeResult(upd.restore) : null };
+	}
+	function summarizePmCall(call) {
+		return {
+			result: sanitizeChangeResult(call?.value),
+			error: call?.error ? toErrorInfo(call.error) : null,
+			timedOut: call?.timedOut === true,
+			pending: call?.pending === true,
+			durationMs: Number.isFinite(call?.durationMs) ? call.durationMs : null
+		};
+	}
+	function pmErrorFromResult(label, res) {
+		if (Array.isArray(res?.pendingBuilds) && res.pendingBuilds.length) {
+			return { code: "needs-approval", message: `${label}: 需要批准构建脚本（pendingBuilds=${res.pendingBuilds.join(", ")}）；未自动批准，按失败回滚` };
+		}
+		if (res?.application === "restart-required") {
+			return { code: "restart-required", message: `${label}: 需要重启才生效（restartReason=${res.restartReason ?? "unknown"}）；P1 视为失败并回滚` };
+		}
+		const e = res?.error ? toErrorInfo(res.error) : null;
+		if (res?.application === "cancelled") return { code: "cancelled", message: `${label}: 被取消` };
+		return { code: "install-failed", message: `${label}: ${res?.application ?? "failed"}${e ? ` — ${e.code}: ${e.message}` : ""}` };
+	}
+	function pmErrorFromUpdate(op, upd) {
+		const res = upd?.result ?? null;
+		if (Array.isArray(res?.pendingBuilds) && res.pendingBuilds.length) {
+			return { code: "needs-approval", message: `updateBundle: 需要批准构建脚本（pendingBuilds=${res.pendingBuilds.join(", ")}）；未自动批准，按失败回滚` };
+		}
+		if (res?.application === "restart-required") {
+			return { code: "restart-required", message: `updateBundle: 需要重启才生效（restartReason=${res.restartReason ?? "unknown"}）；P1 视为失败并回滚` };
+		}
+		const e = res?.error ? toErrorInfo(res.error) : null;
+		const step = upd?.step ?? "?";
+		const app = res?.application ?? "?";
+		const restoreText = upd?.restore ? `；restore=${upd.restore.application ?? "?"}` : "";
+		return {
+			code: step === "check" ? "update-refused" : "install-failed",
+			message: `updateBundle(${op.target ?? "?"}) 失败（step=${step}, application=${app}）${e ? ` — ${e.code}: ${e.message}` : ""}${restoreText}`
+		};
+	}
+
+	/**
+	 * 有界调用 pluginManager 操作：超时先 cancelInstall(requestId)（若可取消），再等原操作收口；
+	 * 收口后返回 {timedOut:true, value/error}，由调用方走回滚；15s 仍未收口标 pending（不并发回滚）。
+	 */
+	async function runPmCall(op, label, fn, { deadline, requestId = null } = {}) {
+		const startedAt = Date.now();
+		const effectiveDeadline = Number.isFinite(deadline) ? deadline : Date.now() + 60000;
+		let timer = null;
+		const promise = Promise.resolve().then(fn);
+		const first = await Promise.race([
+			promise.then((value) => ({ value }), (error) => ({ error })),
+			new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), Math.max(0, effectiveDeadline - Date.now())); })
+		]);
+		if (timer) { clearTimeout(timer); timer = null; }
+		if (!first.timedOut) return { timedOut: false, value: first.value, error: first.error, durationMs: Date.now() - startedAt };
+		op.timeout = { label, at: Date.now() };
+		debug(`install: ${label} 超时 ⇒ 尝试取消/等待收口（requestId=${requestId ?? "-"}）`);
+		if (requestId) {
+			try { const pm = svc("pluginManager"); await pm?.cancelInstall?.(requestId); } catch (err) { debug(`install: cancelInstall(${requestId}) fail: ${String(err?.message ?? err)}`); }
+		}
+		let hardTimer = null;
+		const settled = await Promise.race([
+			promise.then((value) => ({ value }), (error) => ({ error })),
+			new Promise((resolve) => { hardTimer = setTimeout(() => resolve({ pending: true }), 15000); })
+		]);
+		if (hardTimer) clearTimeout(hardTimer);
+		if (settled.pending) {
+			op.pendingOperation = { label, at: Date.now() };
+			return { timedOut: true, pending: true, durationMs: Date.now() - startedAt };
+		}
+		return { timedOut: true, value: settled.value, error: settled.error, durationMs: Date.now() - startedAt };
+	}
+
+	/** 验证目标包处于期望版本/启用/加载态（listBundles + listPlugins；HMR 激活给少量轮询）。 */
+	async function verifyInstalledState(target, { expectedVersion = null, expectedEnabled = null, deadline = 0, attempts = 10 } = {}) {
+		const pm = svc("pluginManager");
+		let last = null;
+		for (let i = 0; i < attempts; i++) {
+			if (i > 0 && deadline && Date.now() > deadline) break;
+			try {
+				const [bundles, plugins] = await Promise.all([
+					pm.listBundles({ names: [target] }),
+					pm.listPlugins()
+				]);
+				const info = (Array.isArray(bundles) ? bundles : []).find((b) => b?.name === target) ?? null;
+				const rows = Array.isArray(info?.rows) ? info.rows : [];
+				const rowEntryIds = rows.map((r) => r?.entryId).filter(Boolean);
+				const entries = Array.isArray(plugins) ? plugins : [];
+				const matching = rowEntryIds.length ? entries.filter((p) => rowEntryIds.includes(p.entryId)) : [];
+				// 启用中的 bundle 可能有按平台/条件禁用的行；至少一行带 entryId 且所有带 entryId 的行 active 即视为加载。
+				const rowsLoaded = rows.length === 0 ? null : rowEntryIds.length > 0;
+				const pluginsActive = rows.length === 0 ? null : (matching.length > 0 && matching.every((p) => p.enabled === true && p.fiberPhase === "active" && !p.diagnostic));
+				const versionOk = !expectedVersion || info?.version === expectedVersion;
+				const enabledOk = expectedEnabled === null || expectedEnabled === undefined || info?.enabled === expectedEnabled;
+				const wantLoaded = expectedEnabled !== false;
+				const loadedOk = wantLoaded ? (rowsLoaded === null ? !info?.error : (rowsLoaded === true && pluginsActive === true)) : true;
+				const ok = Boolean(info && info.installed !== false && !info.error && versionOk && enabledOk && loadedOk);
+				last = {
+					ok, attempts: i + 1,
+					setup: {
+						name: target, found: Boolean(info), installed: info?.installed === true, enabled: info?.enabled ?? null,
+						version: info?.version ?? null, availability: info?.availability ?? null,
+						error: info?.error ? toErrorInfo(info.error) : null,
+						rows: rows.map((r) => ({ rowId: r?.rowId ?? null, moduleName: r?.moduleName ?? null, entryId: r?.entryId ?? null })),
+						rowsLoaded, pluginsActive,
+						matching: matching.map((p) => ({ entryId: p.entryId, enabled: p.enabled, fiberPhase: p.fiberPhase, diagnostic: p.diagnostic ?? null }))
+					}
+				};
+				if (ok) return last;
+			} catch (err) {
+				last = { ok: false, attempts: i + 1, error: toErrorInfo(err) };
+			}
+			if (i + 1 < attempts) await waitMs(250);
+		}
+		return last ?? { ok: false, attempts: 0, error: { code: "verify-failed", message: "验证未取得读数" } };
+	}
+
+	/** 验证新包已不在位（新装失败/回滚用）。 */
+	async function verifyAbsentState(target) {
+		const pm = svc("pluginManager");
+		try {
+			const bundles = await pm.listBundles({ names: [target] });
+			const info = (Array.isArray(bundles) ? bundles : []).find((b) => b?.name === target) ?? null;
+			let pluginActive = false;
+			try {
+				const plugins = await pm.listPlugins();
+				pluginActive = (Array.isArray(plugins) ? plugins : []).some((p) => p?.moduleName === target && p?.fiberPhase === "active");
+			} catch { /* ignore */ }
+			return {
+				ok: info?.installed !== true && !pluginActive,
+				installed: info?.installed === true,
+				pluginActive,
+				info: info ? { name: info.name, installed: info.installed === true, enabled: info.enabled === true, version: info.version ?? null } : null
+			};
+		} catch (err) {
+			return { ok: false, error: toErrorInfo(err) };
+		}
+	}
+
+	/** 回滚：升级回到旧版（优先 rollback/source/from+target@from）；新装确保新包不在位。幂等。 */
+	async function rollbackTarget(op, { deadline = null } = {}) {
+		const pm = svc("pluginManager");
+		const target = op.target ?? op.plan?.targetName ?? null;
+		const from = op.from ?? null;
+		const enabled = op.enabled !== false;
+		const rbDeadline = deadline ?? (Date.now() + 60000);
+		const rbRequestId = `gr-install-rb-${op.operationId}`;
+		if (!Array.isArray(op.rollbackOps)) op.rollbackOps = [];
+		const pushOp = (entry) => { op.rollbackOps.push(entry); };
+		if (op.plan?.mode === "fresh") {
+			const name = op.plan.targetName ?? op.target ?? op.pluginManager?.result?.bundle ?? null;
+			if (!name) {
+				try {
+					const snap = await captureProfileSnapshot(pm);
+					if (op.profileHash && snap.hash === op.profileHash) return { ok: true, action: "none", note: "profile 未变化" };
+				} catch { /* ignore */ }
+				return { ok: false, error: { code: "rollback-failed", message: "新装失败但无法确认包名，不能验证/移除新包" } };
+			}
+			try {
+				const cur = await pm.listBundles({ names: [name] });
+				const info = (Array.isArray(cur) ? cur : []).find((b) => b?.name === name);
+				if (info?.installed === true) {
+					const rm = await runPmCall(op, "rollback-removeBundle", () => pm.removeBundle(name), { deadline: rbDeadline });
+					pushOp({ action: "removeBundle", target: name, ...summarizePmCall(rm) });
+					if (rm.timedOut || rm.error || rm.value?.application !== "applied") {
+						return { ok: false, error: { code: "rollback-failed", message: `移除新装包 ${name} 失败: ${rm.error?.message ?? rm.value?.application ?? "timeout"}` } };
+					}
+				}
+			} catch (err) { return { ok: false, error: toErrorInfo(err) }; }
+			const absent = await verifyAbsentState(name);
+			return { ok: absent.ok === true, action: "remove", verify: absent };
+		}
+		// 升级：先确认旧版是否已在位且加载正常（updateBundle.restore 成功时通常命中）。
+		const sameVersionLocal = op.plan?.mode === "local" && (op.to === null || op.to === from);
+		if (target && from && !sameVersionLocal) {
+			try {
+				const cur = await verifyInstalledState(target, { expectedVersion: from, expectedEnabled: enabled, attempts: 2 });
+				if (cur?.ok === true) return { ok: true, action: "none", verify: cur };
+			} catch { /* ignore */ }
+		}
+		let oldSpec = null;
+		if (op.plan?.mode === "local") oldSpec = op.plan.oldSpec ?? op.request.rollback ?? null;
+		else if (op.plan?.mode === "updateBundle") {
+			if (op.plan.updateKind === "registry") oldSpec = from ? `${target}@${from}` : null;
+			else oldSpec = op.fromSource ?? null;
+		}
+		if (target) {
+			try {
+				const cur = await pm.listBundles({ names: [target] });
+				const info = (Array.isArray(cur) ? cur : []).find((b) => b?.name === target);
+				if (info?.installed === true) {
+					const rm = await runPmCall(op, "rollback-removeBundle", () => pm.removeBundle(target), { deadline: rbDeadline });
+					pushOp({ action: "removeBundle", target, ...summarizePmCall(rm) });
+					if (rm.timedOut || rm.error || rm.value?.application !== "applied") {
+						return { ok: false, error: { code: "rollback-failed", message: `移除当前版本 ${target} 失败: ${rm.error?.message ?? rm.value?.application ?? "timeout"}` } };
+					}
+				}
+			} catch (err) { return { ok: false, error: toErrorInfo(err) }; }
+		}
+		if (!oldSpec) return { ok: false, error: { code: "rollback-failed", message: "缺少旧包规格，无法回滚" } };
+		const opts = { enabled, requestId: rbRequestId };
+		if (from && target) opts.expected = { name: target, version: from };
+		let inst;
+		try { inst = await runPmCall(op, "rollback-installBundle", () => pm.installBundle(oldSpec, opts), { deadline: rbDeadline, requestId: rbRequestId }); }
+		catch (err) { return { ok: false, error: toErrorInfo(err) }; }
+		pushOp({ action: "installBundle", target, role: "rollback", ...summarizePmCall(inst) });
+		if (inst.timedOut || inst.error || inst.value?.application !== "applied") {
+			return { ok: false, error: { code: "rollback-failed", message: `重装旧版 ${target} 失败: ${inst.error?.message ?? inst.value?.application ?? "timeout"}` } };
+		}
+		const verify = await verifyInstalledState(target, { expectedVersion: from, expectedEnabled: enabled, deadline: rbDeadline });
+		return { ok: verify?.ok === true, action: "reinstall", verify };
+	}
+
+	/** 应用安装计划（只做 pluginManager 调用；失败即 throw，由外层 handleApplyFailure 统一回滚）。 */
+	async function applyInstallPlan(op, pm, { applyDeadline, totalDeadline }) {
+		const req = op.request;
+		const plan = op.plan;
+		const deadline = Math.min(applyDeadline, totalDeadline);
+		const target = op.target ?? plan.targetName ?? null;
+		const enabled = op.enabled !== false;
+		const requestId = `gr-install-${op.operationId}`;
+		op.requestId = requestId;
+		const check = () => {
+			if (op.cancelRequested) throw installError("cancelled", "安装已按请求取消");
+			if (Date.now() >= totalDeadline) throw installError("total-timeout", `安装总超时（${op.timeouts.totalTimeoutMs}ms）`);
+		};
+		if (plan.mode === "updateBundle") {
+			const opts = { requestId };
+			if (plan.updateKind === "git") opts.spec = plan.spec;
+			else if (plan.updateKind === "registry" && plan.registry) opts.registry = plan.registry;
+			const call = await runPmCall(op, "updateBundle", () => pm.updateBundle(target, plan.to, opts), { deadline, requestId });
+			op.pluginManager = { method: "updateBundle", name: target, version: plan.to, updateKind: plan.updateKind, timedOut: call.timedOut === true, pending: call.pending === true, result: sanitizeUpdateResult(call.value), error: call.error ? toErrorInfo(call.error) : null };
+			if (call.timedOut) throw installError(call.pending ? "install-timeout-pending" : (Date.now() >= totalDeadline ? "total-timeout" : "install-timeout"), `pluginManager.updateBundle 超时（installTimeoutMs=${op.timeouts.installTimeoutMs}）`);
+			if (call.error) throw installError("install-failed", `updateBundle 异常: ${toErrorInfo(call.error).message}`);
+			const upd = call.value;
+			if (!upd || typeof upd !== "object") throw installError("install-failed", "updateBundle 未返回结果");
+			if (upd.step !== "install" || upd.result?.application !== "applied") {
+				const msg = pmErrorFromUpdate(op, upd);
+				throw installError(msg.code, msg.message);
+			}
+			if (Array.isArray(upd.result?.pendingBuilds) && upd.result.pendingBuilds.length) throw installError("needs-approval", `updateBundle 需要批准构建脚本（pendingBuilds=${upd.result.pendingBuilds.join(", ")}）`);
+			op.to = plan.to;
+			check();
+			return;
+		}
+		if (plan.mode === "local") {
+			const rm = await runPmCall(op, "removeBundle", () => pm.removeBundle(target), { deadline });
+			op.pluginManager = { method: "remove+/install", name: target, remove: summarizePmCall(rm) };
+			if (rm.timedOut) throw installError(rm.pending ? "install-timeout-pending" : (Date.now() >= totalDeadline ? "total-timeout" : "install-timeout"), `pluginManager.removeBundle 超时（installTimeoutMs=${op.timeouts.installTimeoutMs}）`);
+			if (rm.error || rm.value?.application !== "applied") {
+				const e = rm.error ? toErrorInfo(rm.error) : (rm.value?.error ? toErrorInfo(rm.value.error) : null);
+				throw installError(e?.code === "cancelled" ? "cancelled" : "install-failed", `removeBundle(${target}) 失败: ${e?.message ?? rm.value?.application ?? "unknown"}`);
+			}
+			check();
+			const instOpts = { enabled, requestId };
+			if (plan.expected) instOpts.expected = plan.expected;
+			const inst = await runPmCall(op, "installBundle", () => pm.installBundle(plan.newSpec, instOpts), { deadline, requestId });
+			op.pluginManager.install = summarizePmCall(inst);
+			if (inst.timedOut) throw installError(inst.pending ? "install-timeout-pending" : (Date.now() >= totalDeadline ? "total-timeout" : "install-timeout"), `pluginManager.installBundle 超时（installTimeoutMs=${op.timeouts.installTimeoutMs}）`);
+			if (inst.error) throw installError("install-failed", `installBundle 异常: ${toErrorInfo(inst.error).message}`);
+			const res = inst.value;
+			if (!res || res.application !== "applied") {
+				const msg = pmErrorFromResult(`installBundle(${req.package})`, res);
+				throw installError(msg.code, msg.message);
+			}
+			if (Array.isArray(res.pendingBuilds) && res.pendingBuilds.length) throw installError("needs-approval", `installBundle 需要批准构建脚本（pendingBuilds=${res.pendingBuilds.join(", ")}）`);
+			op.to = op.to ?? res.version ?? null;
+			check();
+			return;
+		}
+		if (plan.mode === "fresh") {
+			const instOpts = { enabled: true, requestId };
+			if (plan.expected) instOpts.expected = plan.expected;
+			if (plan.registry) instOpts.registry = plan.registry;
+			const inst = await runPmCall(op, "installBundle", () => pm.installBundle(req.package, instOpts), { deadline, requestId });
+			op.pluginManager = { method: "installBundle", name: plan.targetName ?? op.target ?? null, request: sanitizeRequestForJournal(req), result: sanitizeChangeResult(inst.value), error: inst.error ? toErrorInfo(inst.error) : null, timedOut: inst.timedOut === true, pending: inst.pending === true };
+			if (inst.timedOut) throw installError(inst.pending ? "install-timeout-pending" : (Date.now() >= totalDeadline ? "total-timeout" : "install-timeout"), `pluginManager.installBundle 超时（installTimeoutMs=${op.timeouts.installTimeoutMs}）`);
+			if (inst.error) throw installError("install-failed", `installBundle 异常: ${toErrorInfo(inst.error).message}`);
+			const res = inst.value;
+			if (!res || res.application !== "applied") {
+				const msg = pmErrorFromResult(`installBundle(${req.package})`, res);
+				throw installError(msg.code, msg.message);
+			}
+			if (Array.isArray(res.pendingBuilds) && res.pendingBuilds.length) throw installError("needs-approval", `installBundle 需要批准构建脚本（pendingBuilds=${res.pendingBuilds.join(", ")}）`);
+			op.target = op.target ?? plan.targetName ?? res.bundle ?? null;
+			op.to = op.to ?? res.version ?? null;
+			op.enabled = true;
+			check();
+			return;
+		}
+		throw installError("internal", `未知安装计划 ${plan.mode}`);
+	}
+
+	/** 计算 before/after 全局与热会话指纹差异（affectedWarmSessions）。 */
+	function evaluateInstallFingerprints(op) {
+		const before = op.beforeFp ?? null;
+		const after = op.afterFp ?? null;
+		const beforeGlobal = before?.global ?? null;
+		const afterGlobal = after?.global ?? null;
+		const compare = compareFingerprints(beforeGlobal, afterGlobal);
+		const beforeSessions = new Map((before?.sessions ?? []).map((s) => [String(s.sessionId), s.fingerprint]));
+		const afterSessions = new Map((after?.sessions ?? []).map((s) => [String(s.sessionId), s.fingerprint]));
+		const details = [];
+		const affected = [];
+		let unchanged = 0; let unknownSessions = 0; let ended = 0;
+		let toolChangedSessions = 0; let promptChangedSessions = 0; let modelChangedSessions = 0;
+		for (const [sid, bfp] of beforeSessions) {
+			const afp = afterSessions.get(sid) ?? null;
+			if (!afp) {
+				ended++;
+				details.push({ sessionId: sid, ended: true, changed: null, toolSetChanged: null, promptChanged: null, modelChanged: null, hashBefore: bfp?.hash ?? null, hashAfter: null, beforeToolCount: bfp?.toolCount ?? null, afterToolCount: null, beforeModel: bfp?.model ?? null, afterModel: null });
+				continue;
+			}
+			const c = compareFingerprints(bfp, afp);
+			if (c.changed === true) affected.push(sid);
+			else if (c.changed === false) unchanged++;
+			else unknownSessions++;
+			if (c.toolSetChanged === true) toolChangedSessions++;
+			if (c.promptChanged === true) promptChangedSessions++;
+			if (c.modelChanged === true) modelChangedSessions++;
+			details.push({
+				sessionId: sid, changed: c.changed, toolSetChanged: c.toolSetChanged, promptChanged: c.promptChanged, modelChanged: c.modelChanged,
+				hashBefore: c.hashBefore, hashAfter: c.hashAfter,
+				beforeToolCount: bfp?.toolCount ?? null, afterToolCount: afp?.toolCount ?? null,
+				beforeModel: bfp?.model ?? null, afterModel: afp?.model ?? null
+			});
+		}
+		const knownDetails = details.filter((d) => !d.ended);
+		// 会话级 anyTrue 必须压过全局值：agent 作用域工具/提示变化可能不在全局 assemble 里。
+		const merge = (globalValue, anyTrue, allKnownFalse) => (anyTrue ? true : ((globalValue !== null && globalValue !== undefined) ? globalValue : (allKnownFalse ? false : null)));
+		const toolSetChanged = merge(compare.toolSetChanged, toolChangedSessions > 0, knownDetails.length > 0 && knownDetails.every((d) => d.toolSetChanged === false));
+		const promptChanged = merge(compare.promptChanged, promptChangedSessions > 0, knownDetails.length > 0 && knownDetails.every((d) => d.promptChanged === false));
+		const modelChanged = merge(compare.modelChanged, modelChangedSessions > 0, knownDetails.length > 0 && knownDetails.every((d) => d.modelChanged === false));
+		let changed;
+		if (affected.length > 0) changed = true;
+		else if (unknownSessions > 0) changed = null;
+		else if (compare.changed !== null && compare.changed !== undefined) changed = compare.changed;
+		else if (knownDetails.length > 0) changed = false;
+		else changed = null;
+		const sessionsSummary = {
+			total: beforeSessions.size, checked: beforeSessions.size - ended, affected: affected.length, unchanged, unknown: unknownSessions, ended,
+			newSessions: [...afterSessions.keys()].filter((sid) => !beforeSessions.has(sid)).length,
+			toolChanged: toolChangedSessions, promptChanged: promptChangedSessions, modelChanged: modelChangedSessions
+		};
+		return {
+			fingerprint: {
+				status: (beforeGlobal?.hash && afterGlobal?.hash) ? "ok" : "unknown",
+				before: fingerprintSummary(beforeGlobal), after: fingerprintSummary(afterGlobal),
+				compare: { changed: compare.changed, toolSetChanged: compare.toolSetChanged, promptChanged: compare.promptChanged, modelChanged: compare.modelChanged, hashBefore: compare.hashBefore, hashAfter: compare.hashAfter },
+				changed, toolSetChanged, promptChanged, modelChanged,
+				required: op.request.requireSameFingerprint === true,
+				scope: op.fingerprintScope ?? before?.scope ?? null,
+				sessions: sessionsSummary
+			},
+			affected, sessionsSummary, details
+		};
+	}
+
+	function setNotAppliedFingerprint(op) {
+		const g = op.beforePreflightFp?.global ?? op.beforeFp?.global ?? null;
+		const summary = fingerprintSummary(g);
+		const known = Boolean(g?.hash);
+		const compare = { changed: known ? false : null, toolSetChanged: known ? false : null, promptChanged: known ? false : null, modelChanged: known ? false : null, hashBefore: g?.hash ?? null, hashAfter: g?.hash ?? null };
+		const total = Array.isArray(op.warmBrief) ? op.warmBrief.length : 0;
+		const sessions = { total, checked: 0, affected: 0, unchanged: 0, unknown: 0, ended: 0, newSessions: 0, toolChanged: 0, promptChanged: 0, modelChanged: 0 };
+		op.fingerprint = {
+			status: known ? "not-applied" : "unknown",
+			before: summary, after: summary, compare,
+			changed: compare.changed, toolSetChanged: compare.toolSetChanged, promptChanged: compare.promptChanged, modelChanged: compare.modelChanged,
+			required: op.request.requireSameFingerprint === true, scope: op.fingerprintScope ?? op.beforePreflightFp?.scope ?? null, sessions
+		};
+		op.affectedWarmSessions = [];
+		op.warmSessions = sessions;
+		op.fingerprintDetails = [];
+	}
+
+	function describeFingerprintChanges(fp) {
+		const parts = [];
+		if (fp.toolSetChanged === true) parts.push("工具表变化");
+		if (fp.promptChanged === true) parts.push("系统提示变化");
+		if (fp.modelChanged === true) parts.push("模型变化");
+		if (fp.sessions?.affected) parts.push(`受影响热会话 ${fp.sessions.affected} 个`);
+		if (fp.sessions?.unknown) parts.push(`未知热会话 ${fp.sessions.unknown} 个`);
+		return parts.length ? parts.join("、") : "指纹不同";
+	}
+
+	async function resolveInstallPlan(op, pm) {
+		const req = op.request;
+		const cwd = process.cwd();
+		const meta = readPackageMeta(req.package, cwd);
+		if (!meta.ok) throw installError(meta.kind === "local-missing" ? "local-missing" : "invalid-spec", meta.error ?? "无法读取 package 元数据");
+		if (req.target) {
+			const pre = selfCheck({ target: req.target, packageSpec: req.package, meta, targetBundle: null });
+			if (pre.self) throw installError("self-install", `拒绝：${pre.reason}；GR 自身升级走重启`);
+			let targetBundle = null;
+			try {
+				const list = await pm.listBundles({ names: [req.target] });
+				targetBundle = (Array.isArray(list) ? list : []).find((b) => b?.name === req.target) ?? null;
+			} catch (err) { throw installError("plugin-manager-error", `读取已装包 ${req.target} 失败: ${toErrorInfo(err).message}`); }
+			if (!targetBundle || targetBundle.installed !== true) throw installError("target-not-installed", `target ${req.target} 未安装或不可管理`);
+			if (targetBundle.removable === false) throw installError("not-removable", `target ${req.target} 不可移除/更新（readOnlyReason=${targetBundle.readOnlyReason ?? "unknown"}）`);
+			const sc = selfCheck({ target: req.target, packageSpec: req.package, meta, targetBundle });
+			if (sc.self) throw installError("self-install", `拒绝：${sc.reason}；GR 自身升级走重启`);
+			op.kind = "upgrade"; op.target = req.target;
+			op.from = targetBundle.version ?? null;
+			op.fromSource = typeof targetBundle.source === "string" ? targetBundle.source : null;
+			op.enabled = targetBundle.enabled !== false;
+			const updateMode = targetBundle.update;
+			if (updateMode === "registry") {
+				if (meta.kind !== "registry") throw installError("package-mismatch", `target ${req.target} 是 registry 更新目标，package 必须是 registry spec（当前 ${meta.kind}）`);
+				if (meta.name && meta.name !== req.target) throw installError("package-mismatch", `package 解析出的包名 ${meta.name} 与 target ${req.target} 不一致`);
+				const to = req.version || meta.version || null;
+				if (!to) throw installError("version-required", "registry 升级必须提供 --version（或 package 带版本）");
+				op.to = to;
+				op.plan = { mode: "updateBundle", updateKind: "registry", to, spec: null, registry: req.registry ?? null };
+				return;
+			}
+			if (updateMode === "git") {
+				if (meta.kind !== "git") throw installError("package-mismatch", `target ${req.target} 是 git 更新目标，package 必须是 git spec（当前 ${meta.kind}）`);
+				if (!req.version) throw installError("version-required", "git 升级必须提供 --version（宿主 updateBundle 要求目标版本高于已装版本，另用 package 传固定 40 位 commit 的 git spec）");
+				op.to = req.version;
+				op.plan = { mode: "updateBundle", updateKind: "git", to: req.version, spec: req.package };
+				return;
+			}
+			if (meta.kind !== "local-tarball" && meta.kind !== "local-dir") {
+				throw installError("package-not-local", `target ${req.target} 不是 registry/git 可更新来源；本地 tgz 升级请把 package 指向本地 tgz/目录并提供 --rollback（当前 ${meta.kind}）`);
+			}
+			if (!req.rollback) throw installError("rollback-required", "本地 tgz 升级必须提供 --rollback（旧 tgz/旧 spec）；否则无法回滚");
+			if (meta.name && meta.name !== req.target) throw installError("package-mismatch", `待安装包名 ${meta.name} 与 target ${req.target} 不一致`);
+			const rbMeta = readPackageMeta(req.rollback, cwd);
+			if (!rbMeta.ok) throw installError("bad-rollback", `rollback 不可读: ${rbMeta.error ?? "unknown"}`);
+			if (rbMeta.name && rbMeta.name !== req.target) throw installError("bad-rollback", `rollback 包名 ${rbMeta.name} 与 target ${req.target} 不一致`);
+			op.to = meta.version ?? null;
+			op.plan = {
+				mode: "local", newSpec: req.package, oldSpec: req.rollback, targetName: req.target,
+				expected: (meta.name && meta.version) ? { name: meta.name, version: meta.version } : undefined,
+				rollbackExpected: (rbMeta.name && rbMeta.version) ? { name: rbMeta.name, version: rbMeta.version } : undefined
+			};
+			return;
+		}
+		// 新装
+		op.kind = "install"; op.enabled = true;
+		if (meta.name) {
+			// 先判自装，再判已安装：GR 已装时 fresh 自装必须报 self-install，而不是 already-installed。
+			const scPre = selfCheck({ target: null, packageSpec: req.package, meta, targetBundle: null });
+			if (scPre.self) throw installError("self-install", `拒绝：${scPre.reason}；请先用重启升级 GR 自身`);
+			let existingInfo = null;
+			try {
+				const list = await pm.listBundles({ names: [meta.name] });
+				existingInfo = (Array.isArray(list) ? list : []).find((b) => b?.name === meta.name) ?? null;
+			} catch { /* ignore */ }
+			if (existingInfo && (existingInfo.installed === true || existingInfo.availability === "installation")) {
+				throw installError("already-installed", `包 ${meta.name} 已安装（或由宿主安装提供）；升级请用 --target`);
+			}
+			const sc = selfCheck({ target: null, packageSpec: req.package, meta, targetBundle: existingInfo ?? null });
+			if (sc.self) throw installError("self-install", `拒绝：${sc.reason}；请先用重启升级 GR 自身`);
+			op.target = meta.name;
+			op.to = meta.version ?? req.version ?? null;
+			op.plan = { mode: "fresh", targetName: meta.name, expected: (meta.name && (meta.version ?? req.version)) ? { name: meta.name, version: meta.version ?? req.version } : undefined };
+			if (meta.kind === "registry" && req.registry) op.plan.registry = req.registry;
+			return;
+		}
+		const sc = selfCheck({ target: null, packageSpec: req.package, meta, targetBundle: null });
+		if (sc.self) throw installError("self-install", `拒绝：${sc.reason}；请先用重启升级 GR 自身`);
+		op.target = null;
+		op.to = req.version ?? null;
+		op.plan = { mode: "fresh", targetName: null, expected: undefined };
+	}
+
+	function createInstallOp(req, settings) {
+		const startedAt = Date.now();
+		const operationId = `gi-${startedAt.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+		const pick = (reqVal, settingVal, fallback) => {
+			const v = reqVal ?? settingVal ?? fallback;
+			return Math.max(1000, Math.min(60 * 60 * 1000, Math.round(Number(v)) || fallback));
+		};
+		const timeouts = {
+			drainTimeoutMs: pick(req.drainTimeoutMs, settings.installDrainTimeoutMs, DEFAULT_INSTALL_TIMEOUTS.drainTimeoutMs),
+			installTimeoutMs: pick(req.installTimeoutMs, settings.installTimeoutMs, DEFAULT_INSTALL_TIMEOUTS.installTimeoutMs),
+			totalTimeoutMs: pick(req.totalTimeoutMs, settings.installTotalTimeoutMs, DEFAULT_INSTALL_TIMEOUTS.totalTimeoutMs)
+		};
+		const op = {
+			operationId, startedAt, kind: req.target ? "upgrade" : "install", phase: INSTALL_PHASE.PREFLIGHT, phaseAt: { preflight: startedAt },
+			request: req, target: req.target ?? null, from: null, to: null, enabled: true, plan: null, fromSource: null,
+			timeouts, settings: { installEnabled: settings.installEnabled !== false },
+			ok: null, applied: false, rolledBack: false, rollbackFailed: false, error: null,
+			enteredApply: false, holdAll: false, cancelRequested: false,
+			profileHash: null, profileRows: null,
+			beforePreflightFp: null, beforeFp: null, afterFp: null,
+			fingerprint: null, fingerprintDetails: null, affectedWarmSessions: [], warmSessions: null, warmBrief: [],
+			pluginManager: null, rollback: null, rollbackOps: [], verify: null,
+			auxAtQuiesce: null, quiesceGraceExpired: false, pendingOperation: null, heldSummary: null,
+			releasedAt: null, finishedAt: null, journal: null
+		};
+		op.journal = buildInstallJournalBase(op, readInstallJournal());
+		return op;
+	}
+
+	function buildInstallJournalBase(op, prev) {
+		const history = [];
+		if (Array.isArray(prev?.history)) for (const h of prev.history) history.push(h);
+		if (prev && prev.operationId) {
+			const s = installJournalSummary(prev);
+			if (s) history.push(s);
+		}
+		return {
+			schema: INSTALL_JOURNAL_SCHEMA, operationId: op.operationId, at: op.startedAt, updatedAt: op.startedAt,
+			phase: op.phase, request: sanitizeRequestForJournal(op.request), timeouts: op.timeouts,
+			kind: op.kind, target: op.target, from: op.from, to: op.to, ok: null,
+			applied: false, rolledBack: false, rollbackFailed: false, error: null, releasedAt: null,
+			history: history.slice(-MAX_INSTALL_HISTORY)
+		};
+	}
+
+	function syncInstallJournal(op) {
+		const j = op.journal;
+		if (!j) return;
+		j.phase = op.phase;
+		j.updatedAt = Date.now();
+		j.startedAt = op.startedAt;
+		j.kind = op.kind;
+		j.target = op.target;
+		j.from = op.from;
+		j.to = op.to;
+		j.ok = typeof op.ok === "boolean" ? op.ok : null;
+		j.applied = op.applied === true;
+		j.rolledBack = op.rolledBack === true;
+		j.rollbackFailed = op.rollbackFailed === true;
+		j.error = op.error ?? null;
+		j.releasedAt = op.releasedAt ?? null;
+		j.durationMs = op.finishedAt ? op.finishedAt - op.startedAt : null;
+		j.phaseAt = op.phaseAt;
+		j.holdAll = op.holdAll === true;
+		j.request = sanitizeRequestForJournal(op.request);
+		j.timeouts = op.timeouts;
+		j.plan = op.plan ? { mode: op.plan.mode ?? null, updateKind: op.plan.updateKind ?? null, targetName: op.plan.targetName ?? null, hasExpected: Boolean(op.plan.expected), hasRollbackExpected: Boolean(op.plan.rollbackExpected) } : null;
+		j.profileHash = op.profileHash ?? null;
+		j.beforePreflightFingerprint = fingerprintSummary(op.beforePreflightFp?.global ?? op.beforeFp?.global ?? null);
+		j.beforeFingerprint = fingerprintSummary(op.beforeFp?.global ?? null);
+		j.afterFingerprint = fingerprintSummary(op.afterFp?.global ?? null);
+		j.fingerprint = op.fingerprint ?? null;
+		j.fingerprintDetails = op.fingerprintDetails ?? null;
+		j.fingerprintAttempt = op.fingerprintAttempt ?? null;
+		j.affectedWarmSessions = Array.isArray(op.affectedWarmSessions) ? op.affectedWarmSessions.slice() : [];
+		j.warmSessions = op.warmSessions ?? null;
+		j.warmBrief = Array.isArray(op.warmBrief) ? op.warmBrief : null;
+		j.pluginManager = op.pluginManager ?? null;
+		j.rollback = op.rollback ?? null;
+		j.rollbackOps = Array.isArray(op.rollbackOps) ? op.rollbackOps : [];
+		j.verify = op.verify ?? null;
+		j.aux = { atQuiesce: op.auxAtQuiesce ?? null, graceExpired: op.quiesceGraceExpired === true };
+		j.held = op.heldSummary ?? null;
+		j.heldRequests = op.heldSummary ?? null;
+		j.pendingOperation = op.pendingOperation ?? null;
+		j.timeout = op.timeout ?? null;
+	}
+	function flushInstallJournal(op) {
+		syncInstallJournal(op);
+		writeInstallJournal(op.journal);
+	}
+
+	function buildInstallResult(op) {
+		const fp = op.fingerprint ?? null;
+		return {
+			ok: op.ok === true,
+			operationId: op.operationId,
+			kind: op.kind,
+			target: op.target ?? null,
+			from: op.from ?? null,
+			to: op.to ?? null,
+			applied: op.applied === true,
+			rolledBack: op.rolledBack === true,
+			rollbackFailed: op.rollbackFailed === true,
+			toolSetChanged: fp && typeof fp.toolSetChanged === "boolean" ? fp.toolSetChanged : null,
+			fingerprint: fp,
+			fingerprintAttempt: op.fingerprintAttempt ?? null,
+			affectedWarmSessions: Array.isArray(op.affectedWarmSessions) ? op.affectedWarmSessions.slice() : [],
+			warmSessions: op.warmSessions ?? null,
+			error: op.error ?? null,
+			releasedAt: op.releasedAt ?? null,
+			durationMs: op.finishedAt ? op.finishedAt - op.startedAt : null,
+			phase: op.phase,
+			heldRequests: op.heldSummary ?? null,
+			journalPath: INSTALL_JOURNAL_FILE
+		};
+	}
+
+	/** 统一释放与收口：放行前记录还被挂住的请求，释放 gate，写最终 journal，清 installOp。失败也必走此路。 */
+	async function finalizeInstallRelease(op, finalPhase) {
+		try {
+			const held = gate && gate.operation === "install" ? [...gate.held.values()] : [];
+			const afterTools = op.fingerprint?.after?.toolsHash ?? null;
+			op.heldSummary = {
+				total: held.length,
+				loop: held.filter((h) => h.kind === "loop").length,
+				aux: held.filter((h) => h.kind === "aux").length,
+				staleToolTable: (afterTools && held.some((h) => h.kind === "loop")) ? held.filter((h) => h.kind === "loop" && h.toolsHash && h.toolsHash !== afterTools).length : null,
+				sessions: [...new Set(held.map((h) => h.sid).filter(Boolean))]
+			};
+		} catch { op.heldSummary = null; }
+		op.phase = INSTALL_PHASE.RELEASING;
+		op.phaseAt.releasing = Date.now();
+		op.holdAll = false;
+		op.releasedAt = Date.now();
+		flushInstallJournal(op);
+		try { if (gate && gate.operation === "install") releaseGate(false); } catch { /* ignore */ }
+		if (gate && gate.operation === "install") gate = null;
+		op.finishedAt = Date.now();
+		op.phase = finalPhase;
+		op.phaseAt[finalPhase] = Date.now();
+		if (finalPhase === INSTALL_PHASE.DONE) { op.ok = true; op.error = null; }
+		else {
+			op.ok = false;
+			if (!op.error) op.error = { code: finalPhase === INSTALL_PHASE.CANCELLED ? "cancelled" : "install-failed", message: finalPhase === INSTALL_PHASE.CANCELLED ? "安装已取消" : "安装失败", phase: finalPhase };
+		}
+		const result = buildInstallResult(op);
+		syncInstallJournal(op);
+		op.journal.finishedAt = op.finishedAt;
+		op.journal.result = result;
+		writeInstallJournal(op.journal);
+		if (installOp === op) installOp = null;
+		lastInstallResult = result;
+		op.pendingOperation = null;
+		debug(`install: finished op=${op.operationId} ok=${result.ok} applied=${result.applied} rolledBack=${result.rolledBack} rollbackFailed=${result.rollbackFailed} phase=${op.phase} held=${op.heldSummary?.total ?? 0}`);
+		return result;
+	}
+
+	async function handlePreApplyFailure(op, err) {
+		const info = normalizeInstallError(err);
+		op.error = { ...info, phase: op.phase };
+		op.ok = false; op.applied = false; op.rolledBack = false; op.rollbackFailed = false;
+		setNotAppliedFingerprint(op);
+		flushInstallJournal(op);
+		return await finalizeInstallRelease(op, info.code === "cancelled" ? INSTALL_PHASE.CANCELLED : INSTALL_PHASE.FAILED);
+	}
+
+	async function handleApplyFailure(op, err) {
+		const info = normalizeInstallError(err);
+		op.error = { ...info, phase: op.phase };
+		op.ok = false; op.applied = false;
+		if (op.pendingOperation) {
+			op.rollbackFailed = true; op.rolledBack = false;
+			op.rollback = { ok: false, skipped: true, error: { code: "rollback-failed", message: "pluginManager 后台操作未在宽限内收口，未再并发发起回滚；已 fail-loud 并释放" } };
+			op.error = { ...op.error, code: "rollback-failed", message: `${info.message}；且 pluginManager 后台操作仍未收口，无法确认回滚`, previousCode: info.code };
+		} else {
+			op.phase = INSTALL_PHASE.ROLLING_BACK;
+			op.phaseAt.rollingBack = Date.now();
+			flushInstallJournal(op);
+			let rb;
+			try { rb = await rollbackTarget(op, { deadline: Math.max(Date.now() + 5000, op.startedAt + op.timeouts.totalTimeoutMs + 30000) }); }
+			catch (e) { rb = { ok: false, error: toErrorInfo(e) }; }
+			op.rollback = rb;
+			op.rolledBack = rb?.ok === true;
+			op.rollbackFailed = rb?.ok !== true;
+			if (!op.rolledBack) {
+				const rbMsg = rb?.error?.message ?? rb?.verify?.error?.message ?? "未确认旧状态";
+				op.error = { ...op.error, code: "rollback-failed", message: `${info.message}；回滚失败：${rbMsg}；已释放，请人工核对`, previousCode: info.code };
+			}
+		}
+		try { op.afterFp = await captureInstallFingerprints({ includeSessions: true, referenceSessionId: op.referenceSessionId ?? null }); } catch (e) { debug(`install: after fingerprint capture fail: ${String(e?.message ?? e)}`); }
+		const ev = evaluateInstallFingerprints(op);
+		op.fingerprint = ev.fingerprint;
+		op.fingerprintDetails = ev.details;
+		op.affectedWarmSessions = ev.affected;
+		op.warmSessions = ev.sessionsSummary;
+		flushInstallJournal(op);
+		return await finalizeInstallRelease(op, (info.code === "cancelled" && op.rolledBack) ? INSTALL_PHASE.CANCELLED : INSTALL_PHASE.FAILED);
+	}
+
+	async function runInstallBody(op, pm) {
+		const req = op.request;
+		const totalDeadline = op.startedAt + op.timeouts.totalTimeoutMs;
+		const checkAbort = (where) => {
+			if (op.cancelRequested) throw installError("cancelled", `安装已按请求取消（${where}）`);
+			if (Date.now() >= totalDeadline) throw installError("total-timeout", `安装总超时（${op.timeouts.totalTimeoutMs}ms，${where}）`);
+		};
+		// 1) preflight
+		await resolveInstallPlan(op, pm);
+		op.profile = await captureProfileSnapshot(pm);
+		op.profileHash = op.profile.hash;
+		op.profileRows = op.profile.rows;
+		op.beforePreflightFp = await captureInstallFingerprints({ includeSessions: false, referenceSessionId: op.request.invokedBySessionId ?? null });
+		op.warmBrief = installEligibleSessions().map(({ sid, active }) => ({ sessionId: sid, status: agentOf(sid)?.status ?? (active ? "active" : "idle") }));
+		op.phaseAt.preflight = Date.now();
+		flushInstallJournal(op);
+		checkAbort("preflight");
+		// 2) drain：只挂 loop 请求（运行中祖先豁免），不 cancel、不杀 jobs。
+		op.phase = INSTALL_PHASE.DRAINING;
+		op.phaseAt.draining = Date.now();
+		op.drainStartedAt = op.phaseAt.draining;
+		op.holdAll = false;
+		flushInstallJournal(op);
+		const drainDeadline = Math.min(op.drainStartedAt + op.timeouts.drainTimeoutMs, totalDeadline);
+		let stable = 0;
+		let lastBusy = [];
+		for (;;) {
+			checkAbort("drain");
+			const busyNow = liveAgents().filter((a) => {
+				const sid = String(a?.id ?? "");
+				if (!sid) return false;
+				if (heldSessions(gate).has(sid)) return false;
+				if (a.status !== "idle") return true;
+				const t = a?.inbox?.nextTurn;
+				return Array.isArray(t) && t.length > 0;
+			});
+			lastBusy = busyNow;
+			if (Date.now() >= drainDeadline) {
+				const sids = busyNow.map((a) => String(a?.id ?? "").slice(-12));
+				if (Date.now() >= totalDeadline) throw installError("total-timeout", `安装总超时（${op.timeouts.totalTimeoutMs}ms，drain 阶段）`);
+				throw installError("drain-timeout", `等待会话收口超时（drainTimeoutMs=${op.timeouts.drainTimeoutMs}）：仍有 ${busyNow.length} 个会话未空闲/未挂起${sids.length ? `（${sids.join(",")}）` : ""}；已释放全部挂起请求，未改动插件`);
+			}
+			if (busyNow.length === 0) {
+				stable++;
+				if (stable >= 3) break;
+			} else stable = 0;
+			await waitMs(200);
+		}
+		op.drainConvergedAt = Date.now();
+		op.drainStable = stable;
+		debug(`install: drain converged after ${op.drainConvergedAt - op.drainStartedAt}ms held=${heldRequestCount(gate)}`);
+		// 3) quiesce：holdAll（含 aux 与新会话）；等 in-flight aux 归零或 3s 宽限。
+		op.phase = INSTALL_PHASE.QUIESCING;
+		op.phaseAt.quiescing = Date.now();
+		op.quiesceStartedAt = op.phaseAt.quiescing;
+		op.holdAll = true;
+		flushInstallJournal(op);
+		const graceDeadline = Math.min(op.quiesceStartedAt + QUIESCE_AUX_GRACE_MS, totalDeadline);
+		while (activeAux > 0 && Date.now() < graceDeadline) {
+			checkAbort("quiesce");
+			await waitMs(100);
+		}
+		op.auxAtQuiesce = activeAux;
+		op.quiesceGraceExpired = activeAux > 0;
+		if (op.quiesceGraceExpired) debug(`install: quiesce 宽限 ${QUIESCE_AUX_GRACE_MS}ms 后仍有 ${activeAux} 个 aux 在飞；继续安装并如实记录`);
+		checkAbort("quiesce");
+		op.phase = INSTALL_PHASE.QUIESCED;
+		op.phaseAt.quiesced = Date.now();
+		op.quiescedAt = op.phaseAt.quiesced;
+		flushInstallJournal(op);
+		// 4) applying 前复查 profile 未变；再采权威 before 指纹（此时无在飞 provider 请求）。
+		let profileNow;
+		try { profileNow = await captureProfileSnapshot(pm); } catch (err) { throw installError("plugin-manager-error", `复查 profile 失败: ${toErrorInfo(err).message}`); }
+		if (op.profileHash && profileNow.hash !== op.profileHash) throw installError("concurrent-change", "preflight 后 profile 状态已变化（可能并发安装了其它包）；已中止，未改动插件");
+		op.beforeFp = await captureInstallFingerprints({ includeSessions: true, referenceSessionId: op.request.invokedBySessionId ?? null });
+		op.referenceSessionId = op.beforeFp.reference?.sessionId ?? null;
+		op.fingerprintScope = op.beforeFp.scope ?? null;
+		op.warmSessions = { total: op.beforeFp.sessions.length, checked: op.beforeFp.sessions.length, affected: 0, unchanged: 0, unknown: 0, newSessions: 0, toolChanged: 0, promptChanged: 0, modelChanged: 0 };
+		op.enteredApply = true;
+		op.phase = INSTALL_PHASE.APPLYING;
+		op.phaseAt.applying = Date.now();
+		op.applyStartedAt = op.phaseAt.applying;
+		flushInstallJournal(op);
+		const applyDeadline = Math.min(op.applyStartedAt + op.timeouts.installTimeoutMs, totalDeadline);
+		checkAbort("apply");
+		// 5) 安装
+		await applyInstallPlan(op, pm, { applyDeadline, totalDeadline });
+		checkAbort("post-apply");
+		// 6) 验证
+		op.phase = INSTALL_PHASE.VERIFYING;
+		op.phaseAt.verifying = Date.now();
+		flushInstallJournal(op);
+		const targetName = op.target ?? op.plan?.targetName ?? op.pluginManager?.result?.bundle ?? null;
+		if (!targetName) throw installError("verify-failed", "安装完成但无法确定 target 包名，不能验证");
+		op.target = targetName;
+		const verify = await verifyInstalledState(targetName, { expectedVersion: op.to ?? null, expectedEnabled: op.enabled !== false, deadline: Math.min(applyDeadline, totalDeadline), attempts: 10 });
+		op.verify = verify;
+		if (!verify?.ok) {
+			const detail = verify?.error?.message ?? verify?.setup?.error?.message ?? `目标 ${targetName} 未处于预期版本/启用/加载状态（version=${verify?.setup?.version ?? "?"}，enabled=${verify?.setup?.enabled ?? "?"}，rowsLoaded=${verify?.setup?.rowsLoaded ?? "?"}，pluginsActive=${verify?.setup?.pluginsActive ?? "?"}）`;
+			throw installError("verify-failed", `安装后验证失败：${detail}`);
+		}
+		checkAbort("post-verify");
+		// 7) after 指纹与 requireSameFingerprint
+		op.afterFp = await captureInstallFingerprints({ includeSessions: true, referenceSessionId: op.referenceSessionId ?? null });
+		const ev = evaluateInstallFingerprints(op);
+		op.fingerprint = ev.fingerprint;
+		op.fingerprintDetails = ev.details;
+		op.affectedWarmSessions = ev.affected;
+		op.warmSessions = ev.sessionsSummary;
+		flushInstallJournal(op);
+		if (req.requireSameFingerprint === true) {
+			const unknown = (ev.fingerprint.changed === null) || (ev.sessionsSummary.unknown > 0);
+			if (unknown || ev.fingerprint.changed === true || ev.affected.length > 0) {
+				const why = unknown
+					? `指纹不可完整确认（changed=${String(ev.fingerprint.changed)}，unknownSessions=${ev.sessionsSummary.unknown}）`
+					: `指纹已变化（${describeFingerprintChanges(ev.fingerprint)}）`;
+				op.fingerprintAttempt = { changed: ev.fingerprint.changed, toolSetChanged: ev.fingerprint.toolSetChanged, promptChanged: ev.fingerprint.promptChanged, modelChanged: ev.fingerprint.modelChanged, affected: ev.affected, sessions: ev.sessionsSummary, before: ev.fingerprint.before, after: ev.fingerprint.after };
+				throw installError("fingerprint-changed", `requireSameFingerprint=true 且${why}；已回滚旧版`);
+			}
+		}
+		checkAbort("pre-release");
+		op.applied = true;
+		op.ok = true;
+		op.error = null;
+		return await finalizeInstallRelease(op, INSTALL_PHASE.DONE);
+	}
+
+	async function runInstall(input) {
+		const normalized = normalizeInstallRequest(input);
+		if (!normalized.ok) return installRejectedResult(normalized.error, input);
+		const req = normalized.request;
+		if (isInstallActive()) return installRejectedResult({ code: "busy", message: installBusyText() }, req);
+		if (intent || (gate && gate.operation === "restart")) {
+			return installRejectedResult({ code: "busy", message: `重启排程/重启执行进行中（相位 ${intent?.phase ?? "restart"}），不能启动安装；请先 /graceful-restart cancel 或等重启结束` }, req);
+		}
+		let settings;
+		try { settings = await readSettings(); } catch { settings = { ...SETTINGS_DEFAULTS }; }
+		if (settings.installEnabled === false) return installRejectedResult({ code: "disabled", message: "安装功能已关闭（settings.installEnabled=false）" }, req);
+		const pm = svc("pluginManager");
+		if (!pm || typeof pm.listBundles !== "function" || typeof pm.listPlugins !== "function" || typeof pm.installBundle !== "function" || typeof pm.updateBundle !== "function" || typeof pm.removeBundle !== "function") {
+			return installRejectedResult({ code: "plugin-manager-unavailable", message: "pluginManager 服务不可用（缺 listBundles/listPlugins/installBundle/updateBundle/removeBundle），无法安装" }, req);
+		}
+		const op = createInstallOp(req, settings);
+		installOp = op;
+		gate = newGate(false, "install");
+		let onAbort = null;
+		try {
+			onAbort = () => { if (installOp === op) { op.cancelRequested = true; debug(`install: request signal aborted op=${op.operationId}`); } };
+			if (req.signal?.aborted) op.cancelRequested = true;
+			else req.signal?.addEventListener?.("abort", onAbort, { once: true });
+			flushInstallJournal(op);
+			return await runInstallBody(op, pm);
+		} catch (err) {
+			if (op.releasedAt || INSTALL_FINAL_PHASES.has(op.phase)) return lastInstallResult ?? buildInstallResult(op);
+			if (op.enteredApply) return await handleApplyFailure(op, err);
+			return await handlePreApplyFailure(op, err);
+		} finally {
+			try { req.signal?.removeEventListener?.("abort", onAbort); } catch { /* ignore */ }
+		}
+	}
+
+	function installStatusSnapshot() {
+		if (isInstallActive()) {
+			const op = installOp;
+			return {
+				active: true, operationId: op.operationId, phase: op.phase, phaseText: installPhaseText(op.phase),
+				kind: op.kind, target: op.target ?? op.request?.target ?? null, from: op.from ?? null, to: op.to ?? null,
+				startedAt: op.startedAt, elapsedMs: Date.now() - op.startedAt,
+				holdAll: op.holdAll === true, heldSessions: heldSessions(gate).size, heldRequests: heldRequestCount(gate), activeAux,
+				cancelRequested: op.cancelRequested === true, requireSameFingerprint: op.request?.requireSameFingerprint === true
+			};
+		}
+		if (lastInstallResult) return { active: false, phase: lastInstallResult.phase ?? "idle", last: lastInstallResult };
+		const j = readInstallJournal();
+		if (j) {
+			return {
+				active: false, phase: j.phase ?? "idle",
+				last: {
+					operationId: j.operationId ?? null, phase: j.phase ?? null, ok: typeof j.ok === "boolean" ? j.ok : null,
+					kind: j.kind ?? null, target: j.target ?? null, from: j.from ?? null, to: j.to ?? null,
+					applied: j.applied === true, rolledBack: j.rolledBack === true, rollbackFailed: j.rollbackFailed === true,
+					error: j.error ?? null, affectedWarmSessions: Array.isArray(j.affectedWarmSessions) ? j.affectedWarmSessions : [],
+					at: j.updatedAt ?? j.at ?? null
+				}
+			};
+		}
+		return { active: false, phase: "idle", last: null };
+	}
+
+	function formatInstallResult(result) {
+		if (!result || !result.operationId) return `优雅安装未启动: ${result?.error?.code ?? "error"}: ${result?.error?.message ?? "unknown"}`;
+		const lines = [];
+		lines.push(`优雅安装${result.ok ? "成功" : "失败"}（${result.operationId}，${result.kind === "upgrade" ? "升级" : "新装"}${result.target ? `，target=${result.target}` : ""}）：${result.from ?? "-"} → ${result.to ?? "-"}；applied=${result.applied} rolledBack=${result.rolledBack} rollbackFailed=${result.rollbackFailed}；工具表变化=${result.toolSetChanged === null ? "unknown" : result.toolSetChanged}；受影响热会话=${result.affectedWarmSessions?.length ?? 0}`);
+		if (result.fingerprint) {
+			const f = result.fingerprint;
+			lines.push(`指纹: status=${f.status} changed=${f.changed === null ? "unknown" : f.changed} before=${f.before?.hash ? f.before.hash.slice(0, 12) : "unknown"} after=${f.after?.hash ? f.after.hash.slice(0, 12) : "unknown"} 热会话=${f.sessions?.checked ?? 0}/${f.sessions?.total ?? 0} affected=${f.sessions?.affected ?? 0} unknown=${f.sessions?.unknown ?? 0}`);
+		}
+		if (result.heldRequests) lines.push(`放行前挂起请求: total=${result.heldRequests.total} loop=${result.heldRequests.loop} aux=${result.heldRequests.aux} staleToolTable=${result.heldRequests.staleToolTable ?? "unknown"}`);
+		if (result.error) lines.push(`错误: ${result.error.code}: ${result.error.message}`);
+		lines.push(`journal: ${result.journalPath ?? INSTALL_JOURNAL_FILE}`);
+		return lines.join("\n");
+	}
+	function formatInstallStatus(status) {
+		if (status.active) {
+			return `优雅安装进行中（${status.operationId}，${status.phaseText}）：${status.kind}${status.target ? ` target=${status.target}` : ""}，已用 ${Math.round((status.elapsedMs ?? 0) / 1000)}s；holdAll=${status.holdAll} heldRequests=${status.heldRequests}（会话 ${status.heldSessions}）activeAux=${status.activeAux} cancelRequested=${status.cancelRequested}`;
+		}
+		if (status.last) {
+			const l = status.last;
+			return `没有进行中的优雅安装；最近一次 ${l.operationId ?? "?"}：${l.ok === true ? "成功" : "失败"}（${l.phase ?? "?"}），target=${l.target ?? "-"}，${l.from ?? "-"} → ${l.to ?? "-"}，applied=${l.applied} rolledBack=${l.rolledBack} rollbackFailed=${l.rollbackFailed}${l.error ? `，错误 ${l.error.code}: ${l.error.message}` : ""}；journal: ${INSTALL_JOURNAL_FILE}`;
+		}
+		return `没有进行中的优雅安装，也没有历史 journal（${INSTALL_JOURNAL_FILE}）`;
+	}
+
+	// ---------- 命令: /graceful-install（P1 只加命令/服务，不注册模型工具、不加系统提示） ----------
+	ctx.commands.register({
+		name: "graceful-install",
+		description: "优雅安装（P1）：一次性 install 事务——先停稳旧/新会话的模型请求，再卸载/安装并验证，失败自动回滚，最后放行；不新增模型工具、不改变 graceful_restart。用户命令即视为本回合授权；服务调用须在 reason 写清授权来源。" + INSTALL_USAGE,
+		input: { hint: "<package> [--target <已装名>] [--version <版本>] [--rollback <旧tgz/旧spec>] [--registry <url>] [--reason <原因>] [--require-same-fingerprint] | status | cancel" },
+		handler: async (invocation) => {
+			const agent = invocation?.agent;
+			if (!agent) return { kind: "error", text: "未找到当前会话 agent，无法执行优雅安装" };
+			const parsed = parseInstallCommand(invocation?.rawInput ?? "");
+			if (!parsed.ok) return { kind: "error", text: parsed.error?.message ?? "参数错误" };
+			if (parsed.action === "help") return { kind: "success", text: INSTALL_USAGE };
+			if (parsed.action === "status") return { kind: "success", text: formatInstallStatus(installStatusSnapshot()) };
+			if (parsed.action === "cancel") {
+				if (!isInstallActive()) return { kind: "error", text: "没有进行中的优雅安装" };
+				installOp.cancelRequested = true;
+				debug(`install: cancel requested by command op=${installOp.operationId} phase=${installOp.phase}`);
+				return { kind: "success", text: `已请求取消优雅安装（${installOp.operationId}，当前相位 ${installPhaseText(installOp.phase)}）；将在安全点停止/回滚并放行；进行中的 pluginManager 操作不会被硬杀。` };
+			}
+			const request = { ...parsed.request, invokedBySessionId: agent.session?.id ?? null, via: "command" };
+			const result = await runInstall(request);
+			return { kind: result.ok === true ? "success" : "error", text: formatInstallResult(result) };
+		}
+	});
+
+	// 服务：ctx.provide("gracefulInstall", { install, status })；应用侧调用服务，用户侧用命令。
+	try {
+		if (typeof ctx.provide === "function") {
+			ctx.provide("gracefulInstall", {
+				install: (request) => runInstall(request),
+				status: () => installStatusSnapshot()
+			});
+		} else {
+			ctx.logger?.warn?.("dsh-graceful-restart: ctx.provide 不可用 ⇒ gracefulInstall 服务未注册");
+		}
+	} catch (err) {
+		ctx.logger?.warn?.(`dsh-graceful-restart: gracefulInstall 服务注册失败: ${String(err?.message ?? err)}`);
+	}
+	// P1 不自动恢复崩溃中的事务；开机只读 journal 并留痕（P2 再做开机对账）。
+	try {
+		const j0 = readInstallJournal();
+		if (j0 && j0.operationId && !INSTALL_FINAL_PHASES.has(j0.phase)) {
+			debug(`install: boot found non-terminal journal op=${j0.operationId} phase=${j0.phase}（P1 不自动恢复）`);
+		}
+	} catch { /* ignore */ }
+
 	// ---------- 命令族共用: 确认排程 ----------
 	// 2026-12-07（任务 #389，用户选甲）：confirm 原来只是 /graceful-restart 的参数，命令面板里没有独立行，
 	//   与 graceful-restart-cancel 不对称，缺横幅插件时用户找不到确认入口（v0.2.7 的文本确认只写在提示里）。
 	//   这里抽出共用实现，并给 confirm 注册独立命令 graceful-restart-confirm（与 cancel 对称，热加即可，不必重启）。
 	const confirmScheduled = async () => {
+		if (isInstallActive()) return { kind: "error", text: installBusyText() };
 		if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
 		const r = await _grHandler("confirm", {});
 		if (r?.ok) return { kind: "success", text: `已选择「确认（等待重启）」（原因: ${intent.reason}）：等所有会话与后台任务自然结束后再等 ${(await readSettings()).quietWindowSec}s 静默窗口自动优雅重启；期间有活动自动顺延，可随时 /graceful-restart cancel 取消；也可 /graceful-restart force 改选立即重启。` };
@@ -1442,6 +2649,7 @@ export const apply = (ctx) => {
 	 *  · 已有排程（确认中/等待中）⇒ **覆盖**为立即重启（计划 e 节：force 在 scheduled/observing 可用）；
 	 *  · 执行中（draining/exiting）⇒ 如实报 busy，不静默。 */
 	const forceNow = async (invocation, reasonRaw = "") => {
+		if (isInstallActive()) return { kind: "error", text: installBusyText() };
 		if (!intent) {
 			const agent = invocation?.agent;
 			if (!agent) return { kind: "error", text: "未找到当前会话 agent, 无法排程重启" };
@@ -1468,6 +2676,7 @@ export const apply = (ctx) => {
 		handler: async (invocation) => {
 			const agent = invocation?.agent;
 			if (!agent) return { kind: "error", text: "未找到当前会话 agent, 无法排程重启" };
+			if (isInstallActive()) return { kind: "error", text: installBusyText() };
 			const raw = String(invocation?.rawInput ?? "").trim();
 			const sub = raw.toLowerCase();
 			const howCancel = "/graceful-restart cancel";
@@ -1510,6 +2719,7 @@ export const apply = (ctx) => {
 		name: "graceful-restart-cancel",
 		description: "取消优雅重启排程",
 		handler: async () => {
+			if (isInstallActive()) return { kind: "error", text: installBusyText() };
 			if (!intent) return { kind: "error", text: "没有进行中的重启排程" };
 			// 件C：取消＝放行被拦请求 ＋ 恢复被打断的回合（提问重问、非提问注入续跑），不许不管。
 			cancelRestart("command");
@@ -1536,6 +2746,7 @@ export const apply = (ctx) => {
 		execute: async (args, exec) => {
 			const session = exec?.agent?.session;
 			if (!session) throw new Error("无法获取当前会话");
+			if (isInstallActive()) return { text: installBusyText() };
 			const reason = String(args?.reason ?? "").trim() || "agent 触发";
 			const modeRaw = String(args?.mode ?? "").trim().toLowerCase();
 			if (modeRaw && modeRaw !== "immediate" && modeRaw !== "wait") throw new Error("mode 只支持 wait（正常重启，默认）或 immediate（直接发起强制重启）");
@@ -1576,6 +2787,10 @@ export const apply = (ctx) => {
 	// 返回 { ok: true, value } | { ok: false, error: { code, message } }。
 	const _grHandler = async (endpoint, payload) => {
 		try {
+			// 优雅安装 P1：安装进行中，重启按钮/确认/取消一律拒（status 仍可读，便于诊断）。
+			if (isInstallActive() && endpoint !== "status") {
+				return { ok: false, error: { code: "busy", message: "优雅安装进行中，暂不能操作重启；等待安装结束或 /graceful-install cancel" } };
+			}
 			switch (endpoint) {
 			case "status":
 				return { ok: true, value: intent ? {
@@ -1592,7 +2807,8 @@ export const apply = (ctx) => {
 					cutoffMs: intent.cutoffMs,
 					remainSec: Math.max(0, Math.ceil((intent.cutoffMs - Date.now()) / 1000)),
 					// 2026-12-08：立即重启的停稳读数（面板/诊断用；不新增卡字段）
-					heldCount: gate ? gate.held.size : 0,
+					heldCount: gate ? heldSessions(gate).size : 0,
+					heldRequests: gate ? heldRequestCount(gate) : 0,
 					cancelledCount: gate ? gate.cancelled.size : 0,
 					liveJobs: liveJobs().length,
 					gateText: gate ? gateStatusText() : undefined,
@@ -1657,32 +2873,61 @@ export const apply = (ctx) => {
 			});
 		}
 	} catch { /* 缺事件面 ⇒ 按普通会话处理（如实降级） */ }
-	// 闸门：请求真正发往 provider 之前挂住（不调 next）；只有 intent.phase==="draining" 时生效。
+	// 闸门：请求真正发往 provider 之前挂住（不调 next）。
+	//   2026-12-16 优雅安装 P1：gate.held 改按请求 id 存；安装操作按相位决定挂起范围：
+	//   - draining：只挂 loop 请求（aux 不挂）；安装模式下若存在未挂且非 idle 的祖先（父在等子），
+	//     放行后代请求让父步跑完，父自己挂起后后代不再享豁免（不取消、不杀 jobs，超时则释放报 drain-timeout）；
+	//   - quiesce（holdAll=true）起：loop 与 aux 全挂；新会话同样被挂；activeAux 统计在飞 aux。
+	//   重启路径保持原语义：只有 intent.phase==="draining" 或 manualHold 时拦 loop，aux 不拦。
 	//   停点是「下一步模型请求前」——当前模型请求与工具已跑完，是进程级静默点（预研 f.2 现读结论）。
 	try {
 		if (typeof ctx.on === "function") {
 			ctx.on("llm/stream", (options, next) => {
 				try {
-					if (!gate || !intent) return next();
-					const manualHold = gate.manualHold === true;
-					if (manualHold) {
-						// Desktop 手动重启交接：从停稳到用户退出全程抑制（draining / exiting / awaiting-restart 都拦）。
-					} else if (gate.fired || intent.phase !== "draining") return next();
 					const sid = String(options?.sessionId ?? "");
 					let loop = false;
 					try { loop = isAgentLoopRequest(options); } catch { loop = false; }
-					if (!loop || !sid) return next();
-					if (!manualHold && gate.cancelled.has(sid)) { debug(`gate pass cancelled sid=${sid}`); return next(); }
-					debug(`gate hold sid=${sid} manual=${manualHold} phase=${intent.phase}`);
-					return (async function* () {
-						await new Promise((resolve, reject) => {
-							gate.held.set(sid, { resolve, reject, at: Date.now() });
-							const onAbort = () => { gate.held.delete(sid); reject(new Error("dsh-graceful-restart: gated request aborted")); };
-							try { options.signal?.addEventListener?.("abort", onAbort, { once: true }); } catch { /* 无 abort 面 ⇒ 只能等 release */ }
-						});
-						debug(`gate release sid=${sid}`);
-						yield* next();
-					})();
+					/** 非 loop 请求一律计入 activeAux（只有真正调用 next() 才算在飞）。 */
+					const runAuxNext = () => {
+						activeAux++;
+						let stream;
+						try { stream = next(); } catch (err) { activeAux = Math.max(0, activeAux - 1); throw err; }
+						return (async function* () {
+							try { yield* stream; } finally { activeAux = Math.max(0, activeAux - 1); debug(`aux release active=${activeAux}`); }
+						})();
+					};
+					// 优雅安装：drain 只挂 loop（运行中祖先豁免）；quiesce 起 holdAll 挂全部（含 aux）。
+					if (installOp && gate && gate.operation === "install") {
+						const wantHold = installOp.holdAll === true || (loop && installShouldHoldLoop(sid));
+						if (wantHold) {
+							debug(`install gate hold sid=${sid} kind=${loop ? "loop" : "aux"} phase=${installOp.phase} holdAll=${installOp.holdAll === true}`);
+							return (async function* () {
+								const heldToolsHash = Array.isArray(options?.tools) ? sha256Hex(canonicalJson(options.tools.map(toolSchemaOf))) : null;
+								await waitHeld(gate, { sid, kind: loop ? "loop" : "aux", options, toolsHash: heldToolsHash });
+								debug(`install gate release sid=${sid} kind=${loop ? "loop" : "aux"}`);
+								if (loop) { yield* next(); return; }
+								yield* runAuxNext();
+							})();
+						}
+						if (!loop) return runAuxNext();
+						return next();
+					}
+					// 重启闸门（保持旧语义）：只有 draining 或 manualHold 拦 loop；aux 不拦。
+					if (gate && intent) {
+						const manualHold = gate.manualHold === true;
+						const active = manualHold || (!gate.fired && intent.phase === "draining");
+						if (active && loop && sid && (manualHold || !gate.cancelled.has(sid))) {
+							debug(`gate hold sid=${sid} manual=${manualHold} phase=${intent.phase}`);
+							return (async function* () {
+								await waitHeld(gate, { sid, kind: "loop", options });
+								debug(`gate release sid=${sid}`);
+								yield* next();
+							})();
+						}
+						if (loop && sid && !manualHold && gate.cancelled.has(sid)) debug(`gate pass cancelled sid=${sid}`);
+						return loop ? next() : runAuxNext();
+					}
+					return loop ? next() : runAuxNext();
 				} catch (err) {
 					debug(`gate hook error: ${String(err?.message ?? err)}`);
 					return next();
