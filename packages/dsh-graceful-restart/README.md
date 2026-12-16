@@ -9,7 +9,7 @@ Schedules a graceful host restart that waits for all sessions and teammates to g
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-graceful-restart@0.4.22
+dsh plugin --profile web add @ericality/dsh-graceful-restart@0.4.23
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例；横幅卡片由 @ericality/dsh-notice-banner 渲染。
@@ -30,6 +30,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.4.22
 - 模型工具：graceful_restart 工具供 agent 调用（默认正常重启 mode=wait；显式 mode=immediate 直接发起强制重启并出确认卡），调用前必须先询问用户；调用即视为已确认。已有排程时不重复排新程：重发同一张卡或按 mode 覆盖。
 - 状态卡：重启卡随状态原地更新，显示排程中、待确认、观察中与退出中等阶段。
 - 跨重启识别：启动后把上次未完成的卡片标记为失效，避免僵尸卡片误导。
+- 桌面端手动重启（Windows/macOS，0.4.23）：Desktop 上停稳后不自动退出宿主，改为抑制全部会话、写恢复清单并显示全屏不可关闭提示；用户完全退出 DeepSeek Harness 后重新打开，重启后按自有清单续跑。Web/容器保持原自动退出重启语义；HMR 可覆盖的插件安装、升级、启停与配置变更不调用本工具。
 - 入口开关：左栏「优雅重启」入口开关默认关闭，打开后左栏显示入口，关闭时收进「更多」菜单。
 
 ## 配置

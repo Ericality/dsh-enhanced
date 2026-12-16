@@ -23,6 +23,8 @@ export const PHASE = Object.freeze({
 	READY: "ready",
 	OBSERVING: "observing",
 	DRAINING: "draining",
+	/** Desktop 手动重启交接：已停稳、已落恢复清单，抑制全部会话，等用户完全退出重开。 */
+	AWAITING_RESTART: "awaiting-restart",
 	EXITING: "exiting",
 	RESUMED: "resumed",
 	CANCELLED: "cancelled",
@@ -42,6 +44,7 @@ export const COMPAT_PHASE = Object.freeze({
 	[PHASE.CONFIRM]: PHASE.INVALID,
 	[PHASE.CONFIRM_FORCE]: PHASE.INVALID,
 	[PHASE.DRAINING]: PHASE.EXITING,
+	[PHASE.AWAITING_RESTART]: PHASE.EXITING,
 	[PHASE.RESUMED]: PHASE.INVALID
 });
 
@@ -60,6 +63,7 @@ export function titleOf(phase, mode = null) {
 	case PHASE.READY: return "优雅重启 · 等待结束";
 	case PHASE.OBSERVING: return "优雅重启 · 等待结束";
 	case PHASE.DRAINING: return "优雅重启 · 正在停稳";
+	case PHASE.AWAITING_RESTART: return "优雅重启 · 等待退出重开";
 	case PHASE.EXITING: return "优雅重启 · 正在重启";
 	case PHASE.RESUMED: return "优雅重启 · 已重启";
 	case PHASE.CANCELLED: return "优雅重启 · 已取消";
@@ -81,7 +85,7 @@ export function actionAuth(phase) {
 		wait: confirmLike,
 		// 已排程/观察中 force 可用（计划 e 节）：平滑切到 draining。
 		force: confirmLike || waiting,
-		cancel: confirmLike || waiting || phase === PHASE.DRAINING
+		cancel: confirmLike || waiting || phase === PHASE.DRAINING || phase === PHASE.AWAITING_RESTART
 	};
 }
 
@@ -94,6 +98,7 @@ export function phaseText(phase) {
 	case PHASE.READY: return "等待重启";
 	case PHASE.OBSERVING: return "等待重启";
 	case PHASE.DRAINING: return "正在停稳";
+	case PHASE.AWAITING_RESTART: return "等待退出重开";
 	case PHASE.EXITING: return "正在重启";
 	case PHASE.RESUMED: return "已重启";
 	case PHASE.CANCELLED: return "已取消";

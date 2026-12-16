@@ -903,6 +903,213 @@ window.__ModuleLoader__.load({
 			}
 		};
 
+		// ---------- Desktop 手动重启：全局等待退出遮罩（shell.overlay，不可忽略） ----------
+		var OVERLAY_NS = NS + "-manual-restart";
+		var OVERLAY_DICT = {
+			zh: {
+				"title": "已停稳，等待退出重开",
+				"desc": "所有会话已暂停，续跑清单已保存。请完全退出 DeepSeek Harness 后重新打开，重启后会自动继续。",
+				"win": "请从系统托盘右键菜单点击「退出 DeepSeek Harness」；只关闭窗口不算退出。",
+				"mac": "请使用菜单栏「退出 DeepSeek Harness」或 ⌘Q 完全退出，再重新打开应用。",
+				"other": "请完全退出 DeepSeek Harness，再重新打开应用。",
+				"instructionLabel": "退出方法：",
+				"cancel": "取消重启准备",
+				"cancelling": "正在取消…",
+				"cancelError": "取消失败，请重试，或直接完全退出应用。",
+				"reasonPrefix": "原因：",
+				"savedRows": "已保存续跑清单的会话数：",
+				"pendingQuestions": "重启后原样重问的提问数：",
+				"stuckNote": "此提示不能在页内关闭、按 Esc 或点击遮罩忽略；退出应用后重新打开即恢复。"
+			},
+			en: {
+				"title": "Stopped and waiting for you to reopen",
+				"desc": "All sessions are paused and the continuation list is saved. Fully quit DeepSeek Harness, then open it again; work will continue automatically after the restart.",
+				"win": "Use the system tray menu and choose \"Exit DeepSeek Harness\"; closing the window is not enough.",
+				"mac": "Choose \"Quit DeepSeek Harness\" from the menu bar, or press ⌘Q, then open the app again.",
+				"other": "Fully quit DeepSeek Harness, then open it again.",
+				"instructionLabel": "How to quit:",
+				"cancel": "Cancel restart preparation",
+				"cancelling": "Cancelling…",
+				"cancelError": "Could not cancel. Retry, or fully quit the app.",
+				"reasonPrefix": "Reason: ",
+				"savedRows": "Sessions saved for continuation: ",
+				"pendingQuestions": "Questions to ask again after restart: ",
+				"stuckNote": "This prompt cannot be dismissed in the page, with Esc, or by clicking the backdrop. Quit the app and open it again to resume."
+			}
+		};
+		var OVERLAY_CSS = [
+			".gr-await-root{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:inherit}",
+			".gr-await-backdrop{position:absolute;inset:0;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.45));backdrop-filter:var(--dsw-mask-blur,blur(6px));-webkit-backdrop-filter:var(--dsw-mask-blur,blur(6px))}",
+			".gr-await-dialog{position:relative;width:min(560px,100%);max-height:calc(100vh - 40px);overflow:auto;box-sizing:border-box;padding:22px;border-radius:16px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary);box-shadow:0 18px 50px rgba(0,0,0,.35)}",
+			".gr-await-eyebrow{font-size:11px;line-height:16px;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);margin-bottom:6px}",
+			".gr-await-title{margin:0 0 8px;font-size:18px;line-height:26px;font-weight:600}",
+			".gr-await-desc{margin:0 0 14px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}",
+			".gr-await-meta-box{margin:0 0 12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#f7f7f8) 72%,transparent);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
+			".gr-await-meta{white-space:pre-wrap;word-break:break-word}",
+			".gr-await-instruction{margin:0 0 12px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#f7f7f8) 82%,transparent);font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}",
+			".gr-await-instruction-label{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);margin-bottom:4px}",
+			".gr-await-error{margin:8px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}",
+			".gr-await-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}",
+			".gr-await-btn{height:34px;padding:0 16px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}",
+			".gr-await-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+			".gr-await-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}",
+			".gr-await-btn:disabled{opacity:.6;cursor:default}",
+			".gr-await-foot{margin:12px 0 0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}"
+		].join("");
+		function injectOverlayCss() {
+			try {
+				if (!document.getElementById("dsh-gr-await-css")) {
+					var st = document.createElement("style");
+					st.id = "dsh-gr-await-css";
+					st.textContent = OVERLAY_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式失败不影响功能 */ }
+		}
+		function createStatusController(connection) {
+			var store = createSnapshotStore({ loaded: false, ok: false, value: null, error: "" });
+			function call(endpoint, payload) {
+				var rpc = connection && connection.rpc;
+				if (!rpc || typeof rpc.call !== "function") {
+					return Promise.resolve({ ok: false, error: { code: "unavailable", message: "connection 服务不可用" } });
+				}
+				return Promise.resolve(rpc.call("/api", "graceful-restart/" + endpoint, payload || {})).then(function (result) {
+					if (result && typeof result === "object") return result;
+					return { ok: false, error: { code: "bad-response", message: "响应格式异常" } };
+				}, function (err) {
+					return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } };
+				});
+			}
+			function refresh() {
+				return call("status", {}).then(function (res) {
+					if (res && res.ok === true) store.set({ loaded: true, ok: true, value: res.value || null, error: "" });
+					else store.set({ loaded: true, ok: false, value: null, error: (res && res.error && res.error.message) || "status unavailable" });
+					return res;
+				});
+			}
+			var timer = null;
+			var visibilityHandler = null;
+			function tick() {
+				try { if (typeof document !== "undefined" && document.visibilityState === "hidden") return; } catch (e) { /* ignore */ }
+				void refresh();
+			}
+			function start() {
+				if (timer) return;
+				tick();
+				timer = setInterval(tick, 1500);
+				try {
+					visibilityHandler = function () { if (document.visibilityState === "visible") tick(); };
+					document.addEventListener("visibilitychange", visibilityHandler);
+				} catch (e) { /* ignore */ }
+			}
+			function stop() {
+				if (timer) { clearInterval(timer); timer = null; }
+				try { if (visibilityHandler) document.removeEventListener("visibilitychange", visibilityHandler); } catch (e) { /* ignore */ }
+				visibilityHandler = null;
+			}
+			function cancel() {
+				return call("cancel", {}).then(function (res) {
+					return refresh().then(function () { return res; });
+				});
+			}
+			return { store: store, refresh: refresh, start: start, stop: stop, cancel: cancel };
+		}
+		var ReactDOM = null;
+		try { ReactDOM = require("react-dom"); } catch (e) { ReactDOM = null; }
+		function portalToBody(node) {
+			try {
+				if (ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && document.body) {
+					return ReactDOM.createPortal(node, document.body);
+				}
+			} catch (e) { /* ignore */ }
+			return node;
+		}
+		function AwaitingRestartOverlay(props) {
+			var t = props.t || function (k) { return k; };
+			var st = typeof props.useRestartStatus === "function" ? props.useRestartStatus(function (s) { return s; }) : null;
+			var value = st && st.ok ? st.value : null;
+			var active = !!(value && value.phase === "awaiting-restart");
+			var busyState = React.useState(false);
+			var busy = busyState[0], setBusy = busyState[1];
+			var errorState = React.useState("");
+			var error = errorState[0], setError = errorState[1];
+			var dialogRef = React.useRef(null);
+			React.useEffect(function () {
+				if (!active) return undefined;
+				var dialog = dialogRef.current;
+				var previous = typeof document !== "undefined" ? document.activeElement : null;
+				function focusables() {
+					if (!dialog) return [];
+					var list = dialog.querySelectorAll("button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex='-1'])");
+					var out = [];
+					for (var i = 0; i < list.length; i++) {
+						try { if (list[i].getClientRects().length > 0) out.push(list[i]); } catch (e0) { out.push(list[i]); }
+					}
+					return out;
+				}
+				function onKeyDown(e) {
+					if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return; }
+					if (e.key !== "Tab") return;
+					var items = focusables();
+					if (!items.length) { e.preventDefault(); return; }
+					var first = items[0], last = items[items.length - 1];
+					if (e.shiftKey) {
+						if (document.activeElement === first || !dialog || !dialog.contains(document.activeElement)) { e.preventDefault(); try { last.focus(); } catch (e1) { /* ignore */ } }
+					} else if (document.activeElement === last || !dialog || !dialog.contains(document.activeElement)) {
+						e.preventDefault(); try { first.focus(); } catch (e2) { /* ignore */ }
+					}
+				}
+				document.addEventListener("keydown", onKeyDown, true);
+				try {
+					var initial = dialog && dialog.querySelector("[data-gr-await-focus]");
+					(initial || dialog || {}).focus?.();
+				} catch (e3) { /* ignore */ }
+				return function () {
+					try { document.removeEventListener("keydown", onKeyDown, true); } catch (e4) { /* ignore */ }
+					try { if (previous && previous.focus) previous.focus(); } catch (e5) { /* ignore */ }
+				};
+			}, [active]);
+			function onCancel() {
+				if (busy) return;
+				setBusy(true);
+				setError("");
+				var pending = props.cancelRestart ? props.cancelRestart() : Promise.resolve({ ok: false, error: { message: t("cancelError") } });
+				Promise.resolve(pending).then(function (res) {
+					setBusy(false);
+					if (!res || res.ok !== true) setError((res && res.error && res.error.message) || t("cancelError"));
+					else if (props.refreshRestartStatus) { try { void props.refreshRestartStatus(); } catch (e6) { /* ignore */ } }
+				}, function (err) {
+					setBusy(false);
+					setError(String((err && err.message) || err) || t("cancelError"));
+				});
+			}
+			if (!active) return null;
+			var platform = value.platform || (typeof navigator !== "undefined" && /Mac/i.test(String(navigator.platform || "")) ? "darwin" : "win32");
+			var instruction = platform === "darwin" ? t("mac") : (platform === "win32" ? t("win") : t("other"));
+			var rows = [];
+			if (value.reason) rows.push(React.createElement("div", { className: "gr-await-meta", key: "reason" }, t("reasonPrefix") + String(value.reason)));
+			if (Number.isInteger(value.resumeCount) && value.resumeCount > 0) rows.push(React.createElement("div", { className: "gr-await-meta", key: "rows" }, t("savedRows") + String(value.resumeCount)));
+			if (Number.isInteger(value.pendingQuestionCount) && value.pendingQuestionCount > 0) rows.push(React.createElement("div", { className: "gr-await-meta", key: "questions" }, t("pendingQuestions") + String(value.pendingQuestionCount)));
+			var dialog = React.createElement("div", { className: "gr-await-root", "data-gr-await-overlay": "", key: "gr-await-root" },
+				React.createElement("div", { className: "gr-await-backdrop", "aria-hidden": "true" }),
+				React.createElement("div", { ref: dialogRef, className: "gr-await-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "gr-await-title", tabIndex: -1 },
+					React.createElement("div", { className: "gr-await-eyebrow" }, "DeepSeek Harness"),
+					React.createElement("h2", { id: "gr-await-title", className: "gr-await-title" }, t("title")),
+					React.createElement("p", { className: "gr-await-desc" }, t("desc")),
+					rows.length ? React.createElement("div", { className: "gr-await-meta-box" }, rows) : null,
+					React.createElement("div", { className: "gr-await-instruction" },
+						React.createElement("div", { className: "gr-await-instruction-label" }, t("instructionLabel")),
+						React.createElement("div", null, instruction)
+					),
+					error ? React.createElement("p", { className: "gr-await-error", role: "alert" }, error) : null,
+					React.createElement("div", { className: "gr-await-actions" },
+						React.createElement("button", { type: "button", className: "gr-await-btn", "data-gr-await-focus": "", disabled: busy, onClick: onCancel }, busy ? t("cancelling") : t("cancel"))
+					),
+					React.createElement("p", { className: "gr-await-foot" }, t("stuckNote"))
+				)
+			);
+			return portalToBody(dialog);
+		}
 		// ---------- 注册 ----------
 		var inject = ["slots", "locale", "connection", "layout"];
 
@@ -927,8 +1134,28 @@ window.__ModuleLoader__.load({
 			ctx.effect(function () { return ctx.locale.register(NS, { zh: dict, en: dict }); }, "ui-graceful-restart: config card dictionaries");
 			ctx.effect(function () { return ctx.locale.register(PANEL_NS, { zh: Object.assign({}, dict, PANEL_DICT.zh), en: Object.assign({}, dict, PANEL_DICT.en) }); }, "ui-graceful-restart: panel dictionaries");
 			ctx.effect(function () { return ctx.locale.register(TRIGGER_NS, TRIGGER_DICT); }, "ui-graceful-restart: trigger overlay dictionaries");
+			ctx.effect(function () { return ctx.locale.register(OVERLAY_NS, OVERLAY_DICT); }, "ui-graceful-restart: manual restart dictionaries");
+			injectOverlayCss();
 			var controller = createController(ctx.get("connection"));
 			registerTriggerOverlay(ctx, controller);
+			var desktopBridge = false;
+			try { desktopBridge = typeof window !== "undefined" && !!window.dshDesktop && typeof window.dshDesktop.deviceInfo === "function"; } catch (e0) { desktopBridge = false; }
+			if (desktopBridge) {
+				var statusController = createStatusController(ctx.get("connection"));
+				ctx.effect(function () { statusController.start(); return function () { statusController.stop(); }; }, "ui-graceful-restart: manual restart status poll");
+				try {
+					ctx.slots.inject("shell.overlay", function () {
+						return ctx.slots.register({
+							name: "shell.overlay", id: "graceful-restart.awaiting", locale: OVERLAY_NS,
+							inject: function () {
+								return { hooks: { restartStatus: statusController.store }, cancelRestart: statusController.cancel, refreshRestartStatus: statusController.refresh };
+							}
+						}, AwaitingRestartOverlay);
+					});
+				} catch (eReg) {
+					try { console.warn("[dsh-graceful-restart] 全局重启遮罩注册失败: " + String((eReg && eReg.message) || eReg)); } catch (e2) { /* ignore */ }
+				}
+			}
 			var tPage = function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } };
 			var cardInjected = function () {
 				return {
