@@ -9,7 +9,7 @@ Schedules a graceful host restart that waits for all sessions and teammates to g
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-graceful-restart@0.5.0
+dsh plugin --profile web add @ericality/dsh-graceful-restart@0.5.1
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例；横幅卡片由 @ericality/dsh-notice-banner 渲染。
@@ -33,7 +33,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.5.0
 - 桌面端手动重启（Windows/macOS，0.4.23）：Desktop 上停稳后不自动退出宿主，改为抑制全部会话、写恢复清单并显示全屏不可关闭提示；用户完全退出 DeepSeek Harness 后重新打开，重启后按自有清单续跑。Web/容器保持原自动退出重启语义；HMR 可覆盖的插件安装、升级、启停与配置变更不调用本工具。
 - 入口开关：左栏「优雅重启」入口开关默认关闭，打开后左栏显示入口，关闭时收进「更多」菜单。
 
-## 优雅安装（P1，0.5.0）
+## 优雅安装（P1，0.5.0 起）
 
 在同一个插件里提供与重启并列的第二个功能，不新增、不修改模型工具（`graceful_restart` 定义不变，工具表里没有 `graceful_install`），也不新增系统提示或 guidance。
 
@@ -43,6 +43,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.5.0
 - 两条升级路径：registry/git 用 `pluginManager.updateBundle`（需 `--version`，git 的 `package` 传固定 40 位 commit 的 spec；失败由 updateBundle 自带 restore，guard 再核对并补回滚）；本地 tgz/目录升级由 guard 做 `removeBundle→installBundle(新)`，失败装回 `--rollback` 旧包（本地升级缺 `--rollback` 在 preflight 拒绝）。新装走 `installBundle`，验证失败则 `removeBundle`。`restart-required`、`pendingBuilds`（需审批）与异常一律按失败回滚，不自动批准构建脚本。
 - 指纹：模型（provider/model/reasoningEffort）+ 系统提示 + 按序工具表（name/description/parameters）的 sha256；优先 `systemPrompt.assemble`，取不到标 `unknown` 不猜。`affectedWarmSessions` 列出指纹变化的热会话；`requireSameFingerprint: true` 时变化或不可确认即回滚。
 - 记账：`plugin-data/graceful-restart/install-journal.json`（每步原子写、0600、保留最近历史摘要）；`logs/graceful-restart/debug.log`（`DSH_GR_DEBUG=1`）。P1 不自动恢复崩溃中的事务，开机只读取并留痕。
+- 面板说明：插件设置页与侧栏「优雅重启」页的设置卡字段下方有「优雅安装（P1）」说明块（命令、流程、超时默认值、settings.json 键）；0.5.1 新增，不新增安装控件，安装相关开关/超时仍走 settings.json 或命令参数。
 - 已知边界（P1）：`llm/stream` 挂点在系统提示装配之后，被挂住的那一次请求携带安装前的工具表/系统提示（放行时按旧表发出，新表从下一步生效）；quiesce 期间到达的新会话同理。结果与 journal 的 `heldRequests.staleToolTable` 如实记录数量。canary、plugin-data 回滚、自动杀后台 jobs、崩溃开机对账与专用 UI 卡属于 P2。
 
 ## 配置

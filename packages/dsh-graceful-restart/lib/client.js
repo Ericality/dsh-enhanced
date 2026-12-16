@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
 
 		var FIELDS = [ { "key": "quietWindowSec", "type": "number", "label": "静默窗口（秒）", "hint": "所有会话空闲后连续静默多少秒才退出，范围 3 到 120。", "default": 10, "min": 3, "max": 120, "step": 1 }, { "key": "timeoutMin", "type": "number", "label": "确认/等待超时（分钟）", "hint": "重启请求发出后多久未选择（或等待结束超时）自动取消，不会自动执行；范围 1 到 120。", "default": 15, "min": 1, "max": 120, "step": 1 }, { "key": "allowAgentTrigger", "type": "boolean", "label": "允许模型工具触发", "hint": "关闭后模型工具不能发起重启；用户 /graceful-restart 命令仍可用。", "default": true }, { "key": "continuationText", "type": "text", "label": "断点续跑文案", "hint": "重启后注入给被中断会话的续跑指令（默认：服务已按计划重启，请从当前进度继续；先核对已完成步骤，不要重复有副作用的操作）。清空并保存可恢复默认。", "default": "服务已按计划重启，请从当前进度继续；先核对已完成步骤，不要重复有副作用的操作。" } ];
 
-		var dict = { "intro": "静默窗口、确认/等待超时、模型工具开关与断点续跑文案。确认卡超时会自动取消（不会自动执行），超时时长即本页「确认/等待超时」。保存后下一次排程即按新配置执行；已排程中的重启不因改配置取消。", "save": "保存", "saving": "保存中…", "saved": "✓ 已保存", "reset": "恢复默认", "resetDone": "✓ 已恢复默认", "loadError": "读取失败，请刷新重试", "saveError": "保存失败", "loading": "读取中…", "ready": "改动后点保存生效；下一次命令或回合即按新配置执行。", "on": "开", "off": "关" };
+		var dict = { "intro": "静默窗口、确认/等待超时、模型工具开关与断点续跑文案；下方另附「优雅安装（P1）」命令说明。确认卡超时会自动取消（不会自动执行），超时时长即本页「确认/等待超时」。保存后下一次排程即按新配置执行；已排程中的重启不因改配置取消。", "save": "保存", "saving": "保存中…", "saved": "✓ 已保存", "reset": "恢复默认", "resetDone": "✓ 已恢复默认", "loadError": "读取失败，请刷新重试", "saveError": "保存失败", "loading": "读取中…", "ready": "改动后点保存生效；下一次命令或回合即按新配置执行。", "on": "开", "off": "关", "installTitle": "优雅安装（P1）", "installBody": "命令：/graceful-install <package> [--target 已装名] [--version 版本] [--rollback 旧包] [--reason 原因]；/graceful-install status 查看进度，/graceful-install cancel 在安全点取消。", "installBody2": "一次性事务：两阶段 hold 停稳请求 → 卸载/安装并验证 → 失败自动回滚或移除新包 → 放行；不新增模型工具，graceful_restart 定义不变；GR 自身升级仍走重启。", "installBody3": "默认超时 drain 120s / 安装 300s / 总 600s；可用 --drain-timeout-ms / --install-timeout-ms / --total-timeout-ms 覆盖，或在 settings.json 配 installEnabled 与三个 install*TimeoutMs。" };
 
 		var INJECTED_CSS = [
 			"/* @ui-kernel:settings:begin */",
@@ -78,6 +78,8 @@ window.__ModuleLoader__.load({
 			".cfg-btn-icon[data-tone=error]{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
 			".cfg-note{border:1px solid var(--pp-line-accent);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);padding:8px 10px;font-size:12px;line-height:18px;color:var(--pp-text-secondary)}",
 			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,transparent);color:var(--pp-state-warn)}",
+			".cfg-install-note{display:flex;flex-direction:column;gap:3px}",
+			".cfg-install-note .cfg-install-title{font-weight:650;color:var(--pp-text-primary)}",
 			".cfg-empty{padding:24px 12px;text-align:center;font-size:12.5px;line-height:18px;color:var(--pp-text-tertiary)}",
 			".cfg-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:0 5px;word-break:break-all}",
 			".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--pp-text-tertiary);padding:1px 0;margin:0 0 6px}",
@@ -546,6 +548,12 @@ window.__ModuleLoader__.load({
 					triggerState.ok === true ? "通知条专用文案：已启用（甲-2）——重启续跑消息显示「服务重启 · 断点续跑」" : triggerState.ok === false ? "通知条专用文案：已降级为默认「收到执行请求」（丙） · " + triggerState.reason : "通知条专用文案：等待宿主槽就位…"),
 				depNotice(),
 				React.createElement("div", { className: "cfg-fields", key: "fields" }, rows),
+				React.createElement("div", { className: "cfg-note cfg-install-note", key: "install-note", "data-gr-install-note": "p1" }, [
+					React.createElement("div", { className: "cfg-install-title", key: "t" }, t("installTitle")),
+					React.createElement("div", { key: "b1" }, t("installBody")),
+					React.createElement("div", { key: "b2" }, t("installBody2")),
+					React.createElement("div", { key: "b3" }, t("installBody3"))
+				]),
 				React.createElement("div", { className: "cfg-actions", key: "actions" }, [
 					status,
 					React.createElement("button", {
@@ -572,8 +580,8 @@ window.__ModuleLoader__.load({
 		var PANEL_ORDER = 70;
 		var PANEL_NS = NS + "-panel";
 		var PANEL_DICT = {
-			zh: { "page.title": "优雅重启", "page.sub": "等全部会话与子 agent 空闲后重启，不打断进行中的回合；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "优雅重启" },
-			en: { "page.title": "Graceful restart", "page.sub": "Restarts after every session and subagent goes idle; same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Graceful restart" }
+			zh: { "page.title": "优雅重启", "page.sub": "等全部会话与子 agent 空闲后重启，不打断进行中的回合；并含优雅安装 P1（/graceful-install，说明见下）；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "优雅重启 / 优雅安装" },
+			en: { "page.title": "Graceful restart", "page.sub": "Restarts after every session and subagent goes idle; also includes graceful install P1 (/graceful-install, see below); same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Graceful restart / install" }
 		};
 		var PP_CSS = [
 			"/* @ui-kernel:page:begin */",

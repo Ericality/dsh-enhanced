@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "优雅重启",
-    "description": "等所有会话与子 agent 空闲后再退出重启，不打断进行中的回合。",
+    "description": "等所有会话与子 agent 空闲后再退出重启，不打断进行中的回合；另含优雅安装 P1（/graceful-install，一次性安装事务与失败回滚）。",
     "detail": "README.md"
   }
 }
