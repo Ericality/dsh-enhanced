@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { readFile, mkdir, appendFile } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -1501,10 +1501,11 @@ async function initTaskqueueStorage(ctx) {
 		mod = await import("./sqlite-store.js");
 	} catch (err) {
 		const hasLegacy = Object.values(legacy).some((p) => existsSync(p));
+		const reason = String(err?.message ?? err);
 		storage = {
 			mode: "degraded", store: null, mod: null, dbFile, migration: null,
-			error: `SQLite helper 不可用：${String(err?.message ?? err)}`,
-			note: `SQLite helper 不可用${hasLegacy ? "（旧 JSON 只读应急）" : "，任务存储停用"}`,
+			error: `SQLite helper 不可用：${reason}`,
+			note: `SQLite helper 不可用${hasLegacy ? "（旧 JSON 只读应急）" : "，任务存储停用"}：${reason}`,
 		};
 		ctx.logger?.warn?.(`dsh-taskqueue: ${storage.note}`);
 		return;
@@ -1529,10 +1530,11 @@ async function initTaskqueueStorage(ctx) {
 			ctx.logger?.warn?.(`dsh-taskqueue: ${storage.note}`);
 		}
 	} catch (err) {
+		const reason = String(err?.message ?? err);
 		storage = {
 			mode: "degraded", store: null, mod, dbFile, migration: null,
-			error: `存储初始化异常：${String(err?.message ?? err)}`,
-			note: `存储初始化异常：${String(err?.message ?? err)}`,
+			error: `存储初始化异常：${reason}`,
+			note: `存储初始化异常：${reason}`,
 		};
 		ctx.logger?.warn?.(`dsh-taskqueue: ${storage.note}`);
 	}
@@ -1936,7 +1938,8 @@ async function ensureDispatchSession(state, task, settings) {
 	task.targetMode = mode;
 	task.createdSessionAt = new Date().toISOString();
 	task.sessionSerial = (Number.isInteger(task.sessionSerial) ? task.sessionSerial : 0) + 1;
-	await writeState(state);
+	const boundOk = await writeState(state);
+	if (!boundOk) throw new Error(storageWriteRefusal("任务会话绑定") || "任务会话绑定写库失败（writeState 返回 false）");
 	void appendDiag({ event: "dispatch.deferred-session", taskId: task.id, sessionId: shortSession(task.sessionId), targetMode: mode, serial: task.sessionSerial });
 	return created;
 }
@@ -2410,12 +2413,22 @@ async function renameQueueSessionForCancel(task) {
 		dispatchChain = run.catch(() => {});
 		return run;
 	}
-	/** 串行化的"读状态->改->写盘", 所有会写状态的操作都走这里, 避免并发覆盖 */
+	/** 存储写入拒绝原因（degraded/只读 ⇒ 非空；供 mutateState/dispatchTask 等统一报错文案）。 */
+	function storageWriteRefusal(what = "任务状态") {
+		if (storage.mode === "sqlite") return "";
+		return `${what}未落盘（存储降级/只读）: ${storage.error || storage.note || "SQLite 不可用"}`;
+	}
+	/** 串行化的"读状态->改->写盘", 所有会写状态的操作都走这里, 避免并发覆盖。
+	 *  收紧口径（2026-12-17）：degraded/只读时**不得**先执行 fn 产生副作用再静默丢写 —
+	 *  进入前即抛错；写后 writeState=false 也必须抛错（不得把失败当成功）。 */
 	function mutateState(fn) {
 		return serialized(async () => {
+			const refusal = storageWriteRefusal("任务状态");
+			if (refusal) throw new Error(refusal);
 			const state = await readState();
 			const result = await fn(state);
-			await writeState(state);
+			const ok = await writeState(state);
+			if (!ok) throw new Error(storageWriteRefusal("任务状态") || "任务状态写库失败（writeState 返回 false）");
 			return result;
 		});
 	}
@@ -2657,8 +2670,13 @@ async function renameQueueSessionForCancel(task) {
 			// v0.19.x C1: 重启后若确认消息仍在 inbox 待 claim，重建内存表（只登记 pending 且带 confirmMessageId 的任务）
 			for (const t of st.tasks ?? []) if (t.confirmMessageId && t.status === "pending") rememberConfirmId(t.confirmMessageId, t.id);
 			if (st.schemaVersion !== SCHEMA_VERSION) {
-				st.schemaVersion = SCHEMA_VERSION;
-				await writeState(st);
+				if (storage.mode === "sqlite") {
+					st.schemaVersion = SCHEMA_VERSION;
+					const ok = await writeState(st);
+					if (!ok) ctx.logger?.warn?.(`dsh-taskqueue: 状态表版本写回失败（期望 v${SCHEMA_VERSION}）；保持旧版本，下次启动重试`);
+				} else {
+					ctx.logger?.warn?.(`dsh-taskqueue: 存储降级/只读，状态表版本 v${st.schemaVersion ?? 2} 未写回（期望 v${SCHEMA_VERSION}）；启动继续，自动派发停用`);
+				}
 			}
 			ctx.logger?.info?.(`dsh-taskqueue: 状态表 v${st.schemaVersion ?? 2} → v${SCHEMA_VERSION} 就绪; 待确认派发消息 ${dispatchedMsgIds.size} 个; 自动派发=${autoDisabled ? `停用(${autoDisabledReason})` : "启用"}`);
 		} catch (err) {
@@ -2832,14 +2850,12 @@ async function renameQueueSessionForCancel(task) {
 	}
 	function mutateAway(fn) {
 		const run = awayChain.then(async () => {
+			const refusal = storageWriteRefusal("away 状态");
+			if (refusal) throw new Error(refusal);
 			await loadAway();
 			awayState = fn(awayState) ?? awayState;
-			if (storage.mode === "sqlite") {
-				const w = storage.mod.writeKv(storage.store, "away", awayState);
-				if (!w.ok) ctx.logger?.warn?.(`dsh-taskqueue: [away] 写库失败: ${w.error}`);
-				return awayState;
-			}
-			ctx.logger?.warn?.("[away] 存储降级/只读，未落盘");
+			const w = storage.mod.writeKv(storage.store, "away", awayState);
+			if (!w.ok) throw new Error(`away 状态写库失败: ${w.error}`);
 			return awayState;
 		});
 		awayChain = run.then(() => {}, () => {});
@@ -2849,6 +2865,12 @@ async function renameQueueSessionForCancel(task) {
 
 	async function dispatchTask(state, task, agent, opts = {}) {
 		const force = opts.force === true;
+		const refusal = storageWriteRefusal("任务状态");
+		if (refusal) {
+			ctx.logger?.warn?.(`dsh-taskqueue: [fail-safe] 存储降级/只读，拒绝派发任务 #${task?.id ?? "?"}`);
+			void appendDiag({ event: "dispatch.storage-degraded", taskId: task?.id ?? null });
+			return false;
+		}
 		// v0.16.7（任务 #400）：待办（无下发条件）任务只允许人工「立即派发」⇒ 派发前赋正式序列号（不占号直到此刻）。
 		if (isDraftTask(task)) {
 			if (!force) return false; // 自动路径绝不派发待办
@@ -2940,7 +2962,16 @@ async function renameQueueSessionForCancel(task) {
 		//   触发; 若登记/落盘在后, 处理函数会因"索引未命中"或"状态文件里还是 pending"
 		//   而漏掉本次 claim, 任务将永远停在 dispatched (无终态)。
 		dispatchedMsgIds.set(task.messageId, task.id);
-		await writeState(state);
+		const persisted = await writeState(state);
+		if (!persisted) {
+			// 落盘失败 ⇒ 不得继续投递（否则消息发了但状态未写，重启会重复派发/无法收敛）
+			dispatchedMsgIds.delete(task.messageId);
+			delete task.messageId;
+			delete task.dispatchedBootId;
+			delete task.dispatchedAt;
+			task.status = "pending";
+			throw new Error(storageWriteRefusal("任务状态") || "派发状态写库失败（writeState 返回 false）");
+		}
 		// ④ 最后才真正投递 (此处可能同步/紧随触发 claim 事件 → 上面三步保证能被匹配到)
 		try {
 			agent.followup(message);
@@ -3317,8 +3348,13 @@ async function renameQueueSessionForCancel(task) {
 			// 消费重启事件: 无论 restart 任务是否全部派发成功, 都更新 lastBootId,
 			// 防止后续 tick 重复触发 (派发失败的任务保持 pending, 等下次重启再试)
 			if (restartDetected) {
-				state.lastBootId = bootId;
-				await writeState(state);
+				if (storage.mode === "sqlite") {
+					state.lastBootId = bootId;
+					const wok = await writeState(state);
+					if (!wok) ctx.logger?.warn?.("dsh-taskqueue: 重启事件落盘失败（lastBootId 未更新）；下次 tick 重试");
+				} else {
+					ctx.logger?.warn?.("dsh-taskqueue: 存储降级/只读，容器重启事件未落盘（不更新 lastBootId；自动派发停用）");
+				}
 				const armedN = state.tasks.filter((t) => t.status === "pending" && t.trigger === "restart" && t.armed === true).length;
 				const restartNote = !gate.ok ? " (派发门不可用, 本轮未派发; armed 保留待可派发)" : (gate.peakEff ? " (当前高峰 → 遵循 b.1 等待规则, 待非 blocked 再派发)" : "");
 				ctx.logger?.info?.(`dsh-taskqueue: 检测到容器重启 (bootId=${bootId}), restart 触发任务 本次派发 ${due.filter((t) => t.trigger === "restart").length} 个 / 已就绪待派发 ${armedN} 个${restartNote}`);
@@ -3526,7 +3562,14 @@ async function renameQueueSessionForCancel(task) {
 			// E 熔断: 某轮零异常 → 全局连续异常计数清零 (累计在 catch 内按异常次数进行)
 			if (!tickHadError) tickFailStreak = 0;
 			for (const t of pendingAlerts) { if (awaySuppresses(awayState, "notify")) continue; alertTask(t, `任务 #${t.id} 已熔断为 failed: ${t.failReason ?? "未知原因"} (不重发; 需重跑请人工 /queue run-now ${t.id} --force)`); }
-			if (changed) await writeState(state);
+			if (changed) {
+				if (storage.mode === "sqlite") {
+					const wok = await writeState(state);
+					if (!wok) ctx.logger?.warn?.("dsh-taskqueue: tick 状态变更落盘失败");
+				} else {
+					ctx.logger?.warn?.("dsh-taskqueue: 存储降级/只读，本轮 tick 状态变更未落盘");
+				}
+			}
 			// v0.21.0 错峰步数宽限: 低谷释放 active / 续跑 pending（与任务派发同 tick 串行，避免同刻双 followup）
 			try { await stepBudgetTick({ mode: gate.ok ? gate.mode : null, peakEff: gate.ok ? gate.peakEff : null }); }
 			catch (err) { void appendDiag({ event: "step-budget.tick-error", error: String(err?.message ?? err).slice(0, 160) }); }
@@ -4670,6 +4713,9 @@ async function renameQueueSessionForCancel(task) {
 					return { kind: "success", text: `错峰步数宽限的步数已设为 ${n}（余量 5 步仍为代码常量；对已触发的预算不追改）` };
 				}
 				if (sub === "clear") {
+					if (storage.mode !== "sqlite") {
+						return { kind: "error", text: `存储降级（只读），步数宽限状态不可清空: ${storage.error || storage.note || "SQLite 不可用"}` };
+					}
 					const cleared = await stepBudgetClear();
 					return { kind: "success", text: `已清空错峰步数宽限状态：${cleared} 条（active 已释放、pending 不再续跑；不杀正在跑的回合）` };
 				}
