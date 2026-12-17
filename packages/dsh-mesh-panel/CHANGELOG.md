@@ -1,4 +1,6 @@
 # 更新日志
+## 0.7.3 手机会话 SQLite 持久化（2026-12-17）：手机授权会话从仅内存改为落本机独立 SQLite 库 `$DSH_HOME/mesh-panel/lan-sessions.db`（`node:sqlite`，schema 1），重启/重载后未过期会话继续有效；只落会话 id 的 sha256 与 IP、UA、设备键、备注名、时间、过期时间，不落 cookie 明文、令牌与二维码；保留来源 IP 绑定、单台/全部撤销、最大授权数、备注名与过期语义。`node:sqlite` 不可用或库打不开时降级为仅内存，日志与面板 warnings 如实提示，`lan.get` 增加 `sessionStorage` 读数。二维码与一次性票据仍在内存。备份/回滚须同时带上 lan-sessions.db（及运行中的 -wal/-shm）。顺手把唤醒地址占位符从内网 IP 改为中性示例 `http://homeassistant.local:8123`。
+
 ## 0.7.2 关闭整页强调色底（2026-12-16）：内核 `--pp-l0` 深浅默认改为 0%（页面整块强调色遮罩关闭，透出壁纸/宿主底）；卡片/输入框描边、行底、界面透明度不变；功能、配置键、RPC 不变。
 
 ## 0.7.1 唤醒对端（2026-12-14）：新增「唤醒对端」按钮与「唤醒设置」卡——对端离线时经本机 Home Assistant 的 pc_wake 脚本唤醒睡眠电脑；新增 wake RPC 端点，HA 长期令牌按本机 secret.key 封存后落盘。

@@ -5,7 +5,7 @@
 // 安全默认：监听 127.0.0.1 + https（自签、首次启动生成，私钥 0600）；显式改 0.0.0.0 / http 由面板给出风险提示。
 // 对端连接：证书指纹钉住 —— 握手阶段用对端证书做 ca 校验，指纹不符直接失败，绝不回退明文。
 // 凭据：状态文件里的出站 token 用本机 secret.key 做 AES-256-GCM 封存；入站 token 只存哈希；配对码只存哈希。
-// 只读宿主；状态只写自有 $DSH_HOME/mesh-panel/*；无 DSH_HOME 时只内存态、不落盘。
+// 只读宿主；状态只写自有 $DSH_HOME/mesh-panel/*（state.json、peer-state.json、lan-sessions.db）；无 DSH_HOME 时只内存态、不落盘。
 // GUI 反代凭 $DSH_HOME/.dsh-launch-token 换 dsh-auth cookie；读不到就如实报，不静默。
 import crypto from "node:crypto";
 import http from "node:http";
@@ -19,6 +19,7 @@ import os from "node:os";
 import { createSelfSignedCertificate, displayFingerprint, fingerprintOf, fingerprintPrefix, inspectCertificate } from "./x509.js";
 import { createLanAccess, isPrivateIp, normalizeDeviceNames, normalizeIp, normalizeLanSettings } from "./lan-access.js";
 import { deriveLanBase, resolveClient } from "./net-access.js";
+import { createSessionStore } from "./session-store.js";
 
 const requireCjs = createRequire(import.meta.url);
 /** 二维码库：vendored MIT（Kazuhiko Arase）；缺失时降级为文本地址，不抛错。 */
@@ -41,7 +42,7 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.7.2"; // 0.7.1：对端卡片“唤醒对端”——经本机 HA pc_wake 脚本唤醒睡眠对端（2026-12-14）
+const VERSION = "0.7.3"; // 0.7.3：手机会话落 SQLite，重启后继续有效（方案 A，2026-12-17）
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
 const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "wake", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.rename", "lan.set-settings"];
@@ -52,6 +53,8 @@ const DSH_HOME = DSH_HOME_ENV || join(os.homedir(), ".dsh");
 const HOME_SOURCE = DSH_HOME_ENV ? "env" : "homedir-fallback";
 const DATA_DIR = join(DSH_HOME, "mesh-panel");
 const STATE_FILE = join(DATA_DIR, "state.json");
+/** 手机会话独立 SQLite 库（0.7.3）：只存会话 id 哈希与元数据，不存 cookie 明文/令牌/二维码。 */
+const SESSION_DB_FILE = process.env.DSH_MESH_SESSION_DB || join(DATA_DIR, "lan-sessions.db");
 
 /** 左栏入口等界面偏好（计划书 d.3）：独立 ui.json，只写本插件自有数据。 */
 const UI_FILE = process.env.DSH_MESH_UI_FILE || join(DATA_DIR, "ui.json");
@@ -103,6 +106,7 @@ let peerState = null;
 let secretKey = null;
 let tlsMaterial = null;
 let lanAccess = null;
+let sessionStore = null;
 
 /* ---------------- 本机监听状态 ---------------- */
 const listener = { ok: false, port: LISTEN_PORT, bind: LISTEN_BIND, protocol: LISTEN_PROTOCOL, error: "not-started", errorCode: "", startedAt: null, requests: 0, inflight: 0, maxConcurrency: 32, certFingerprint: "", tlsError: "", timeouts: 0, rejected: 0 };
@@ -562,10 +566,23 @@ function defaultSettings() {
 		wake: defaultWakeSettings(),
 	};
 }
+/** 手机会话 SQLite 存储：失败或 node:sqlite 不可用时返回 ok=false，由 ensureLan 降级为仅内存并如实提示。 */
+function ensureSessionStore() {
+	if (sessionStore) return sessionStore;
+	sessionStore = createSessionStore({
+		file: SESSION_DB_FILE,
+		onError: (message) => safeLog(pluginCtx, "warn", `dsh-mesh-panel: 手机会话持久化 ${message}`),
+	});
+	const info = sessionStore.info();
+	if (info.ok) safeLog(pluginCtx, "info", `dsh-mesh-panel: 手机会话存储 ${info.file}（SQLite schema ${info.schemaVersion}）`);
+	else safeLog(pluginCtx, "warn", `dsh-mesh-panel: 手机会话持久化不可用，降级为仅内存：${info.error || "未知原因"}`);
+	return sessionStore;
+}
 /** 手机访问状态机：密钥取本机 secret.key；配置每次从 state.settings.lan 同步。 */
 function ensureLan() {
 	const st = ensureState();
-	if (!lanAccess) lanAccess = createLanAccess({ secret: ensureSecret(), instanceId: st.instanceId, settings: st.settings.lan, deviceNames: st.settings.lan.deviceNames });
+	const store = ensureSessionStore();
+	if (!lanAccess) lanAccess = createLanAccess({ secret: ensureSecret(), instanceId: st.instanceId, settings: st.settings.lan, deviceNames: st.settings.lan.deviceNames, sessionStore: store.info().ok ? store : null });
 	else {
 		lanAccess.setSettings(st.settings.lan);
 		lanAccess.setDeviceNames(st.settings.lan.deviceNames);
@@ -2824,6 +2841,13 @@ function lanStatusView() {
 	const cfg = ensureState().settings;
 	const base = lanBaseInfo();
 	const lan = ensureLan();
+	const warnings = lanWarningList(base);
+	const sessionStorage = sessionStore ? sessionStore.info() : { ok: false, file: SESSION_DB_FILE, backend: "sqlite", error: "not-initialized", lastError: "", schemaVersion: 0 };
+	if (!sessionStorage.ok) {
+		warnings.push(`手机会话持久化不可用（${sessionStorage.error || "未知原因"}）：已授权手机只在本次运行内有效，重启或插件重载后会丢失。`);
+	} else if (sessionStorage.lastError) {
+		warnings.push(`手机会话写入失败（${sessionStorage.lastError}）：重启后可能丢失最近授权变更。`);
+	}
 	return {
 		enabled: cfg.lan?.enabled === true,
 		settings: { ...normalizeLanSettings(cfg.lan), enabled: cfg.lan?.enabled === true },
@@ -2832,7 +2856,8 @@ function lanStatusView() {
 		sessions: lan.listSessions(),
 		listener: { ok: listener.ok, protocol: listener.protocol, bind: listener.bind, port: listener.port, error: listener.error },
 		hasQrLib: Boolean(qrLib),
-		warnings: lanWarningList(base),
+		warnings,
+		sessionStorage,
 	};
 }
 function lanCookieName() { return ensureLan().cookieName; }
@@ -3139,6 +3164,9 @@ function disposeListener() {
 		try { forgetListener(ensureState().settings, server); } catch {}
 		closeServer(server).catch(() => {});
 	}
+	try { sessionStore?.close(); } catch {}
+	sessionStore = null;
+	lanAccess = null;
 }
 function applyListenerInfo(cfg) {
 	listener.port = cfg.port;

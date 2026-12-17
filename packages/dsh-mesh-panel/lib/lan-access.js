@@ -1,6 +1,7 @@
 // dsh-mesh-panel · 手机局域网访问的纯逻辑层（令牌、会话、IP 判定、cookie 签名）
 // 设计见 docs/任务记录/2026-12-06-缺横幅提醒美化与手机局域网访问设计.md#c
-// 本文件不碰网络、不碰宿主：全部状态在内存，便于离线测试。
+// 本文件不碰网络、不碰宿主；二维码/票据仍在内存，会话可经 opts.sessionStore 落 SQLite（0.7.3），
+// 无 sessionStore 时退回仅内存，便于离线测试。
 import crypto from "node:crypto";
 import net from "node:net";
 
@@ -97,7 +98,7 @@ export function normalizeLanSettings(raw) {
 
 /**
  * 创建手机访问状态机。
- * opts: { secret: Buffer(>=16 bytes), now?: () => number, settings?: object, cookieName?: string, instanceId?: string }
+ * opts: { secret: Buffer(>=16 bytes), now?: () => number, settings?: object, cookieName?: string, instanceId?: string, sessionStore?: { loadAll, put, delete, clear } }
  */
 export function createLanAccess(opts = {}) {
 	const secret = Buffer.isBuffer(opts.secret) ? opts.secret : Buffer.from(String(opts.secret || ""), "utf8");
@@ -107,19 +108,61 @@ export function createLanAccess(opts = {}) {
 	const cookieName = String(opts.cookieName || `mesh-lan-${sha256Hex(instanceId).slice(0, 8)}`).replace(/[^A-Za-z0-9_-]/g, "");
 	let settings = normalizeLanSettings(opts.settings);
 	let deviceNames = normalizeDeviceNames(opts.deviceNames);
+	const store = opts.sessionStore && typeof opts.sessionStore === "object" ? opts.sessionStore : null;
 
 	/** 当前二维码（同一时刻只保留一张，新码顶掉旧码）。 */
 	let qr = null; // { hash, url, expiresAt, createdAt }
-	/** 已签发会话。id -> { ip, ua, name, createdAt, expiresAt, lastSeenAt } */
+	/** 已签发会话。会话 id 的 sha256 -> { ip, ua, deviceKey, name, createdAt, expiresAt, lastSeenAt } */
 	const sessions = new Map();
 	/** 直开一次性票据。hash -> { expiresAt, peerId } */
 	const tickets = new Map();
+
+	function keyOf(id) { return sha256Hex(String(id || "")); }
+	function persistPut(key, s) {
+		if (!store || typeof store.put !== "function") return;
+		try { store.put({ key, ip: s.ip, ua: s.ua, deviceKey: s.deviceKey, name: s.name, createdAt: s.createdAt, lastSeenAt: s.lastSeenAt, expiresAt: s.expiresAt }); } catch {}
+	}
+	function persistDelete(key) {
+		if (!store || typeof store.delete !== "function") return;
+		try { store.delete(key); } catch {}
+	}
+	function persistClear() {
+		if (!store || typeof store.clear !== "function") return;
+		try { store.clear(); } catch {}
+	}
+	function loadPersistedSessions() {
+		if (!store || typeof store.loadAll !== "function") return;
+		let rows = [];
+		try { rows = store.loadAll() || []; } catch { return; }
+		const t = now();
+		for (const row of rows) {
+			if (!row || typeof row !== "object") continue;
+			const key = String(row.key || "");
+			if (!/^[0-9a-f]{64}$/.test(key)) continue;
+			const ip = normalizeIp(row.ip);
+			if (!ip) continue;
+			const expiresAt = row.expiresAt === null || row.expiresAt === undefined ? null : Number(row.expiresAt);
+			if (expiresAt !== null && (!Number.isFinite(expiresAt) || expiresAt <= t)) { persistDelete(key); continue; }
+			const deviceKey = String(row.deviceKey || "").slice(0, 64);
+			const storedName = normalizeDeviceName(row.name === undefined || row.name === null ? "" : row.name);
+			sessions.set(key, {
+				ip,
+				ua: String(row.ua || "").slice(0, 240),
+				deviceKey,
+				name: deviceNames[deviceKey] || storedName,
+				createdAt: Number(row.createdAt) > 0 ? Number(row.createdAt) : t,
+				lastSeenAt: Number(row.lastSeenAt) > 0 ? Number(row.lastSeenAt) : t,
+				expiresAt,
+			});
+		}
+	}
+	loadPersistedSessions();
 
 	function live(expiresAt) { return expiresAt === null || expiresAt === undefined || expiresAt > now(); }
 
 	function purge() {
 		const t = now();
-		for (const [id, s] of sessions) if (s.expiresAt !== null && s.expiresAt <= t) sessions.delete(id);
+		for (const [key, s] of sessions) if (s.expiresAt !== null && s.expiresAt <= t) { sessions.delete(key); persistDelete(key); }
 		for (const [h, q] of tickets) if (q.expiresAt <= t) tickets.delete(h);
 		if (qr && qr.expiresAt <= t) qr = null;
 	}
@@ -170,12 +213,14 @@ export function createLanAccess(opts = {}) {
 		}
 		if (sessions.size >= settings.maxSessions) return { ok: false, error: { code: "session-limit", message: `已授权 ${sessions.size} 台手机，请先在面板撤销一台` } };
 		const id = b64url(crypto.randomBytes(32));
+		const sessionKey = keyOf(id);
 		const t = now();
 		const uaText = String(ua || "").slice(0, 240);
-		const key = deviceKeyOf(uaText);
-		const s = { ip: src, ua: uaText, deviceKey: key, name: deviceNames[key] || "", createdAt: t, lastSeenAt: t, expiresAt: settings.neverExpire ? null : t + settings.sessionTtlSec * 1000 };
-		sessions.set(id, s);
-		return { ok: true, id, session: s, cookie: cookieOf(id) };
+		const deviceKey = deviceKeyOf(uaText);
+		const s = { ip: src, ua: uaText, deviceKey, name: deviceNames[deviceKey] || "", createdAt: t, lastSeenAt: t, expiresAt: settings.neverExpire ? null : t + settings.sessionTtlSec * 1000 };
+		sessions.set(sessionKey, s);
+		persistPut(sessionKey, s);
+		return { ok: true, id, sessionId: id, session: s, cookie: cookieOf(id) };
 	}
 
 	/** 生成二维码：token 只返回一次，服务端只存哈希；默认 60 秒过期，新码顶掉旧码。 */
@@ -213,12 +258,14 @@ export function createLanAccess(opts = {}) {
 		purge();
 		const id = parseCookie(cookieHeader);
 		if (!id) return { ok: false, reason: "no-cookie" };
-		const s = sessions.get(id);
+		const key = keyOf(id);
+		const s = sessions.get(key);
 		if (!s) return { ok: false, reason: "unknown-session" };
-		if (!live(s.expiresAt)) { sessions.delete(id); return { ok: false, reason: "expired" }; }
+		if (!live(s.expiresAt)) { sessions.delete(key); persistDelete(key); return { ok: false, reason: "expired" }; }
 		const src = normalizeIp(ip);
 		if (!src || src !== s.ip) {
-			sessions.delete(id); // 用户口径：换 IP 立即失效，须重新扫码
+			sessions.delete(key); // 用户口径：换 IP 立即失效，须重新扫码
+			persistDelete(key);
 			return { ok: false, reason: "ip-changed" };
 		}
 		s.lastSeenAt = now();
@@ -227,9 +274,9 @@ export function createLanAccess(opts = {}) {
 
 	function listSessions() {
 		purge();
-		return [...sessions.entries()].map(([id, s]) => ({
-			id: id.slice(0, 8) + "…",
-			fullId: id,
+		return [...sessions.entries()].map(([key, s]) => ({
+			id: key.slice(0, 8) + "…",
+			fullId: key,
 			name: s.name || deviceNames[s.deviceKey] || "",
 			ip: s.ip,
 			ua: s.ua,
@@ -241,18 +288,23 @@ export function createLanAccess(opts = {}) {
 	/** 给已授权会话改备注名；空名字表示清除。名称按设备标识持久化，重新扫码后沿用。 */
 	function renameSession(id, name) {
 		purge();
-		const key = String(id || "");
+		const raw = String(id || "");
+		const key = sessions.has(raw) ? raw : keyOf(raw);
 		const s = sessions.get(key);
 		if (!s) return { ok: false, error: { code: "unknown-session", message: "会话不存在或已过期" } };
 		const clean = normalizeDeviceName(name);
 		s.name = clean;
 		if (clean) deviceNames[s.deviceKey] = clean;
 		else delete deviceNames[s.deviceKey];
+		persistPut(key, s);
 		return { ok: true, name: clean, deviceNames: { ...deviceNames } };
 	}
 	function revoke(id) {
-		if (id === "all") { sessions.clear(); return { ok: true, revoked: "all" }; }
-		const hit = sessions.delete(String(id || ""));
+		if (id === "all") { sessions.clear(); persistClear(); return { ok: true, revoked: "all" }; }
+		const raw = String(id || "");
+		const key = sessions.has(raw) ? raw : keyOf(raw);
+		const hit = sessions.delete(key);
+		if (hit) persistDelete(key);
 		return hit ? { ok: true, revoked: 1 } : { ok: false, error: { code: "unknown-session" } };
 	}
 

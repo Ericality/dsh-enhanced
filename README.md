@@ -23,6 +23,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 - 本批为纯兼容批：不新增功能、不改 UI 与默认值。
 - 2026-12-16：共享 UI 内核 `--pp-l0` 深浅默认改为 0%——插件页整块强调色底关闭（透出壁纸/宿主底），卡片与输入框描边、行底、界面透明度不变；功能不变。
 - 2026-12-17：`dsh-host-compat` 0.1.51（含 0.1.50）：装了宿主适配层时，`@ericality/` 插件详情页隐藏自己的配置段与宿主适配段（配置统一在左栏插件页进行，入口开关仍由宿主适配层页顶部汇总条管理；未装宿主适配层时各插件自己的配置界面照旧可用）；0.1.50 把适配段收窄为只在本包详情页渲染。
+- 2026-12-17：`dsh-mesh-panel` 0.7.3 手机授权会话改为本机独立 SQLite 库持久化（`$DSH_HOME/mesh-panel/lan-sessions.db`）：重启或插件重载后未过期会话（含永不过期）继续有效；只存会话 id 哈希与元数据，不存 cookie 明文、令牌或二维码；`node:sqlite` 不可用或库异常时降级为内存并如实提示。升级后首次仍需重新扫码一次。
 
 ## 可安装插件
 
@@ -35,7 +36,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.27 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块 | 0.5.2 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.51 |
-| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.7.2 |
+| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化 | 0.7.3 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.29 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.5 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.24 |
