@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SQLite 存储共享库",
+    "description": "统一打开、KV 与表两类面、迁移、备份/校验与降级回报的 SQLite 共享库。",
+    "detail": "README.md"
+  }
+}

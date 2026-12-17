@@ -1,5 +1,5 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
-import { readFile, writeFile, rename, stat, chown, chmod, mkdir, appendFile } from "node:fs/promises";
+import { readFile, mkdir, appendFile } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join as joinPath } from "node:path";
@@ -37,6 +37,10 @@ import {
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/taskqueue/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
 const PLUGIN_DATA = joinPath(DSH_HOME, "plugin-data", "taskqueue");
+/** 2026-12-17 首批 SQLite 迁移：tasks/locks 落 taskqueue.db，其余配置/状态落 KV；旧 JSON 只读留档。 */
+const TASKQUEUE_DB_FILE = process.env.DSH_TASKQUEUE_DB_FILE || joinPath(PLUGIN_DATA, "taskqueue.db");
+/** SQLite 存储运行态：apply() 开头 initTaskqueueStorage() 设置；sqlite / degraded（库坏、helper 不可用或自动迁移失败：旧 JSON 仅只读应急，运行时唯一写面=SQLite）/ uninitialized。 */
+let storage = { mode: "uninitialized", store: null, mod: null, error: "", note: "", dbFile: TASKQUEUE_DB_FILE, migration: null };
 const COMPAT_DIR = process.env.DSH_COMPAT_DIR || joinPath(DSH_HOME, "plugin-data", "host-compat");
 const LOG_DIR = joinPath(DSH_HOME, "logs", "taskqueue");
 
@@ -182,23 +186,26 @@ const MODE_FILE = process.env.DSH_TASKQUEUE_MODE_FILE || joinPath(PLUGIN_DATA, "
 const STEP_BUDGET_FILE = process.env.DSH_TASKQUEUE_STEP_BUDGET_FILE || joinPath(PLUGIN_DATA, "step-budget.json");
 /** 左栏常驻入口等界面状态（计划书 d.3）：独立 ui.json（任务队列的 mode/settings 文件均属行为配置，不放界面偏好）。 */
 const UI_FILE = process.env.DSH_TASKQUEUE_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
+const PLANS_FILE = joinPath(PLUGIN_DATA, "plans.json");
+const AWAY_FILE = joinPath(PLUGIN_DATA, "away.json");
 const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
 function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
 async function readUiPrefs() {
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.readKv(storage.store, "ui", null);
+		if (!r.ok) { LOG(`ui 读取失败: ${r.error}`); return { ...UI_DEFAULTS }; }
+		return normalizeUi(r.value);
+	}
 	try { return normalizeUi(JSON.parse(await readFile(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; }
 }
 async function writeUiPrefs(patch) {
 	const cur = await readUiPrefs();
 	const next = normalizeUi({ ...cur, ...(patch || {}) });
-	try {
-		await mkdir(joinPath(PLUGIN_DATA), { recursive: true });
-		const tmp = `${UI_FILE}.tmp`;
-		await writeFile(tmp, JSON.stringify(next, null, 2), { encoding: "utf8", mode: 0o600 });
-		await rename(tmp, UI_FILE);
-		return { ok: true, ui: next };
-	} catch (err) {
-		return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } };
+	if (storage.mode === "sqlite") {
+		const w = storage.mod.writeKv(storage.store, "ui", next);
+		return w.ok ? { ok: true, ui: next } : { ok: false, error: { code: "internal", message: `ui 写库失败: ${w.error}` } };
 	}
+	return { ok: false, error: { code: "internal", message: `存储降级（只读），ui 写入停用: ${storage.error || "SQLite 不可用"}` } };
 }
 const PRICING_PAGE_URL = "https://api-docs.deepseek.com/zh-cn/quick_start/pricing";
 const WINDOW_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -388,6 +395,17 @@ export function validateDispatchSettings(raw) {
 }
 /** 批四：读取配置（缺失=默认可继续；解析/校验失败 ⇒ 默认 + ok:false，由派发方记 diag 后继续）。 */
 export async function readDispatchSettings() {
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.readKv(storage.store, "dispatch-settings", null);
+		if (!r.ok) return { ok: false, reason: `store:${r.error}`, settings: normalizeDispatchSettings(null), source: "default", warnings: [] };
+		if (!r.found) return { ok: true, settings: normalizeDispatchSettings(null), source: "default", warnings: [] };
+		const raw = r.value;
+		const settings = normalizeDispatchSettings(raw);
+		const v = validateDispatchSettings(settings);
+		if (!v.ok) return { ok: false, reason: `invalid:${v.errors.join("；")}`, settings: normalizeDispatchSettings(null), source: "default", warnings: [] };
+		const legacy = !Number.isInteger(raw?.schemaVersion) || raw.schemaVersion < DISPATCH_SETTINGS_SCHEMA;
+		return { ok: true, settings, source: "file", warnings: v.warnings, legacySchema: legacy ? (Number.isInteger(raw?.schemaVersion) ? raw.schemaVersion : 1) : null };
+	}
 	try {
 		const raw = JSON.parse(await readFile(DISPATCH_SETTINGS_FILE, "utf8"));
 		const settings = normalizeDispatchSettings(raw);
@@ -402,23 +420,23 @@ export async function readDispatchSettings() {
 };
 /** v0.16.0：旧 settings 文件自动迁移到 schemaVersion 2（幂等；apply 期调用一次；失败只记 diag 不阻断）。 */
 export async function migrateDispatchSettingsFile() {
-	try {
-		const raw = JSON.parse(await readFile(DISPATCH_SETTINGS_FILE, "utf8"));
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.readKv(storage.store, "dispatch-settings", null);
+		if (!r.ok) return { ok: false, migrated: false, reason: `store:${r.error}` };
+		if (!r.found) return { ok: true, migrated: false, schemaVersion: DISPATCH_SETTINGS_SCHEMA };
+		const raw = r.value;
 		const ver = Number.isInteger(raw?.schemaVersion) ? raw.schemaVersion : 1;
 		if (ver >= DISPATCH_SETTINGS_SCHEMA) return { ok: true, migrated: false, schemaVersion: ver };
 		const next = normalizeDispatchSettings(raw);
 		const v = validateDispatchSettings(next);
 		if (!v.ok) return { ok: false, migrated: false, reason: v.errors.join("；") };
-		await ensurePluginDataDir();
-		const tmp = `${DISPATCH_SETTINGS_FILE}.tmp`;
-		await writeFile(tmp, JSON.stringify(next, null, 2), { encoding: "utf8", mode: 0o600 });
-		try { await chmod(tmp, 0o600); } catch { /* 非 root/无权限 ⇒ 忽略（mode 已在 writeFile 生效） */ }
-		await rename(tmp, DISPATCH_SETTINGS_FILE);
+		const w = storage.mod.writeKv(storage.store, "dispatch-settings", next);
+		if (!w.ok) return { ok: false, migrated: false, reason: `store:${w.error}` };
 		return { ok: true, migrated: true, from: ver, schemaVersion: DISPATCH_SETTINGS_SCHEMA };
-	} catch (err) {
-		if (err && err.code === "ENOENT") return { ok: true, migrated: false, schemaVersion: DISPATCH_SETTINGS_SCHEMA };
-		return { ok: false, migrated: false, reason: `${err?.code ?? "parse"}:${String(err?.message ?? err).slice(0, 120)}` };
 	}
+	if (storage.mode === "degraded") return { ok: false, migrated: false, reason: `storage:${storage.error || "SQLite 不可用"}` };
+	// 非 SQLite（降级只读）：不再写旧 settings；读取路径 readDispatchSettings 仍归一旧 JSON。
+	return { ok: false, migrated: false, reason: `storage:${storage.error || "SQLite 不可用"}` };
 }
 
 // ---------- v0.16.0: 目标三态 / 头尾模板层级 / 派发模型 / 指定时间重复 (纯函数, 导出供判据) ----------
@@ -1005,52 +1023,39 @@ function shortSession(id) {
 
 // ---------- 状态持久化 ----------
 async function readState() {
+	if (storage.mode === "sqlite") {
+		let r;
+		try { r = storage.mod.readStateFromStore(storage.store); }
+		catch (err) { r = { ok: false, error: String(err?.message ?? err) }; }
+		if (!r.ok) {
+			LOG(`任务库读取失败: ${r.error}`);
+			throw new Error(`读取任务库失败：${r.error}`);
+		}
+		return r.state;
+	}
+	// 降级只读应急：仅当旧 JSON 仍在（迁移失败/helper 缺失）时可读；已迁移后旧 JSON 在 legacy-json/，无此文件则明确报错。
 	try {
 		const s = JSON.parse(await readFile(STATE_FILE, "utf8"));
 		if (!s.locks) s.locks = {}; // v0.4.3: 编辑锁字段 (兼容旧状态文件)
 		return s;
-	} catch {
-		return { version: 2, targetSessionId: null, tasks: [], locks: {} };
+	} catch (err) {
+		throw new Error(`任务存储降级（只读）：${storage.error || "SQLite 不可用"}${err?.code === "ENOENT" ? "" : `；旧 JSON 读取失败: ${String(err?.message ?? err)}`}`);
 	}
 }
 
-/** 确保插件数据目录存在（v0.15.0 独立性修正）：全新 profile/首次安装时 PLUGIN_DATA 不存在，
- *  writeState/writeMode/writeDispatchSettings 的原子写会因 ENOENT 静默失败 ⇒ 命令回"已入队"但
- *  实际不落盘、重启即丢、/queue list 恒空。所有写盘入口先建目录（幂等）。 */
-async function ensurePluginDataDir() {
-	try {
-		await mkdir(joinPath(PLUGIN_DATA), { recursive: true });
-		return true;
-	} catch {
-		return false;
-	}
-}
-let stateFileMeta = null; // 首次写入时记住 STATE_FILE 原属主/权限 (供原子写保留)
 async function writeState(state) {
-	try {
-		await ensurePluginDataDir();
-		// 原子写 (tmp + rename): 避免写一半崩溃/并发截断产生 0 字节 taskqueue.json
-		// —— readState 遇解析失败会回退到空表, 那等于丢整个队列历史 (2026-09-10 加固)。
-		const tmp = `${STATE_FILE}.tmp`;
-		await writeFile(tmp, JSON.stringify(state, null, 2), "utf8");
-		// 保持原属主/权限: 原子 rename 会以当前进程身份生成新 inode, 否则属主会从
-		// dockeruser(1028) 漂成 root (权限漂移正是 09-09 credentials 事故的同类风险)。
+	if (storage.mode === "sqlite") {
 		try {
-			if (stateFileMeta === null) {
-				stateFileMeta = await stat(STATE_FILE)
-					.then((st) => ({ uid: st.uid, gid: st.gid, mode: st.mode & 0o777 }))
-					.catch(() => false);
-			}
-			if (stateFileMeta) {
-				await chown(tmp, stateFileMeta.uid, stateFileMeta.gid);
-				await chmod(tmp, stateFileMeta.mode);
-			}
-		} catch { /* 非 root/无权限 → 忽略, 不影响写盘 */ }
-		await rename(tmp, STATE_FILE);
-		return true;
-	} catch {
-		return false;
+			const w = storage.mod.persistStateToStore(storage.store, state);
+			if (!w.ok) { LOG(`任务状态写库失败: ${w.error}`); return false; }
+			return true;
+		} catch (err) {
+			LOG(`任务状态写库异常: ${String(err?.message ?? err)}`);
+			return false;
+		}
 	}
+	LOG(`任务状态未落盘（存储降级/只读）: ${storage.error || "SQLite 不可用"}`);
+	return false;
 }
 
 // ---------- 错峰出行模式状态 (v0.7.0 / v0.8.0 / v0.8.3 / v0.9.0 / v0.10.0) ----------
@@ -1086,6 +1091,11 @@ export function normalizeMode(m) {
 }
 export function defaultMode() { return { enabled: false, exempt: {}, debug: "auto", pause: true, pauseManual: null, pauseExempt: {}, stepBudgetEnabled: false, stepBudgetSteps: 10, pauseEpoch: null, autoPeakPause: true }; }
 async function readMode() {
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.readKv(storage.store, "offpeak-mode", null);
+		if (!r.ok) { LOG(`offpeak-mode 读取失败: ${r.error}`); return defaultMode(); }
+		return normalizeMode(r.value);
+	}
 	try {
 		return normalizeMode(JSON.parse(await readFile(MODE_FILE, "utf8")));
 	} catch {
@@ -1098,6 +1108,13 @@ async function readMode() {
  * 调用方（tick 派发门）遇到 ok:false ⇒ 本轮**一律不派发**（保持 pending + 可见诊断），绝不猜测派发。
  */
 export async function readModeStrict() {
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.readKv(storage.store, "offpeak-mode", null);
+		if (!r.ok) return { ok: false, reason: `store:${r.error}`, mode: null };
+		if (!r.found) return { ok: true, mode: defaultMode() };
+		return { ok: true, mode: normalizeMode(r.value) };
+	}
+	if (storage.mode === "degraded") return { ok: false, reason: `storage:${storage.error || "SQLite 不可用"}`, mode: null };
 	try {
 		return { ok: true, mode: normalizeMode(JSON.parse(await readFile(MODE_FILE, "utf8"))) };
 	} catch (err) {
@@ -1107,16 +1124,13 @@ export async function readModeStrict() {
 }
 
 async function writeMode(mode) {
-	try {
-		await ensurePluginDataDir();
-		// 原子写 (tmp + rename): 与 taskqueue.json 同纪律, 避免写一半留下残缺 JSON
-		const tmp = `${MODE_FILE}.tmp`;
-		await writeFile(tmp, JSON.stringify(mode, null, 2), "utf8");
-		await rename(tmp, MODE_FILE);
-		return true;
-	} catch {
-		return false;
+	if (storage.mode === "sqlite") {
+		const w = storage.mod.writeKv(storage.store, "offpeak-mode", mode);
+		if (!w.ok) LOG(`offpeak-mode 写库失败: ${w.error}`);
+		return w.ok;
 	}
+	LOG(`offpeak-mode 未落盘（存储降级/只读）: ${storage.error || "SQLite 不可用"}`);
+	return false;
 }
 
 // ---------- 批四: 派发文案配置写盘（串行 + 收窄 patch + 校验 + 0600 原子写） ----------
@@ -1161,16 +1175,11 @@ async function writeDispatchSettings(patch) {
 		const next = normalizeDispatchSettings(nextRaw);
 		const v = validateDispatchSettings(next);
 		if (!v.ok) return { ok: false, error: { code: "bad-request", message: v.errors.join("；") } };
-		try {
-			await ensurePluginDataDir();
-			const tmp = `${DISPATCH_SETTINGS_FILE}.tmp`;
-			await writeFile(tmp, JSON.stringify(next, null, 2), { encoding: "utf8", mode: 0o600 });
-			try { await chmod(tmp, 0o600); } catch { /* 非 root/无权限 ⇒ 忽略（mode 已在 writeFile 生效） */ }
-			await rename(tmp, DISPATCH_SETTINGS_FILE);
-			return { ok: true, settings: next, warnings: v.warnings };
-		} catch (err) {
-			return { ok: false, error: { code: "internal", message: `配置写盘失败: ${String(err?.message ?? err)}` } };
+		if (storage.mode === "sqlite") {
+			const w = storage.mod.writeKv(storage.store, "dispatch-settings", next);
+			return w.ok ? { ok: true, settings: next, warnings: v.warnings } : { ok: false, error: { code: "internal", message: `配置写库失败: ${w.error}` } };
 		}
+		return { ok: false, error: { code: "internal", message: `存储降级（只读），配置写入停用: ${storage.error || "SQLite 不可用"}` } };
 	});
 }
 
@@ -1480,7 +1489,57 @@ export function costTierHealth() {
 //   缺包只是立即返回 null（模块加载不失败）⇒ 顶层 await 是安全的。
 await loadCostTier();
 
+/** 初始化 SQLite 存储（apply 开头 await）：库坏/缺 helper/自动迁移失败一律如实降级；旧 JSON 只读应急、不再写回。 */
+async function initTaskqueueStorage(ctx) {
+	const legacy = {
+		state: STATE_FILE, mode: MODE_FILE, stepBudget: STEP_BUDGET_FILE, settings: DISPATCH_SETTINGS_FILE,
+		ui: UI_FILE, plans: PLANS_FILE, away: AWAY_FILE,
+	};
+	const dbFile = TASKQUEUE_DB_FILE;
+	let mod = null;
+	try {
+		mod = await import("./sqlite-store.js");
+	} catch (err) {
+		const hasLegacy = Object.values(legacy).some((p) => existsSync(p));
+		storage = {
+			mode: "degraded", store: null, mod: null, dbFile, migration: null,
+			error: `SQLite helper 不可用：${String(err?.message ?? err)}`,
+			note: `SQLite helper 不可用${hasLegacy ? "（旧 JSON 只读应急）" : "，任务存储停用"}`,
+		};
+		ctx.logger?.warn?.(`dsh-taskqueue: ${storage.note}`);
+		return;
+	}
+	try {
+		const result = await mod.ensureTaskqueueStorage({
+			pluginData: PLUGIN_DATA, dbFile, legacy,
+			backupDir: process.env.DSH_TASKQUEUE_MIGRATION_BACKUP_DIR || undefined,
+			logger: (m) => ctx.logger?.warn?.(m),
+			onError: (m) => ctx.logger?.warn?.(`dsh-taskqueue: 任务存储: ${m}`),
+		});
+		storage = { mode: result.mode, store: result.store || null, mod, error: result.error || "", note: "", dbFile, migration: result.migration || null };
+		if (result.mode === "sqlite") {
+			if (result.migration) ctx.logger?.info?.(`dsh-taskqueue: 旧 JSON 已迁移至 SQLite（tasks=${result.migration.stats?.tasks ?? "?"} locks=${result.migration.stats?.locks ?? "?"}）`);
+			if (storage.store && typeof ctx.effect === "function") {
+				const openedStore = storage.store;
+				ctx.effect(() => () => { try { openedStore.close(); } catch { /* ignore */ } }, "dsh-taskqueue: SQLite 关闭");
+			}
+		} else {
+			const hasOld = Object.values(legacy).some((p) => existsSync(p));
+			storage.note = `SQLite 任务库不可用${hasOld ? "（旧 JSON 只读应急）" : ""}：${result.error || "未知原因"}`;
+			ctx.logger?.warn?.(`dsh-taskqueue: ${storage.note}`);
+		}
+	} catch (err) {
+		storage = {
+			mode: "degraded", store: null, mod, dbFile, migration: null,
+			error: `存储初始化异常：${String(err?.message ?? err)}`,
+			note: `存储初始化异常：${String(err?.message ?? err)}`,
+		};
+		ctx.logger?.warn?.(`dsh-taskqueue: ${storage.note}`);
+	}
+}
+
 export async function apply(ctx, config) {
+	await initTaskqueueStorage(ctx);
 	// ================= host-compat 适配闸门 (阶段 1; 契约 §2/§3/§4/§10) =================
 	// 加载强制: 动态 import + try/catch (§2.3)。§10.1 禁静态 import host-compat/共享包 —
 	// 缺包 ⇒ 模块加载失败 ⇒ 容器崩溃循环。§10.2 禁 legacy 直连兜底双路径 ⇒ 缺能力即停用 + 上报。
@@ -2589,6 +2648,10 @@ async function renameQueueSessionForCancel(task) {
 	// boot 引导: 建 claim 索引 + 状态表版本标记 (只读+一次版本落盘; 不触发任何派发)
 	void serialized(async () => {
 		try {
+			if (storage.mode !== "sqlite") {
+				disableAuto("存储降级");
+				reportDegraded?.("存储降级", storage.note || storage.error || "SQLite 不可用");
+			}
 			const st = await readState();
 			for (const t of st.tasks ?? []) if (t.status === "dispatched" && t.messageId) dispatchedMsgIds.set(t.messageId, t.id);
 			// v0.19.x C1: 重启后若确认消息仍在 inbox 待 claim，重建内存表（只登记 pending 且带 confirmMessageId 的任务）
@@ -2694,17 +2757,22 @@ async function renameQueueSessionForCancel(task) {
 	// ================= H: 计划与依赖编排 (v0.17.0 段 4) =================
 	// 计划导入记录 planHash/判据哈希/产物基线; 下游依赖上游 accepted 且产物哈希与钉住值一致才派发;
 	// 写面互斥、同会话在飞 1 条、全局并发槽位上限; 上游被撤销时下游失效 (不就地改上游)。
-	const PLANS_FILE = joinPath(PLUGIN_DATA, "plans.json");
 	let plansCache = { version: 1, plans: {} };
 	let plansReady = false;
 	let plansChain = Promise.resolve();
 	async function loadPlans() {
 		if (plansReady) return plansCache;
-		try {
-			const raw = await readFile(PLANS_FILE, "utf8");
-			const j = JSON.parse(raw);
-			if (j && typeof j === "object" && j.plans) plansCache = j;
-		} catch { plansCache = { version: 1, plans: {} }; }
+		if (storage.mode === "sqlite") {
+			const r = storage.mod.readKv(storage.store, "plans", null);
+			if (!r.ok) ctx.logger?.warn?.(`dsh-taskqueue: [plans] 读取失败: ${r.error}`);
+			else if (r.found && r.value && typeof r.value === "object" && r.value.plans) plansCache = r.value;
+		} else {
+			try {
+				const raw = await readFile(PLANS_FILE, "utf8");
+				const j = JSON.parse(raw);
+				if (j && typeof j === "object" && j.plans) plansCache = j;
+			} catch { plansCache = { version: 1, plans: {} }; }
+		}
 		plansReady = true;
 		return plansCache;
 	}
@@ -2713,13 +2781,12 @@ async function renameQueueSessionForCancel(task) {
 			const cur = await loadPlans();
 			const next = await fn(cur);
 			plansCache = next ?? cur;
-			try {
-				await ensurePluginDataDir();
-				const tmp = `${PLANS_FILE}.tmp`;
-				await writeFile(tmp, JSON.stringify(plansCache, null, 2), "utf8");
-				try { await chmod(tmp, 0o600); } catch { /* ignore */ }
-				await rename(tmp, PLANS_FILE);
-			} catch (err) { ctx.logger?.warn?.(`dsh-taskqueue: [plans] 写盘失败: ${String(err?.message ?? err)}`); }
+			if (storage.mode === "sqlite") {
+				const w = storage.mod.writeKv(storage.store, "plans", plansCache);
+				if (!w.ok) ctx.logger?.warn?.(`dsh-taskqueue: [plans] 写库失败: ${w.error}`);
+				return plansCache;
+			}
+			ctx.logger?.warn?.("[plans] 存储降级/只读，未落盘");
 			return plansCache;
 		});
 		plansChain = run.then(() => {}, () => {});
@@ -2748,13 +2815,18 @@ async function renameQueueSessionForCancel(task) {
 	// ================= I: away 开关与签收 (v0.17.0 段 5) =================
 	// away 用显式开关 (不用活动推断): 开 => 零派发/零重试/零重复通知; 判据评估与人工签收不唤醒会话。
 	// 签收: release=sign 的阶段判据通过后置 waiting_human 并发签到横幅; plan.sign 记签收/拒签, 拒签回喂原会话。
-	const AWAY_FILE = joinPath(PLUGIN_DATA, "away.json");
 	let awayState = { on: false, since: null, by: null, note: null };
 	let awayReady = false;
 	let awayChain = Promise.resolve();
 	async function loadAway() {
 		if (awayReady) return awayState;
-		try { const j = JSON.parse(await readFile(AWAY_FILE, "utf8")); if (j && typeof j === "object") awayState = { on: j.on === true, since: j.since ?? null, by: j.by ?? null, note: j.note ?? null }; } catch { /* default off */ }
+		if (storage.mode === "sqlite") {
+			const r = storage.mod.readKv(storage.store, "away", null);
+			if (!r.ok) ctx.logger?.warn?.(`dsh-taskqueue: [away] 读取失败: ${r.error}`);
+			else if (r.found && r.value && typeof r.value === "object") awayState = { on: r.value.on === true, since: r.value.since ?? null, by: r.value.by ?? null, note: r.value.note ?? null };
+		} else {
+			try { const j = JSON.parse(await readFile(AWAY_FILE, "utf8")); if (j && typeof j === "object") awayState = { on: j.on === true, since: j.since ?? null, by: j.by ?? null, note: j.note ?? null }; } catch { /* default off */ }
+		}
 		awayReady = true;
 		return awayState;
 	}
@@ -2762,7 +2834,12 @@ async function renameQueueSessionForCancel(task) {
 		const run = awayChain.then(async () => {
 			await loadAway();
 			awayState = fn(awayState) ?? awayState;
-			try { await ensurePluginDataDir(); const tmp = `${AWAY_FILE}.tmp`; await writeFile(tmp, JSON.stringify(awayState, null, 2), "utf8"); try { await chmod(tmp, 0o600); } catch { /* ignore */ } await rename(tmp, AWAY_FILE); } catch (err) { ctx.logger?.warn?.(`dsh-taskqueue: [away] 写盘失败: ${String(err?.message ?? err)}`); }
+			if (storage.mode === "sqlite") {
+				const w = storage.mod.writeKv(storage.store, "away", awayState);
+				if (!w.ok) ctx.logger?.warn?.(`dsh-taskqueue: [away] 写库失败: ${w.error}`);
+				return awayState;
+			}
+			ctx.logger?.warn?.("[away] 存储降级/只读，未落盘");
 			return awayState;
 		});
 		awayChain = run.then(() => {}, () => {});
@@ -3504,7 +3581,8 @@ async function renameQueueSessionForCancel(task) {
 		const keys = Object.keys(patch);
 		const changed = keys.some((k) => JSON.stringify(cur[k] ?? null) !== JSON.stringify(next[k] ?? null));
 		if (!changed) return { mode: cur, wrote: false };
-		await writeMode(next);
+		const wrote = await writeMode(next);
+		if (!wrote) throw new Error(`写入 offpeak-mode 失败（存储降级/只读）: ${storage.error || "SQLite 不可用"}`);
 		return { mode: next, wrote: true };
 	}
 
@@ -3787,8 +3865,17 @@ async function renameQueueSessionForCancel(task) {
 	async function loadStepBudgetJournal() {
 		if (stepBudgetJournalLoaded) return;
 		let raw = null;
-		try { raw = JSON.parse(await readFile(STEP_BUDGET_FILE, "utf8")); }
-		catch (err) { if (err && err.code !== "ENOENT") void appendDiag({ event: "step-budget.state-read-failed", error: String(err?.message ?? err).slice(0, 160) }); }
+		if (storage.mode === "sqlite") {
+			const r = storage.mod.readKv(storage.store, "step-budget", null);
+			if (r.ok) raw = r.value;
+			else void appendDiag({ event: "step-budget.state-read-failed", error: String(r.error).slice(0, 160) });
+		} else {
+			try { raw = JSON.parse(await readFile(STEP_BUDGET_FILE, "utf8")); }
+			catch (err) {
+				if (err && err.code !== "ENOENT") void appendDiag({ event: "step-budget.state-read-failed", error: String(err?.message ?? err).slice(0, 160) });
+				else if (storage.mode !== "sqlite") void appendDiag({ event: "step-budget.state-read-failed", error: "存储降级/旧 JSON 不存在" });
+			}
+		}
 		const j = normalizeStepBudgetJournal(raw);
 		stepBudgetEntries.clear();
 		for (const [sid, e] of Object.entries(j.entries)) stepBudgetEntries.set(sid, e);
@@ -3797,17 +3884,14 @@ async function renameQueueSessionForCancel(task) {
 		stepBudgetJournalLoaded = true;
 	}
 	async function writeStepBudgetJournal() {
-		try {
-			await ensurePluginDataDir();
-			const tmp = `${STEP_BUDGET_FILE}.tmp`;
-			const body = { schemaVersion: 1, entries: Object.fromEntries(stepBudgetEntries), seen: Object.fromEntries(stepBudgetSeen) };
-			await writeFile(tmp, JSON.stringify(body, null, 2), "utf8");
-			await rename(tmp, STEP_BUDGET_FILE);
+		const body = { schemaVersion: 1, entries: Object.fromEntries(stepBudgetEntries), seen: Object.fromEntries(stepBudgetSeen) };
+		if (storage.mode === "sqlite") {
+			const w = storage.mod.writeKv(storage.store, "step-budget", body);
+			if (!w.ok) { void appendDiag({ event: "step-budget.state-write-failed", error: String(w.error).slice(0, 160) }); return false; }
 			return true;
-		} catch (err) {
-			void appendDiag({ event: "step-budget.state-write-failed", error: String(err?.message ?? err).slice(0, 160) });
-			return false;
 		}
+		void appendDiag({ event: "step-budget.state-write-failed", error: "存储降级/只读" });
+		return false;
 	}
 	async function stepBudgetReleaseAll(reason) {
 		await withStepBudget(async () => {

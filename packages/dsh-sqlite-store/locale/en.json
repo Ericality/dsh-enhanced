@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SQLite Shared Store",
+    "description": "Shared SQLite helper: opening, KV and table surfaces, migrations, backup/verify and honest degradation.",
+    "detail": "README.md"
+  }
+}

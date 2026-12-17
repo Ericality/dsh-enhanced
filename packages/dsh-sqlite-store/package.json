@@ -1,0 +1,49 @@
+{
+  "name": "@ericality/dsh-sqlite-store",
+  "version": "0.1.0",
+  "description": "SQLite 共享存储 helper：统一打开、KV 与表两类面、迁移、备份/校验与降级回报。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "dsh": {
+    "manifestVersion": 1
+  },
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ericality/dsh-enhanced.git",
+    "directory": "packages/dsh-sqlite-store"
+  },
+  "homepage": "https://github.com/Ericality/dsh-enhanced",
+  "bugs": {
+    "url": "https://github.com/Ericality/dsh-enhanced/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dshCompat": {
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "seams": [],
+    "blocked": [],
+    "note": "纯存储库：只读写调用方传入的 SQLite 文件，不接触宿主 ctx/seam，不写宿主 storage 或 session 库"
+  }
+}

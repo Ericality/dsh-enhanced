@@ -9,10 +9,18 @@ DSH 宿主插件的任务队列：把不急的提示词先存进队列，等到�
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.21.0
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.22.0
 ```
 
 依赖自动安装：本包依赖的共享库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例；横幅卡片由 `@ericality/dsh-notice-banner` 渲染。本包是单包 bundle，包内自带插件补丁文件，安装后在插件页启用，插件页在 bundle 详情页渲染。安装或升级后若宿主提示需要重载，请按提示重载一次。
+
+## 数据存储（0.22.0 起）
+
+- 任务、锁与配置写入宿主数据目录的 SQLite 库：`<DSH_HOME>/plugin-data/taskqueue/taskqueue.db`（WAL、`synchronous=FULL`、文件 0600、`application_id=TQUE`、schema 1）。
+- 表：`tasks(id, position, status, trigger, session_id, created_at, scheduled_at, dispatched_at, done_at, cancelled_at, payload)`（保留完整任务载荷与顺序，含负数待办草稿 id）与 `locks(task_id, payload)`；KV 表保存 `queue-meta` / `offpeak-mode` / `step-budget` / `dispatch-settings` / `ui` / `plans` / `away`。运行时按行 diff 写入，只写变化任务/锁与变化 KV。
+- **首次启动自动迁移**：检测到旧 JSON（`taskqueue.json`、`offpeak-mode.json`、`step-budget.json`、`taskqueue-settings.json`、`ui.json`、`plans.json`、`away.json`）时先备份到 `<数据根>/backup-sqlite-migration-<UTC>/`、导入并全量对撞（任务数/顺序/状态/锁/各配置逐项一致），再把旧 JSON 移入 `<数据根>/legacy-json/`（只读留档）。迁移失败不切库。
+- **降级（DEGRADED）**：库损坏/不可打开、helper 缺失或自动迁移失败时一律 `degraded` 并禁用自动派发；旧 JSON（若仍在）仅只读应急，**运行时唯一写面是 SQLite、绝不写回旧 JSON**；状态面板显示 `DEGRADED` 与原因，写操作/RPC 明确报错。
+- **导出与回滚**：`node packages/dsh-taskqueue/probes/sqlite-migrate.mjs status|convert|verify|export|rollback|auto-check --plugin-data <数据根>`；回滚支持从导出目录（保留迁移后数据）或迁移备份目录恢复旧 JSON，并把 DB 三件旁置不删。
 
 ## 功能
 
@@ -48,7 +56,7 @@ dsh plugin --profile web add @ericality/dsh-taskqueue@0.21.0
 
 ## 与其他插件的关系
 
-- 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-tier`；宿主侧另有 `@deepseek-ai/dsh-tools` 与 `@deepseek-ai/dsh-llm`。
+- 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-tier`、`@ericality/dsh-sqlite-store`；宿主侧另有 `@deepseek-ai/dsh-tools` 与 `@deepseek-ai/dsh-llm`。
 - 被依赖：无。
 - 可选协同：`@ericality/dsh-notice-banner` 渲染队列横幅；未安装时队列功能照常，只是少一种展示方式。
 
@@ -58,6 +66,7 @@ dsh plugin --profile web add @ericality/dsh-taskqueue@0.21.0
 - `@ericality/dsh-host-compat`：`>=0.1.1 <0.2.0`。
 - `@ericality/dsh-banner-kit`：`>=0.1.0 <0.2.0`；`@ericality/dsh-cost-tier`：`>=0.1.0 <0.2.0`。
 - Node.js：`>=24.9.0`。
+- 存储平台矩阵：Linux/Docker 已验证（Node 24 内置 `node:sqlite`）；macOS / Windows 未实测，依赖 Node 24 的 `node:sqlite` 可用性。
 - 客户端 bundle：包含，仅 Web 平台；`react` 为可选 peer。
 
 ## 许可

@@ -1,4 +1,6 @@
 # 更新日志
+## 0.7.0 持久化切 SQLite（2026-12-17）：账本、设置、UI 偏好与额度状态迁至 SQLite（`plugin-data/cost-ledger/cost-ledger.db`，WAL + `synchronous=FULL`、0600、`application_id=CLED`、schema 1）；表 `ledger_sessions` / `ledger_entries`（`UNIQUE(session_id, turn)`，payload 保留完整条目）+ KV（`settings` / `ui` / `quota-state`）；账本按会话/回合增量 diff 写入，事务 `BEGIN IMMEDIATE`。首次启动自动迁移旧 JSON（迁移前备份 `backup-sqlite-migration-<UTC>/` → 临时库导入 → 全量对撞（sessions/entries/总额/settings/ui/quota/抽样）→ checkpoint → rename → 旧 JSON 只读归档 `legacy-json/`）；坏库降级只读旧 JSON 且不写回旧 JSON，状态面板 `DEGRADED`；提供 `sqlite-migrate.mjs` status/convert/verify/export/rollback/auto-check（回滚优先从 export 目录恢复以保留迁移后数据，DB 三件旁置不删）。依赖新增 `@ericality/dsh-sqlite-store`；RPC/配置键/UI 行为不变。验证：离线探针 40/40（真实数据副本 1056 sessions/7018 entries 迁移对撞）、VM .18 真宿主自动迁移/RPC/重启/坏库/回滚通过；生产读数据以升级当刻为准。
+
 ## 0.6.30 关闭整页强调色底（2026-12-16）：内核 `--pp-l0` 深浅默认改为 0%（页面整块强调色遮罩关闭，透出壁纸/宿主底）；卡片/输入框描边、行底、界面透明度不变；功能、配置键、RPC 不变。
 
 ## 0.6.29 会话面板分栏（2026-12-14）：客户端向官方 0.3.0 会话面板注册「费用账本」静态分栏（conversation.session.panel.section，id=cost-ledger、order=120），三行读数＝本会话合计／本回合增量／账本记录；数据复用回合卡同一 RPC（cost-ledger/history），分栏仅在面板打开时挂载并 20s 轮询，无记录时不渲染；英文词典同批补齐；不新增宿主接触点、不删横幅链；VM 真实 0.3.0 宿主验证 pageerror 0。

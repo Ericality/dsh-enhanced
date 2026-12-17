@@ -9,7 +9,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.21.0
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.22.0
 dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：横幅渲染器
 ```
 
@@ -24,6 +24,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 - 2026-12-16：共享 UI 内核 `--pp-l0` 深浅默认改为 0%——插件页整块强调色底关闭（透出壁纸/宿主底），卡片与输入框描边、行底、界面透明度不变；功能不变。
 - 2026-12-17：`dsh-host-compat` 0.1.51（含 0.1.50）：装了宿主适配层时，`@ericality/` 插件详情页隐藏自己的配置段与宿主适配段（配置统一在左栏插件页进行，入口开关仍由宿主适配层页顶部汇总条管理；未装宿主适配层时各插件自己的配置界面照旧可用）；0.1.50 把适配段收窄为只在本包详情页渲染。
 - 2026-12-17：`dsh-mesh-panel` 0.7.3 手机授权会话改为本机独立 SQLite 库持久化（`$DSH_HOME/mesh-panel/lan-sessions.db`）：重启或插件重载后未过期会话（含永不过期）继续有效；只存会话 id 哈希与元数据，不存 cookie 明文、令牌或二维码；`node:sqlite` 不可用或库异常时降级为内存并如实提示。升级后首次仍需重新扫码一次。
+- 2026-12-17：`dsh-cost-ledger` 0.7.0 与 `dsh-taskqueue` 0.22.0 持久化切 SQLite（各自 `plugin-data/cost-ledger/cost-ledger.db`、`plugin-data/taskqueue/taskqueue.db`，WAL + `synchronous=FULL` + 0600）：首次启动自动迁移旧 JSON（先备份、导入对撞后归档到只读 `legacy-json/`）；旧 JSON 仅在迁移前/迁移失败/helper 缺失/坏库时只读应急，运行时唯一写面为 SQLite，上述异常一律 `DEGRADED` 并如实提示、不写回旧 JSON；共享库 `@ericality/dsh-sqlite-store` 0.1.0 随依赖自动带入。
 
 ## 可安装插件
 
@@ -32,7 +33,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 | `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.31 |
 | `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.26 |
 | `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.14 |
-| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏 | 0.6.30 |
+| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏；持久化迁 SQLite（自动迁移旧 JSON、legacy-json 只读、导出/回滚） | 0.7.0 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.27 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块 | 0.5.2 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.51 |
@@ -43,7 +44,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.28 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.33 |
 | `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.31 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复 | 0.21.0 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复；持久化迁 SQLite（自动迁移旧 JSON、坏库降级禁派发、导出/回滚） | 0.22.0 |
 
 ## 共享库
 
@@ -56,6 +57,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 | `@ericality/dsh-cost-tier` | 高峰与低谷时段判定、节假日表 | 0.1.3 |
 | `@ericality/dsh-cost-tree` | 按会话血缘汇总子 agent 用量与费用 | 0.1.4 |
 | `@ericality/dsh-reconcile` | 把回合结束变成可重放的对账记录 | 0.1.4 |
+| `@ericality/dsh-sqlite-store` | SQLite 共享存储 helper：统一打开、KV 与表两面、迁移、备份/校验与降级回报（纯库，随消费方自动带入） | 0.1.0 |
 
 ## 私有分发
 
@@ -75,6 +77,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 - `dsh-host-compat` 是全部插件的共享底座，必须全局唯一。
 - 横幅生态由发送方与渲染器组成：`dsh-balance`、`dsh-cost-guard`、`dsh-cost-ledger`、`dsh-sessions-cost`、`dsh-notify`、`dsh-taskqueue` 发出横幅事件，`dsh-notice-banner` 负责渲染；`dsh-banner-kit` 是两侧共用的实现库，缺少渲染器时命令与推送仍可用，只是不显示横幅。
 - 计价与统计类插件共用 `dsh-cost-pricing`、`dsh-cost-tier`、`dsh-cost-tree`、`dsh-reconcile` 四个库。
+- `dsh-cost-ledger` 与 `dsh-taskqueue` 另依赖 `dsh-sqlite-store`（SQLite 共享存储 helper，随装自动带入并由 l1 发布）。
 - 包与包之间构成有向无环图，没有循环依赖；完整清单、发布层序与单实例要求见 [DEPENDENCIES.md](DEPENDENCIES.md)。
 
 ## 文档与许可

@@ -1,4 +1,4 @@
-import { readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 /** ★批7 `T15`（`#A342`）：横幅卡的**真实身份** ⇒ 32 hex `cardId`（形状由 `dsh-banner-kit` 校验：非法 ⇒ 整条被拒 ⇒ 故必须 32 hex）。
  *  口径 = **该卡既有身份输入**（同 `ctxKey` 同源）；本卡语义 = **每回合一张**（`turn`）⇒ 稳定身份，缺身份输入 ⇒ 显式 `null`（走旧路径，不伪造）。 */
@@ -7,11 +7,15 @@ const _cardId = (ns, ...parts) => (parts.some((x) => x === null || x === undefin
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { zstdDecompressSync } from "node:zlib";
 import { homedir } from "node:os";
-import { dirname, join as joinPath } from "node:path";
+import { join as joinPath } from "node:path";
 
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/cost-ledger/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
 const PLUGIN_DATA = joinPath(DSH_HOME, "plugin-data", "cost-ledger");
+/** 2026-12-17 首批 SQLite 迁移：账本/配置/额度状态统一落 cost-ledger.db；旧 JSON 只读留档。 */
+const LEDGER_DB_FILE = process.env.DSH_COST_LEDGER_DB_FILE || joinPath(PLUGIN_DATA, "cost-ledger.db");
+/** SQLite 存储运行态：由 apply() 开头 initStorage() 设置；sqlite / degraded（库坏、helper 不可用或自动迁移失败：旧 JSON 仅只读应急，运行时唯一写面=SQLite）/ uninitialized。 */
+let storage = { mode: "uninitialized", store: null, mod: null, error: "", note: "", dbFile: LEDGER_DB_FILE, migration: null };
 
 // ---------- 插件配置（/api/cost-ledger/config，落 plugin-data/cost-ledger/settings.json，schemaVersion 1） ----------
 const SETTINGS_FILE = process.env.DSH_COST_LEDGER_SETTINGS_FILE || joinPath(PLUGIN_DATA, "settings.json");
@@ -19,16 +23,21 @@ const SETTINGS_FILE = process.env.DSH_COST_LEDGER_SETTINGS_FILE || joinPath(PLUG
 const UI_FILE = process.env.DSH_COST_LEDGER_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
 const UI_DEFAULTS = Object.freeze({ sidebarEntry: false });
 function normalizeUi(raw) { return { sidebarEntry: raw?.sidebarEntry === true }; }
-async function readUiPrefs() { try { return normalizeUi(JSON.parse(await readFile(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; } }
+async function readUiPrefs() {
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.readKv(storage.store, "ui", null);
+		if (!r.ok) { LOG(`ui 读取失败: ${r.error}`); return { ...UI_DEFAULTS }; }
+		return normalizeUi(r.value);
+	}
+	try { return normalizeUi(JSON.parse(await readFile(UI_FILE, "utf8"))); } catch { return { ...UI_DEFAULTS }; }
+}
 async function writeUiPrefs(patch) {
 	const next = normalizeUi({ ...(await readUiPrefs()), ...(patch || {}) });
-	try {
-		mkdirSync(dirname(UI_FILE), { recursive: true });
-		const tmp = `${UI_FILE}.tmp`;
-		await writeFile(tmp, JSON.stringify(next, null, 2));
-		await rename(tmp, UI_FILE);
-		return { ok: true, ui: next };
-	} catch (err) { return { ok: false, error: { code: "internal", message: `ui 写盘失败: ${String(err?.message ?? err)}` } }; }
+	if (storage.mode === "sqlite") {
+		const w = storage.mod.writeKv(storage.store, "ui", next);
+		return w.ok ? { ok: true, ui: next } : { ok: false, error: { code: "internal", message: `ui 写库失败: ${w.error}` } };
+	}
+	return { ok: false, error: { code: "internal", message: `存储降级（只读），ui 写入停用: ${storage.error || "SQLite 不可用"}` } };
 }
 const SETTINGS_SCHEMA = 1;
 // 默认值 = 改造前常量（LEDGER_MAX_ENTRIES = 50），默认折叠/注入与旧行为一致
@@ -51,8 +60,6 @@ function cleanQuotaSources(input) {
 }
 const SETTINGS_NUMBERS = Object.freeze({ maxEntriesPerSession: [5, 500] });
 const SETTINGS_BOOLS = Object.freeze(["defaultCollapsed", "injectTurnCard"]);
-const settingsState = { mtimeMs: -1, value: { ...SETTINGS_DEFAULTS } };
-
 /** 归一化：缺省/坏值一律回默认值。 */
 function cleanSettings(input) {
 	const src = input && typeof input === "object" ? input : {};
@@ -66,33 +73,29 @@ function cleanSettings(input) {
 	return out;
 }
 
-/** 现读配置（按 mtime 失效；文件缺失回默认值，永不 throw）。 */
+/** 现读配置（SQLite KV 或旧 JSON；缺失/损坏回默认值，永不 throw）。 */
 async function readSettings() {
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.readKv(storage.store, "settings", null);
+		if (!r.ok) { LOG(`settings 读取失败: ${r.error}`); return { ...SETTINGS_DEFAULTS }; }
+		return cleanSettings(r.value && typeof r.value === "object" && r.value.settings ? r.value.settings : r.value);
+	}
 	try {
-		const st = await stat(SETTINGS_FILE);
-		if (st.mtimeMs === settingsState.mtimeMs) return settingsState.value;
 		const raw = JSON.parse(await readFile(SETTINGS_FILE, "utf8"));
-		const clean = cleanSettings(raw && typeof raw === "object" && raw.settings ? raw.settings : raw);
-		settingsState.mtimeMs = st.mtimeMs;
-		settingsState.value = clean;
-		return clean;
+		return cleanSettings(raw && typeof raw === "object" && raw.settings ? raw.settings : raw);
 	} catch {
 		return { ...SETTINGS_DEFAULTS };
 	}
 }
 
-/** 落盘（合并后写全量，schemaVersion 1）。 */
+/** 落盘（合并后写全量，schemaVersion 1；SQLite KV 或旧 JSON）。 */
 async function writeSettings(patch) {
 	const next = cleanSettings({ ...(await readSettings()), ...(patch || {}) });
-	try {
-		mkdirSync(PLUGIN_DATA, { recursive: true });
-		await writeFile(SETTINGS_FILE, JSON.stringify({ schemaVersion: SETTINGS_SCHEMA, settings: next }, null, 2), "utf8");
-		settingsState.mtimeMs = -1;
-		settingsState.value = next;
-		return { ok: true, settings: next };
-	} catch (err) {
-		return { ok: false, message: String(err?.message ?? err) };
+	if (storage.mode === "sqlite") {
+		const w = storage.mod.writeKv(storage.store, "settings", { schemaVersion: SETTINGS_SCHEMA, settings: next });
+		return w.ok ? { ok: true, settings: next } : { ok: false, message: `settings 写库失败: ${w.error}` };
 	}
+	return { ok: false, message: `存储降级（只读），settings 写入停用: ${storage.error || "SQLite 不可用"}` };
 }
 
 /** set 的前置校验：类型与范围不符 ⇒ ok:false（原值不变）。 */
@@ -657,13 +660,18 @@ async function loadQuotaState() {
 	if (quotaState.loaded) return quotaState.data;
 	if (quotaState.loading) return quotaState.loading;
 	quotaState.loading = (async () => {
-		try {
-			const raw = JSON.parse(await readFile(QUOTA_STATE_FILE, "utf8"));
-			if (raw && typeof raw === "object") {
-				if (raw.sessions && typeof raw.sessions === "object") quotaState.data.sessions = raw.sessions;
-				if (raw.attempts && typeof raw.attempts === "object") quotaState.data.attempts = raw.attempts;
-			}
-		} catch { /* 首次/坏文件 ⇒ 空态 */ }
+		let raw = null;
+		if (storage.mode === "sqlite") {
+			const r = storage.mod.readKv(storage.store, "quota-state", null);
+			if (r.ok) raw = r.value;
+			else LOG(`quota-state 读取失败: ${r.error}`);
+		} else if (storage.mode !== "sqlite") {
+			try { raw = JSON.parse(await readFile(QUOTA_STATE_FILE, "utf8")); } catch { /* 首次/坏文件 ⇒ 空态 */ }
+		}
+		if (raw && typeof raw === "object") {
+			if (raw.sessions && typeof raw.sessions === "object") quotaState.data.sessions = raw.sessions;
+			if (raw.attempts && typeof raw.attempts === "object") quotaState.data.attempts = raw.attempts;
+		}
 		quotaState.loaded = true;
 		quotaState.loading = null;
 		return quotaState.data;
@@ -675,12 +683,12 @@ function scheduleQuotaFlush() {
 	quotaState.timer = setTimeout(() => { quotaState.timer = null; void flushQuotaState(); }, 800);
 }
 async function flushQuotaState() {
-	try {
-		mkdirSync(PLUGIN_DATA, { recursive: true });
-		const tmp = QUOTA_STATE_FILE + ".tmp";
-		await writeFile(tmp, JSON.stringify({ schemaVersion: 1, ...quotaState.data }, null, 2));
-		await rename(tmp, QUOTA_STATE_FILE);
-	} catch { /* 落盘失败不影响记账/发卡 */ }
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.writeKv(storage.store, "quota-state", { schemaVersion: 1, ...quotaState.data });
+		if (!r.ok) LOG(`quota-state 写库失败: ${r.error}`);
+		return;
+	}
+	LOG(`quota-state 未落盘（存储降级/只读）: ${storage.error || "SQLite 不可用"}`);
 }
 /** 记本会话最近 provider（缓存命中即写内存；异步落盘节流）。 */
 function rememberSessionProvider(sid, provider, model) {
@@ -1378,28 +1386,84 @@ const fmtTokens = (n) => `${(Math.round(n / 1000)).toLocaleString("zh-CN")}k`;
 let ledgerChain = Promise.resolve();
 
 async function readLedger() {
-	try {
-		return JSON.parse(await readFile(LEDGER_FILE, "utf8"));
-	} catch {
-		return { version: 1, sessions: {} };
+	if (storage.mode === "sqlite") {
+		const r = storage.mod.readLedgerFromStore(storage.store);
+		if (!r.ok) throw new Error(`读取账本库失败：${r.error}`);
+		return r.ledger;
 	}
+	// 降级只读应急：仅当旧 JSON 仍在（迁移失败/helper 缺失）时可读；已迁移后旧 JSON 在 legacy-json/，无此文件则明确报错。
+	try { return JSON.parse(await readFile(LEDGER_FILE, "utf8")); }
+	catch { throw new Error(`账本存储降级（只读）：${storage.error || "SQLite 不可用"}`); }
 }
 
 function serializeLedger(fn) {
 	const run = ledgerChain.then(async () => {
-		const ledger = await readLedger();
-		const result = await fn(ledger);
-		try { mkdirSync(PLUGIN_DATA, { recursive: true }); } catch { /* ignore */ }
-		const tmp = `${LEDGER_FILE}.tmp`;
-		await writeFile(tmp, JSON.stringify(ledger, null, 2), "utf8");
-		await rename(tmp, LEDGER_FILE);
-		return result;
+		if (storage.mode === "sqlite") {
+			const read = storage.mod.readLedgerFromStore(storage.store);
+			if (!read.ok) throw new Error(`读取账本库失败：${read.error}`);
+			const ledger = read.ledger;
+			const before = storage.mod.snapshotLedger(ledger);
+			const result = await fn(ledger);
+			const written = storage.mod.persistLedgerDiff(storage.store, ledger, before);
+			if (!written.ok) throw new Error(`写入账本库失败：${written.error}`);
+			return result;
+		}
+		throw new Error(`账本存储降级（只读），禁止写入：${storage.error || "SQLite 不可用"}`);
 	});
 	ledgerChain = run.catch(() => {});
 	return run;
 }
 
+/** 初始化 SQLite 存储（apply 开头 await）：库坏/缺 helper/自动迁移失败一律如实降级；旧 JSON 只读应急、不再写回。 */
+async function initLedgerStorage(ctx) {
+	const legacy = { ledger: LEDGER_FILE, settings: SETTINGS_FILE, ui: UI_FILE, quota: QUOTA_STATE_FILE };
+	const dbFile = LEDGER_DB_FILE;
+	let mod = null;
+	try {
+		mod = await import("./sqlite-store.js");
+	} catch (err) {
+		const hasLegacy = Object.values(legacy).some((p) => existsSync(p));
+		storage = {
+			mode: "degraded", store: null, mod: null, dbFile, migration: null,
+			error: `SQLite helper 不可用：${String(err?.message ?? err)}`,
+			note: `SQLite helper 不可用${hasLegacy ? "（旧 JSON 只读应急）" : "，存储停用"}`,
+		};
+		ctx.logger?.warn?.(`dsh-cost-ledger: ${storage.note}`);
+		return;
+	}
+	try {
+		const result = await mod.ensureLedgerStorage({
+			pluginData: PLUGIN_DATA,
+			dbFile,
+			legacy,
+			backupDir: process.env.DSH_COST_LEDGER_MIGRATION_BACKUP_DIR || undefined,
+			logger: (m) => ctx.logger?.warn?.(m),
+			onError: (m) => ctx.logger?.warn?.(`dsh-cost-ledger: 账本存储: ${m}`),
+		});
+		storage = { mode: result.mode, store: result.store || null, mod, error: result.error || "", note: "", dbFile, migration: result.migration || null };
+		if (result.mode === "sqlite") {
+			if (result.migration) ctx.logger?.info?.(`dsh-cost-ledger: 旧 JSON 已迁移至 SQLite（sessions=${result.migration.stats?.sessions ?? "?"} entries=${result.migration.stats?.entries ?? "?"}）`);
+			if (storage.store && typeof ctx.effect === "function") {
+				const openedStore = storage.store;
+				ctx.effect(() => () => { try { openedStore.close(); } catch { /* ignore */ } }, "dsh-cost-ledger: SQLite 关闭");
+			}
+		} else {
+			const hasOld = existsSync(LEDGER_FILE);
+			storage.note = `SQLite 账本库不可用${hasOld ? "（旧 JSON 只读应急）" : ""}：${result.error || "未知原因"}`;
+			ctx.logger?.warn?.(`dsh-cost-ledger: ${storage.note}`);
+		}
+	} catch (err) {
+		storage = {
+			mode: "degraded", store: null, mod, dbFile, migration: null,
+			error: `存储初始化异常：${String(err?.message ?? err)}`,
+			note: `存储初始化异常：${String(err?.message ?? err)}`,
+		};
+		ctx.logger?.warn?.(`dsh-cost-ledger: ${storage.note}`);
+	}
+}
+
 export async function apply(ctx) {
+	await initLedgerStorage(ctx);
 	registerConfigApi(ctx);
 	// ================= host-compat 适配闸门 (阶段 1; 契约 §2/§3/§4/§10) =================
 	// 加载强制: 动态 import + try/catch (§2.3)。§10.1 禁静态 import host-compat/共享包 —
@@ -1517,13 +1581,14 @@ export async function apply(ctx) {
 		try {
 			const text = note ?? DEGRADE_NOTES[key] ?? key;
 			if (key === "cost-pricing" && !capMissing.includes("projcache")) capMissing.push("projcache"); // RD-47: §3 key 计入
-			capEntry.state = capEntry.blocked.length ? "BLOCKED" : (capMissing.length ? "DEGRADED" : "OK");
+			capEntry.state = capEntry.blocked.length ? "BLOCKED" : ((key === "storage" || capMissing.length) ? "DEGRADED" : "OK");
 			capEntry.note = `${capEntry.note}${capEntry.note ? " ｜ " : ""}${text}`;
 			if (reporter) { try { reporter.report(capEntry); } catch { writeShard(ctx, capEntry); } } else writeShard(ctx, capEntry);
 			debug(`适配状态重报: [${key}] ${text}`);
 		} catch (err) { debug(`适配状态重报失败: ${String(err?.message ?? err)}`); }
 	}
 	reportDegraded = reportDegradedLib;   // 供模块级 loadPricing/loadBannerKit/loadReconcile 回调
+	if (storage.note) reportDegraded("storage", storage.note);
 	// RD-43: 启动期探测共享取价库 —— 缺库立即 warn + report (不等首次记账才暴露; §2.3 禁止静默)
 	await pricingLib();
 
@@ -1881,7 +1946,9 @@ export async function apply(ctx) {
 				// interrupted turn/end (重启场景的唯一真实缺失); completed 尾回合
 				// 说明没有未处理的中断, 历史缺账不补
 				if (!end || end.reason !== "interrupted" || !Number.isInteger(end.turn)) return false;
-				const ledger = await readLedger();
+				let ledger = null;
+				try { ledger = await readLedger(); }
+				catch (err) { ctx.logger?.warn?.(`dsh-cost-ledger: 对账读取账本失败，本轮跳过: ${String(err?.message ?? err)}`); return false; }
 				const recorded = new Set((ledger.sessions?.[session.id]?.entries ?? []).map((e) => e.t));
 				return !recorded.has(end.turn); // 该中断回合尚未记账才补 (已补过不再补)
 			},

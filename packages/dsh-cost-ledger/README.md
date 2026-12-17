@@ -8,10 +8,18 @@ Per-session cost ledger for DSH sessions.
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-cost-ledger@0.6.30
+dsh plugin --profile web add @ericality/dsh-cost-ledger@0.7.0
 ```
 
 依赖自动安装：本包依赖的共享库与运行期库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例。横幅卡片由 `@ericality/dsh-notice-banner` 渲染。
+
+## 数据存储（0.7.0 起）
+
+- 账本、设置、UI 偏好与额度状态写入宿主数据目录的 SQLite 库：`<DSH_HOME>/plugin-data/cost-ledger/cost-ledger.db`（WAL、`synchronous=FULL`、文件 0600、`application_id=CLED`、schema 1）。
+- 表：`ledger_sessions(session_id, team_alert_state)`、`ledger_entries(session_id, seq, turn, at, total, tier, payload)`；KV 表保存 `settings` / `ui` / `quota-state`。会话与账本条目按会话/回合写入，并发写入走 `BEGIN IMMEDIATE` 事务。
+- **首次启动自动迁移**：检测到旧 JSON（`cost-ledger.json`、`settings.json`、`ui.json`、`quota-state.json`）时先备份到 `<数据根>/backup-sqlite-migration-<UTC>/`、导入并全量对撞，再把旧 JSON 移入 `<数据根>/legacy-json/`（只读留档）。迁移失败则不切库、旧 JSON 原样保留。
+- **降级（DEGRADED）**：库损坏/不可打开、helper 缺失或自动迁移失败时一律降级：旧 JSON（若仍在）仅只读应急，**运行时唯一写面是 SQLite、绝不写回旧 JSON**；状态面板显示 `DEGRADED` 与原因，写操作明确报错。
+- **导出与回滚**：`node packages/dsh-cost-ledger/probes/sqlite-migrate.mjs status|convert|verify|export|rollback|auto-check --plugin-data <数据根>`；回滚支持从导出目录（保留迁移后数据）或迁移备份目录恢复旧 JSON，并把 DB 三件旁置不删。
 
 ## 功能
 
@@ -35,7 +43,7 @@ dsh plugin --profile web add @ericality/dsh-cost-ledger@0.6.30
 
 ## 与其他插件的关系
 
-- 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-pricing`（随装自动带入；顶层复用单实例）；`@ericality/dsh-cost-tree`、`@ericality/dsh-reconcile`（随包依赖）；模型工具注册依赖宿主提供的 `@deepseek-ai/dsh-tools`。
+- 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-pricing`、`@ericality/dsh-cost-tree`、`@ericality/dsh-reconcile`、`@ericality/dsh-sqlite-store`（随装自动带入；顶层复用单实例）；模型工具注册依赖宿主提供的 `@deepseek-ai/dsh-tools`。
 - 被依赖：无。
 - 可选协同：`@ericality/dsh-notice-banner`（渲染横幅卡片；不可用时命令以文本返回结果）。
 
@@ -45,6 +53,7 @@ dsh plugin --profile web add @ericality/dsh-cost-ledger@0.6.30
 - `@ericality/dsh-host-compat`：`>=0.1.1 <0.2.0`。
 - Node.js：`>=24.9.0`。
 - 含 Web 客户端 bundle；模型工具注册需宿主提供 `@deepseek-ai/dsh-tools`。
+- 存储平台矩阵：Linux/Docker 已验证（Node 24 内置 `node:sqlite`）；macOS / Windows 未实测，依赖 Node 24 的 `node:sqlite` 可用性。
 
 ## 许可
 
