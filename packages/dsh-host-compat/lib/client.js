@@ -1029,14 +1029,26 @@ window.__ModuleLoader__.load({
 			]);
 		}
 		/**
-		 * 插件详情页的适配状态段：只在被打开的 bundle 有探测记录时渲染，
-		 * 其它包返回 null（段自绘 chrome）。P1b：外层改 cfg-card，开关/状态行改 cfg-* 基元，data-hc-* 锚点保留。
+		 * 详情段 subject 判定（0.1.50 隔离）：只有本包自己的 bundle 详情页才渲染
+		 * 「适配开关 / 适配状态」；官方插件、其它自研插件、row/item 详情与无 subject 一律不渲染。
+		 */
+		function isHostCompatSubject(subject) {
+			return !!(subject && subject.kind === "bundle" && subject.pkg && subject.pkg.name === PKG);
+		}
+		/**
+		 * 插件详情页的适配状态段（0.1.50 起仅本包详情页渲染）：
+		 *   外层只做 subject 判定（零 hook）——非本包直接 return null，不挂载内层、不拉状态；
+		 *   钩子与状态拉取全部下沉到 HostCompatDetailSectionInner，避免跨页请求与 hook 顺序问题。
+		 *   本包详情页保留「适配开关 / 适配状态」两 tab（段自绘 chrome，data-hc-* 锚点不变）。
 		 */
 		function HostCompatDetailSection(props) {
+			if (!isHostCompatSubject(props && props.subject)) return null;
+			return h(HostCompatDetailSectionInner, props);
+		}
+		function HostCompatDetailSectionInner(props) {
 			useStore();
 			var subject = props && props.subject;
 			React.useEffect(function () { loadStatus(false); }, []);
-			if (!subject || subject.kind !== "bundle") return null;
 			var name = String((subject.pkg && subject.pkg.name) || "");
 			var shortName = name.split("/").pop() || "";
 			var row = (subject.pkg && subject.pkg.rows && subject.pkg.rows[0]) || null;
@@ -1525,6 +1537,8 @@ window.__ModuleLoader__.load({
 			".hc-sbe-err{font-size:11px;color:var(--dsw-alias-state-error-primary);margin:4px 0 0}",
 			"@media (max-width:480px){.hc-sbe{padding:6px 8px;margin:10px 0}.hc-sbe-hint{display:none}.hc-sbe-pill{height:26px}}",
 			"html[data-hc-sidebar-entries=\"1\"] [data-pp-entry]{display:none !important}",
+			/* 0.1.51（任务 #440）：自研插件详情页不再承载配置项——装了宿主适配层时隐藏其 plugins.bundle.config 配置段与宿主适配段；没装时无此样式，各插件自己的配置界面与开关照旧自管。只命中 @ericality/ 包的 bundle 详情页，不影响官方/第三方详情与左栏页。 */
+			"html[data-hc-sidebar-entries=\"1\"] [data-plugin-detail^=\"@ericality/\"] [data-plugin-config],html[data-hc-sidebar-entries=\"1\"] [data-plugin-detail^=\"@ericality/\"] [data-hc-detail]{display:none !important}",
 			"[data-pp-page=\"@ericality/dsh-host-compat\"],.cfg-card[data-hc-detail]{--pp-accent:light-dark(#5d7482,#7f97a6)}"
 		].join("");
 		function injectPageCss() {
@@ -2215,6 +2229,10 @@ window.__ModuleLoader__.load({
 			exports.__test = {
 				/* ★0.1.12：清单区（渲染与纯函数；供离线 harness 真渲染对撞，不构成真机旁路） */
 				HostCompatListSection: HostCompatListSection,
+				/* ★0.1.50：详情段隔离（外层判定 + 内层渲染；离线 harness 真渲染对撞用，生产无旁路） */
+				HostCompatDetailSection: HostCompatDetailSection,
+				HostCompatDetailSectionInner: HostCompatDetailSectionInner,
+				isHostCompatSubject: isHostCompatSubject,
 				/* ★0.1.17（B 线）：助手模式 pane 与 runtime 桩（离线 harness 真渲染用；生产无旁路） */
 				AssistantSection: AssistantSection,
 				createAssistantRuntime: createAssistantRuntime,

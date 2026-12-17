@@ -22,6 +22,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 - 2026-12-15（0.3.0-rc.2 前置）：`dsh-host-compat` 0.1.48 的 `ADAPTED_HOSTS` 已含 `0.3.0-rc.2`，两个版本门控适配开关在 rc.2 上默认保持开启；r6 `agentTeams` 探测/判定对齐 0.3.x TeamService。`dsh-notify` 0.12.22 子 agent 会话标题回退 `subagent/descriptor.label` 或父会话标题，不再把整机 compat 拖成 DEGRADED；0.12.23 在 apply 后短时重探可选 agentTeams，避免重启后启动时序假阴。
 - 本批为纯兼容批：不新增功能、不改 UI 与默认值。
 - 2026-12-16：共享 UI 内核 `--pp-l0` 深浅默认改为 0%——插件页整块强调色底关闭（透出壁纸/宿主底），卡片与输入框描边、行底、界面透明度不变；功能不变。
+- 2026-12-17：`dsh-host-compat` 0.1.51（含 0.1.50）：装了宿主适配层时，`@ericality/` 插件详情页隐藏自己的配置段与宿主适配段（配置统一在左栏插件页进行，入口开关仍由宿主适配层页顶部汇总条管理；未装宿主适配层时各插件自己的配置界面照旧可用）；0.1.50 把适配段收窄为只在本包详情页渲染。
 
 ## 可安装插件
 
@@ -33,7 +34,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏 | 0.6.30 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.27 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块 | 0.5.2 |
-| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.49 |
+| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.51 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话 | 0.7.2 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.29 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.5 |

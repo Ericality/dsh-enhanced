@@ -1,5 +1,21 @@
 # 更新日志
 
+## [0.1.51] - 2026-12-17
+
+### 变更（自研插件详情页隐藏配置项，任务 #440）
+
+- **详情页不再承载配置项**：装了宿主适配层时，客户端全局样式隐藏 `@ericality/` 包的 bundle 详情页里的 `plugins.bundle.config` 配置段（`[data-plugin-detail^="@ericality/"] [data-plugin-config]`）与宿主适配段（`[data-hc-detail]`）；配置统一在左栏插件页（或「更多」菜单）进行。仅影响 `@ericality/` 包详情页，官方与第三方插件详情页不变。
+- **开关分工不变**：各插件入口开关仍按既有设计——装了宿主适配层时自身开关隐藏、统一由宿主适配层页顶部汇总条管理；未装时无此样式，插件详情页恢复自己的配置界面与开关，由各插件自管。配置真源、RPC、左栏页与入口汇总条均未改。
+- 版本同步：`package.json`、`lib/index.js` VERSION 常量、README 安装版本；真浏览器改前/改后对比与 14 个自研详情页读数见 `evidence/2026-12-17-插件详情页配置段隐藏评估/`。
+
+## [0.1.50] - 2026-12-17
+
+### 修复（宿主适配层隔离，任务 #439）
+
+- **详情页适配段只在本包详情页渲染**：`HostCompatDetailSection` 注册在 `plugins.detail.section`，此前对任意 `subject.kind === "bundle"` 都渲染「适配开关 / 适配状态」，导致官方插件（如自定义插件索引 `@deepseek-ai/dsh-experimental-plugin-market-bundle`）与其它自研插件详情页底部也出现宿主适配层配置与状态。现外层先判 `subject`，只有 `subject.kind === "bundle"` 且 `subject.pkg.name === "@ericality/dsh-host-compat"` 才渲染；官方插件、其它自研插件、row/item、无 subject 直接返回 `null`，且 hooks 与状态拉取下沉到内层 `HostCompatDetailSectionInner`，不再触发 `/api/host-compat/status` 拉取。
+- 本包详情页仍保留「适配开关 / 适配状态」两 tab；左栏「宿主适配层」页（含已接入插件清单）与顶部「左侧栏入口」汇总条不变；未新增能力键、未改 RPC 载荷、未扩面板、未删除其它注入（`plugins.detail.section` 是本包唯一的跨页注入）。
+- 版本同步：`package.json`、`lib/index.js` VERSION 常量、README 安装版本；离线 subject 对撞与负控见 `evidence/2026-12-17-工作区同步入口与适配层隔离/host-compat/`（真浏览器读数待安装后补）。
+
 ## [0.1.49] - 2026-12-16
 
 ### 变更
