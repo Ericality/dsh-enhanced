@@ -13,8 +13,8 @@ name: publish-npm
 #   仓库改名或转移会使绑定失效，需重建信任关系。
 #
 # ── 五层顺序（顺序即依赖序，不可打乱） ────────────────────────────────────────
-#   l1 = dsh-cost-tier dsh-cost-tree dsh-reconcile
-#        纯库底座，无任何发布依赖
+#   l1 = dsh-cost-tier dsh-cost-tree dsh-reconcile dsh-sqlite-store
+#        纯库底座，无任何发布依赖（sqlite-store 为 SQLite 存储 helper，供 cost-ledger/taskqueue 依赖）
 #   l2 = dsh-host-compat
 #        所有可安装插件的共享底座；声明依赖它的包必须在它之后发
 #   l3 = dsh-cost-pricing dsh-banner-kit
@@ -82,7 +82,7 @@ jobs:
           set -uo pipefail   # 故意不用 -e：单个包失败要继续其余包
 
           # ── 五层定义（顺序即依赖序）
-          L1="dsh-cost-tier dsh-cost-tree dsh-reconcile"
+          L1="dsh-cost-tier dsh-cost-tree dsh-reconcile dsh-sqlite-store"
           L2="dsh-host-compat"
           L3="dsh-cost-pricing dsh-banner-kit"
           L4="dsh-notice-banner dsh-bg-image dsh-quick-insert dsh-pwa dsh-mesh-panel dsh-fileserve dsh-preset-studio"
