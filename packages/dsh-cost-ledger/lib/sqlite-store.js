@@ -7,7 +7,8 @@ import {
 	readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { openStore } from "@ericality/dsh-sqlite-store";
+// S3 独立性审计：helper 只允许动态 import（静态 import 记 RED）；TLA 在模块求值完成前就绪。
+const { openStore } = await import("@ericality/dsh-sqlite-store");
 
 export const APP_ID = "CLED";
 export const SCHEMA_VERSION = 1;
@@ -424,7 +425,14 @@ export function archiveLegacyFiles({ legacy, dbFile, migration, backupDir } = {}
 			dbFile,
 			backupDir: backupDir || prev.backupDir || "",
 			stats: migration?.stats || prev.stats || null,
-			files: [...new Map([...(prev.files || []), ...moved.map((m) => [m.key, m])]).values()],
+			files: (() => {
+				const byKey = new Map();
+				for (const f of Array.isArray(prev.files) ? prev.files : []) {
+					if (f && typeof f === "object" && typeof f.key === "string" && f.key && !byKey.has(f.key)) byKey.set(f.key, f);
+				}
+				for (const m of moved) if (m && typeof m.key === "string" && m.key) byKey.set(m.key, m);
+				return [...byKey.values()];
+			})(),
 		};
 		writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
 		return { ok: errors.length === 0, dir, moved, errors, manifest };
