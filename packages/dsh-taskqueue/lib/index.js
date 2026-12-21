@@ -33,6 +33,33 @@ import {
 	buildStepBudgetContinuationText,
 	buildStepBudgetBanner
 } from "./step-budget.js";
+import {
+	CONTROL_API_VERSION,
+	CONTROL_SCHEMA_VERSION,
+	CONTROL_MAX_ATTEMPTS,
+	CONTROL_MAX_CAUSES,
+	CONTROL_HISTORY_MAX,
+	CONTROL_STOPS_MAX,
+	CONTROL_ENTRIES_MAX,
+	CONTROL_INFLIGHT_TTL_MS,
+	CONTROL_PRIORITY_TIERS,
+	CONTROL_PEAK_PAUSE_ID,
+	CONTROL_BUILTIN_CAUSE_ID,
+	CONTROL_BUILTIN_OWNER,
+	CONTROL_CONTINUATION_KIND,
+	CONTROL_CONTINUATION_SUMMARY_PREFIX,
+	controlError,
+	validateCauseSpec,
+	validateStopRequest,
+	validateContinuationRequest,
+	validateCancelRequest,
+	compareRank,
+	preemptedByClaim,
+	findRegisteredKillCause,
+	buildControlContinuationText,
+	normalizeControlJournal,
+	publicCause
+} from "./control.js";
 
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/taskqueue/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
@@ -184,6 +211,8 @@ const STATE_FILE = process.env.DSH_TASKQUEUE_STATE_FILE || joinPath(PLUGIN_DATA,
 const MODE_FILE = process.env.DSH_TASKQUEUE_MODE_FILE || joinPath(PLUGIN_DATA, "offpeak-mode.json");
 /** v0.21.0: 错峰步数宽限运行时 journal（与配置/任务表分离；env 仅测试/隔离场重定向用）。 */
 const STEP_BUDGET_FILE = process.env.DSH_TASKQUEUE_STEP_BUDGET_FILE || joinPath(PLUGIN_DATA, "step-budget.json");
+/** v0.24.0: taskqueueControl 运行态（强停观测/待续跑/请求幂等历史）；SQLite KV key=control，旧 JSON 只读兜底。 */
+const CONTROL_FILE = process.env.DSH_TASKQUEUE_CONTROL_FILE || joinPath(PLUGIN_DATA, "control.json");
 /** 左栏常驻入口等界面状态（计划书 d.3）：独立 ui.json（任务队列的 mode/settings 文件均属行为配置，不放界面偏好）。 */
 const UI_FILE = process.env.DSH_TASKQUEUE_UI_FILE || joinPath(PLUGIN_DATA, "ui.json");
 const PLANS_FILE = joinPath(PLUGIN_DATA, "plans.json");
@@ -1657,6 +1686,8 @@ export async function apply(ctx, config) {
 	if (!Array.isArray(pkgBlocked)) ctx.logger?.warn?.(`${PLUGIN_ID}: dshCompat.blocked 读取失败 → 回退内置清单 [${BLOCKING.join(", ")}]`);
 	let seams = null;
 	let compat = null;
+	// v0.24.0 taskqueueControl：事件监听注册早于控制段初始化；状态/journal 就绪前 turn 事件不观测（controlReady 置真后生效）。
+	let controlReady = false;
 	try { seams = await import("@ericality/dsh-host-compat/seams"); }
 	catch (err) { ctx.logger?.warn?.(`dsh-taskqueue: host-compat/seams 不可用 → 会话日志读取/横幅注入/RPC 面板停用 (${String(err?.message ?? err)})`); }
 	seamsRef = seams; // 2026-12-11 附件支持：模块级函数（saveAttachmentsSafe/attachmentLimitsSafe）用镜像引用
@@ -2754,9 +2785,11 @@ async function renameQueueSessionForCancel(task) {
 				const _t = Number.isFinite(Number(event?.time)) ? Number(event.time) : Date.now();
 				sessionTurnStartAt.set(_sid, _t);
 				if (stepBudgetJournalLoaded && stepBudgetEntries.has(_sid)) void stepBudgetOnTurnStart(_sid, event);
+				if (controlReady) void controlOnTurnStart(_sid, event);
 			}
-			if (_sid && event?.type === "turn/end" && stepBudgetJournalLoaded && stepBudgetEntries.has(_sid)) {
-				void stepBudgetOnTurnEnd(_sid, event);
+			if (_sid && event?.type === "turn/end") {
+				if (stepBudgetJournalLoaded && stepBudgetEntries.has(_sid)) void stepBudgetOnTurnEnd(_sid, event);
+				if (controlReady) void controlOnTurnEnd(_sid, event);
 			}
 			// ★段U17 B1：识别"本条 tool/call 是不是 queue_add"（字段名按实测：`event.data.name`；生产日志核验 seq=438828 dataKeys=[turn,step,callId,name,arguments]）
 			if (event?.type === "tool/call" && QUEUE_ROW_TOOLS.has(String(event?.data?.name ?? "")) && typeof event.seq === "number") lastQueueToolCall = { sid: String(_session?.id ?? ""), seq: event.seq, turn: Number.isInteger(event?.data?.turn) ? event.data.turn : null };
@@ -3680,6 +3713,9 @@ async function renameQueueSessionForCancel(task) {
 			// v0.21.0 错峰步数宽限: 低谷释放 active / 续跑 pending（与任务派发同 tick 串行，避免同刻双 followup）
 			try { await stepBudgetTick({ mode: gate.ok ? gate.mode : null, peakEff: gate.ok ? gate.peakEff : null }); }
 			catch (err) { void appendDiag({ event: "step-budget.tick-error", error: String(err?.message ?? err).slice(0, 160) }); }
+			// v0.24.0 taskqueueControl: 公共重续（offpeak 条目等低谷；now 条目失败后重试；与 taskqueue 任务派发串行）
+			try { await controlTick({ peakEff: gate.ok ? gate.peakEff : null }); }
+			catch (err) { void appendDiag({ event: "control.tick-error", error: String(err?.message ?? err).slice(0, 160) }); }
 		});
 	}
 
@@ -4148,6 +4184,14 @@ async function renameQueueSessionForCancel(task) {
 			}).catch(() => {});
 			return cur;
 		};
+		// v0.24.0 taskqueueControl：更高优先级 claim 生效时不在低谷/此时续跑（交更高优先级机制管）
+		{
+			const preempt = controlPreemptedBy(sid, { id: CONTROL_BUILTIN_CAUSE_ID, priority: CONTROL_PRIORITY_TIERS.stepBudget }, { at: new Date().toISOString() });
+			if (preempt) {
+				await skip(`preempted-by:${preempt.id}`);
+				return;
+			}
+		}
 		// 拍板：已 kill/异常待续跑的 pending 条目即使在低谷时开关已关也要续跑（用户可 /queue step-budget clear 显式清）；
 		// 关闭开关只释放 active（stepBudgetReleaseAll），不静默遗弃 pending。
 		if ((entry.resumeAttempts ?? 0) >= STEP_BUDGET_RESUME_MAX_ATTEMPTS) {
@@ -4202,7 +4246,7 @@ async function renameQueueSessionForCancel(task) {
 			handoffTask: false,
 			nativeResume: sources.has("session-auto-resume"),
 			restartContinuation: sources.has("restart-continuation"),
-			ownContinuation: sources.has("offpeak-continuation"),
+			ownContinuation: sources.has("offpeak-continuation") || sources.has(CONTROL_CONTINUATION_KIND),
 			newTurnAfterExit: hasNewTurnAfterExit,
 			agentRunning: agent.status === "running",
 			inboxPending,
@@ -4277,6 +4321,20 @@ async function renameQueueSessionForCancel(task) {
 		const turnAllowed = !!(sessionId && pauseTurnAllow.has(`${sessionId}:${turn}`));
 		const nowMs = now instanceof Date ? now.getTime() : (Number(now) || Date.now());
 		const nextAtMs = nextAt instanceof Date ? nextAt.getTime() : (Number.isFinite(Number(nextAt)) ? Number(nextAt) : null);
+		// v0.24.0 taskqueueControl 优先级裁决：更高优先级 claim（如硬线）生效 ⇒ 步数宽限让路（不触发/不计步/不 kill），active 条目释放。
+		const preempt = controlPreemptedBy(sessionId, { id: CONTROL_BUILTIN_CAUSE_ID, priority: CONTROL_PRIORITY_TIERS.stepBudget }, { turn, step, at: new Date(nowMs).toISOString() });
+		if (preempt) {
+			await withStepBudget(async () => {
+				await loadStepBudgetJournal();
+				const cur = stepBudgetEntries.get(sessionId);
+				if (cur && cur.phase === "active") {
+					stepBudgetEntries.delete(sessionId);
+					await writeStepBudgetJournal();
+				}
+			}).catch(() => {});
+			void appendDiag({ event: "step-budget.release", sessionId: shortSession(sessionId), reason: `preempted-by:${preempt.id}` });
+			return null;
+		}
 		let out = null;
 		await withStepBudget(async () => {
 			await loadStepBudgetJournal();
@@ -4377,6 +4435,684 @@ async function renameQueueSessionForCancel(task) {
 		if (active || pending) void appendDiag({ event: "step-budget.boot-reconcile", active, pending });
 	}).catch(() => {});
 
+	// ================= v0.24.0: 公共强停 / 续跑控制面（taskqueueControl API V1） =================
+	// 前因：强停/续跑/优先级原分散在 taskqueue（pause、step-budget、offpeak continuation）、graceful-restart、
+	//   line-guard 各自实现；VM P9 实测 taskqueue 暂停闸门会先挡住 line-guard 硬线。
+	// 口径：只暴露「强停/续跑控制面」，不暴露队列 CRUD/派发/建会话；硬线状态机、询问卡、文案、通知仍留 line-guard。
+	// 边界：永不新建会话（不调 ensureDispatchSession/createTaskSession/queue_add）；只 resume+followup 被登记强停原因杀死的已有会话。
+	// 契约：docs/plugins/dsh-taskqueue.md 的 taskqueueControl 节；实现耦合点见下方各函数注释。
+	const controlCauses = new Map();      // causeId -> {id, owner, hookReason, label, priority, continuation, claim, builtin, token, registeredAt}
+	const controlCauseByHook = new Map(); // hookReason -> causeId
+	const controlStops = new Map();       // sessionId -> 最近一次被登记原因强停的观测记录
+	const controlEntries = new Map();     // sessionId -> 待处理/进行中的续跑条目（一会话最多一条）
+	const controlRequests = new Map();    // requestId -> 续跑/取消历史（幂等与查询；有上限）
+	const controlSubscribers = new Set();
+	const controlInflight = new Map();    // sessionId -> {causeId, requestId, at, atMs, expiresAtMs}
+	const controlStopCache = new Map();   // requestId -> 强停结果（进程内幂等；有上限）
+	const controlDegraded = new Map();    // feature -> reason（getStatus.degraded 如实报）
+	const controlClaimWarned = new Set();
+	let controlJournalLoaded = false;
+	let controlJournalProblem = null;
+	let controlChain = Promise.resolve();
+	let controlEventSeq = 0;
+	let controlTokenSeq = 0;
+
+	function withControl(fn) {
+		const p = controlChain.then(fn, fn);
+		controlChain = p.then(() => {}, () => {});
+		return p;
+	}
+	function trimInsertionMap(map, max) {
+		while (map.size > max) { const k = map.keys().next().value; map.delete(k); }
+	}
+	async function loadControlJournal() {
+		if (controlJournalLoaded) return;
+		let raw = null;
+		controlJournalProblem = null;
+		try {
+			if (storage.mode === "sqlite") {
+				const r = storage.mod.readKv(storage.store, "control", null);
+				if (r.ok) raw = r.value;
+				else controlJournalProblem = `读取失败: ${String(r.error).slice(0, 120)}`;
+			} else {
+				try { raw = JSON.parse(await readFile(CONTROL_FILE, "utf8")); }
+				catch (err) { if (err && err.code !== "ENOENT") controlJournalProblem = `读取失败: ${String(err?.message ?? err).slice(0, 120)}`; }
+			}
+		} catch (err) { controlJournalProblem = `读取异常: ${String(err?.message ?? err).slice(0, 120)}`; }
+		const j = normalizeControlJournal(raw);
+		controlStops.clear();
+		for (const [sid, v] of Object.entries(j.stops)) controlStops.set(sid, v);
+		controlEntries.clear();
+		for (const [sid, v] of Object.entries(j.entries)) controlEntries.set(sid, v);
+		controlRequests.clear();
+		for (const [rid, v] of Object.entries(j.requests)) controlRequests.set(rid, v);
+		controlJournalLoaded = true;
+		if (controlJournalProblem) {
+			controlDegraded.set("journal", controlJournalProblem);
+			void appendDiag({ event: "control.journal-load-failed", error: controlJournalProblem });
+		}
+	}
+	async function writeControlJournal() {
+		if (!controlJournalLoaded) return false;
+		const body = {
+			schemaVersion: CONTROL_SCHEMA_VERSION,
+			stops: Object.fromEntries(controlStops),
+			entries: Object.fromEntries(controlEntries),
+			requests: Object.fromEntries(controlRequests),
+		};
+		if (storage.mode === "sqlite") {
+			try {
+				const w = storage.mod.writeKv(storage.store, "control", body);
+				if (!w.ok) { controlDegraded.set("journal", `写入失败: ${String(w.error).slice(0, 120)}`); return false; }
+				controlDegraded.delete("journal");
+				return true;
+			} catch (err) { controlDegraded.set("journal", `写入异常: ${String(err?.message ?? err).slice(0, 120)}`); return false; }
+		}
+		controlDegraded.set("journal", storage.note || "存储降级/只读");
+		return false;
+	}
+	function emitControl(type, payload = {}) {
+		const evt = { type, seq: ++controlEventSeq, at: new Date().toISOString(), ...payload };
+		for (const fn of [...controlSubscribers]) {
+			try {
+				const r = fn(evt);
+				if (r && typeof r.then === "function") r.then(() => {}, () => {});
+			} catch { /* 监听者异常隔离 */ }
+		}
+		return evt;
+	}
+	/** 当前生效的 external claims（只调用带 claim 回调的已登记原因；异常/非 true 一律忽略）。 */
+	function controlClaims(info = {}, excludeCauseId = null) {
+		const out = [];
+		for (const c of controlCauses.values()) {
+			if (!c.claim || c.id === excludeCauseId) continue;
+			let active = false;
+			try { active = c.claim({ sessionId: info.sessionId ?? null, turn: info.turn ?? null, step: info.step ?? null, at: info.at ?? new Date().toISOString() }) === true; }
+			catch (err) {
+				if (!controlClaimWarned.has(c.id)) {
+					controlClaimWarned.add(c.id);
+					ctx.logger?.warn?.(`dsh-taskqueue: taskqueueControl claim 异常 (${c.id}): ${String(err?.message ?? err)}`);
+					void appendDiag({ event: "control.claim-error", causeId: c.id, error: String(err?.message ?? err).slice(0, 160) });
+				}
+			}
+			if (active) out.push({ id: c.id, owner: c.owner, label: c.label, priority: c.priority });
+		}
+		return out.sort(compareRank);
+	}
+	/** 更高优先级 claim 是否压过 contender；压过则返回该 claim，否则 null。 */
+	function controlPreemptedBy(sessionId, contender, info = {}, excludeCauseId = null) {
+		if (!sessionId || !contender) return null;
+		const claims = controlClaims({ sessionId, ...info }, excludeCauseId);
+		return preemptedByClaim(contender, claims);
+	}
+	function resolveOwnerCause(causeId, owner) {
+		const c = controlCauses.get(causeId);
+		if (!c) return { error: controlError("cause-unregistered", `强停原因未登记: ${causeId}`) };
+		if (c.owner !== owner) return { error: controlError("not-owner", "只能操作本插件登记的强停原因") };
+		return { cause: c };
+	}
+	function registerStopCauseInternal(spec, { builtin = false } = {}) {
+		const v = validateCauseSpec(spec, { builtin });
+		if (!v.ok) return controlError("invalid-request", v.errors.join("；"), { errors: v.errors });
+		const s = v.spec;
+		const existingById = controlCauses.get(s.id);
+		if (existingById) {
+			if (existingById.owner !== s.owner) return controlError("cause-conflict", `cause id 已被 ${existingById.owner} 注册`, { id: s.id, owner: existingById.owner });
+			if (existingById.builtin !== s.builtin) return controlError("cause-conflict", "内置原因不可被替换", { id: s.id });
+		}
+		const otherHook = controlCauseByHook.get(s.hookReason);
+		if (otherHook && otherHook !== s.id) return controlError("cause-conflict", `hookReason 已被 cause ${otherHook} 占用`, { hookReason: s.hookReason, causeId: otherHook });
+		if (!existingById && controlCauses.size >= CONTROL_MAX_CAUSES) return controlError("too-many-causes", `最多登记 ${CONTROL_MAX_CAUSES} 个强停原因`);
+		const token = ++controlTokenSeq;
+		const cause = { ...s, token, registeredAt: new Date().toISOString() };
+		if (existingById && existingById.hookReason !== s.hookReason) controlCauseByHook.delete(existingById.hookReason);
+		controlCauses.set(cause.id, cause);
+		controlCauseByHook.set(cause.hookReason, cause.id);
+		const pub = publicCause(cause);
+		emitControl("cause.changed", { action: existingById ? "updated" : "registered", id: cause.id, owner: cause.owner, priority: cause.priority, builtin: cause.builtin });
+		void appendDiag({ event: "control.cause", action: existingById ? "updated" : "registered", causeId: cause.id, owner: cause.owner, hookReason: cause.hookReason, priority: cause.priority, continuation: cause.continuation });
+		if (!builtin) ctx.logger?.info?.(`dsh-taskqueue: taskqueueControl 已登记强停原因 ${cause.id} (owner=${cause.owner}, priority=${cause.priority}, continuation=${cause.continuation})`);
+		const handle = {
+			cause: pub,
+			requestStop: (req) => requestStopInternal(cause.id, cause.owner, req),
+			requestContinuation: (req) => requestContinuationInternal(cause.id, cause.owner, req),
+			cancelContinuation: (req) => cancelContinuationInternal(cause.id, cause.owner, req),
+			unregister: () => unregisterStopCauseInternal(cause.id, cause.owner, token),
+		};
+		return { ok: true, cause: pub, replaced: !!existingById, handle };
+	}
+	function unregisterStopCauseInternal(id, owner, token) {
+		const c = controlCauses.get(id);
+		if (!c) return { ok: true, removed: false };
+		if (c.builtin) return controlError("builtin-cause", "内置原因不可注销");
+		if (c.owner !== owner) return controlError("not-owner", "只能注销本插件登记的原因");
+		if (c.token !== token) return controlError("stale-handle", "该登记已被新登记替换，旧句柄不可注销");
+		controlCauses.delete(id);
+		controlCauseByHook.delete(c.hookReason);
+		emitControl("cause.changed", { action: "unregistered", id, owner, priority: c.priority, builtin: false });
+		void appendDiag({ event: "control.cause", action: "unregistered", causeId: id, owner });
+		return { ok: true, removed: true };
+	}
+	function requestStopInternal(causeId, owner, req) {
+		try {
+			const rc = resolveOwnerCause(causeId, owner);
+			if (rc.error) return rc.error;
+			const cause = rc.cause;
+			const v = validateStopRequest(req);
+			if (!v.ok) return controlError("invalid-request", v.errors.join("；"), { errors: v.errors });
+			const { sessionId, turn, step } = v.value;
+			const requestId = v.value.requestId || `stop-${randomUUID()}`;
+			const cached = controlStopCache.get(requestId);
+			if (cached) {
+				if (cached.sessionId !== sessionId || cached.causeId !== cause.id) return controlError("request-id-conflict", "requestId 已用于其它强停请求", { requestId });
+				return { ...cached, already: true };
+			}
+			const at = new Date().toISOString();
+			const nowMs = Date.now();
+			for (const [sid, inf] of controlInflight) { if (nowMs >= inf.expiresAtMs) controlInflight.delete(sid); }
+			const winner = controlPreemptedBy(sessionId, { id: cause.id, priority: cause.priority }, { turn, step, at }, cause.id);
+			if (winner) return controlError("yielded", `更高优先级机制正在接管该会话: ${winner.id}`, { winner });
+			const inflight = controlInflight.get(sessionId);
+			if (inflight) {
+				if (inflight.causeId === cause.id) return { ok: true, already: true, sessionId, causeId: cause.id, owner: cause.owner, hookReason: cause.hookReason, requestId: inflight.requestId };
+				return controlError("stop-in-flight", `该会话已有强停请求在途（${inflight.causeId}）`, { causeId: inflight.causeId, requestId: inflight.requestId });
+			}
+			const agent = ctx.agents?.get?.(sessionId) ?? null;
+			if (!agent) return controlError("session-missing", "会话没有在线 agent", { sessionId });
+			if (typeof agent.cancel !== "function") {
+				controlDegraded.set("stop", "agent.cancel 不可用");
+				return controlError("degraded", "agent.cancel 不可用", { feature: "stop" });
+			}
+			controlInflight.set(sessionId, { causeId: cause.id, requestId, at, atMs: nowMs, expiresAtMs: nowMs + CONTROL_INFLIGHT_TTL_MS });
+			try {
+				const maybePromise = agent.cancel({ kind: "hook", reason: cause.hookReason }, { keepInbox: true });
+				if (maybePromise && typeof maybePromise.then === "function") maybePromise.then(() => {}, (err) => { void appendDiag({ event: "control.cancel-reject", sessionId: shortSession(sessionId), error: String(err?.message ?? err).slice(0, 160) }); });
+			} catch (err) {
+				controlInflight.delete(sessionId);
+				return controlError("cancel-failed", `agent.cancel 失败: ${String(err?.message ?? err).slice(0, 120)}`, { sessionId, causeId: cause.id });
+			}
+			const result = { ok: true, sessionId, causeId: cause.id, owner: cause.owner, hookReason: cause.hookReason, requestId, already: false };
+			controlStopCache.set(requestId, result);
+			trimInsertionMap(controlStopCache, 200);
+			controlDegraded.delete("stop");
+			emitControl("stop.requested", { sessionId, causeId: cause.id, owner: cause.owner, hookReason: cause.hookReason, requestId, turn: turn ?? null, step: step ?? null });
+			void appendDiag({ event: "control.stop", sessionId: shortSession(sessionId), causeId: cause.id, owner: cause.owner, hookReason: cause.hookReason, requestId });
+			return result;
+		} catch (err) {
+			return controlError("internal", String(err?.message ?? err).slice(0, 160));
+		}
+	}
+	async function requestContinuationInternal(causeId, owner, req) {
+		try {
+			const rc = resolveOwnerCause(causeId, owner);
+			if (rc.error) return rc.error;
+			const cause = rc.cause;
+			const v = validateContinuationRequest(req);
+			if (!v.ok) return controlError("invalid-request", v.errors.join("；"), { errors: v.errors });
+			const { sessionId, when, userApproved, handoff } = v.value;
+			if (cause.continuation === "never") return controlError("continuation-not-allowed", `强停原因 ${cause.id} 不允许续跑`);
+			if (cause.continuation === "user-only" && userApproved !== true) return controlError("user-consent-required", "该强停原因需 userApproved=true（用户明确同意）才可续跑");
+			const requestId = v.value.requestId || `cont-${randomUUID()}`;
+			const at = new Date().toISOString();
+			const atMs = Date.now();
+			const sched = await withControl(async () => {
+				if (!controlJournalLoaded) await loadControlJournal();
+				const prevReq = controlRequests.get(requestId);
+				if (prevReq) {
+					if (prevReq.sessionId !== sessionId || prevReq.causeId !== cause.id) return { error: controlError("request-id-conflict", "requestId 已用于其它请求", { requestId }) };
+					return { replay: prevReq };
+				}
+				for (const e of controlEntries.values()) {
+					if (e.requestId === requestId) {
+						if (e.sessionId !== sessionId || e.causeId !== cause.id) return { error: controlError("request-id-conflict", "requestId 已用于其它请求", { requestId }) };
+						return { replay: { requestId, sessionId, causeId: cause.id, when: e.when, state: e.phase, reason: null, attempts: e.attempts }, pending: true };
+					}
+				}
+				const cur = controlEntries.get(sessionId);
+				if (cur) {
+					if (cur.phase === "resuming") return { error: controlError("continuation-in-progress", "该会话的续跑正在进行中", { requestId: cur.requestId, causeId: cur.causeId }) };
+					const curCause = controlCauses.get(cur.causeId);
+					const outranks = curCause ? compareRank({ id: cause.id, priority: cause.priority }, { id: curCause.id, priority: curCause.priority }) < 0 : true;
+					if (!outranks) return { error: controlError("continuation-pending", `该会话已有待处理续跑（${cur.causeId} / ${cur.requestId}）`, { requestId: cur.requestId, causeId: cur.causeId }) };
+					controlEntries.delete(sessionId);
+					const oldRec = { requestId: cur.requestId, kind: "continuation", causeId: cur.causeId, sessionId, when: cur.when, state: "cancelled", reason: `replaced-by:${cause.id}`, attempts: cur.attempts, at, atMs };
+					controlRequests.set(cur.requestId, oldRec);
+					trimInsertionMap(controlRequests, CONTROL_HISTORY_MAX);
+					emitControl("continuation.cancelled", { requestId: cur.requestId, sessionId, causeId: cur.causeId, reason: oldRec.reason });
+					void appendDiag({ event: "control.continuation-cancelled", sessionId: shortSession(sessionId), causeId: cur.causeId, requestId: cur.requestId, reason: oldRec.reason });
+				}
+				const winner = controlPreemptedBy(sessionId, { id: cause.id, priority: cause.priority }, { at }, cause.id);
+				if (winner) return { error: controlError("yielded", `更高优先级机制正在接管该会话: ${winner.id}`, { winner }) };
+				const lastStop = controlStops.get(sessionId) ?? null;
+				const killAtMs = lastStop ? (Date.parse(lastStop.at) || atMs) : null;
+				const entry = {
+					requestId, sessionId, causeId: cause.id, owner: cause.owner, when, handoff: handoff ?? null, userApproved: userApproved === true,
+					phase: "pending", attempts: 0, requestedAt: at, requestedAtMs: atMs,
+					exitSeq: lastStop && Number.isInteger(lastStop.seq) ? lastStop.seq : null, killAtMs, lastError: null,
+				};
+				controlEntries.set(sessionId, entry);
+				trimInsertionMap(controlEntries, CONTROL_ENTRIES_MAX);
+				const wrote = await writeControlJournal();
+				if (!wrote) {
+					controlEntries.delete(sessionId);
+					return { error: controlError("degraded", "续跑状态写入失败（journal 不可写）", { feature: "journal", reason: controlDegraded.get("journal") ?? null }) };
+				}
+				emitControl("continuation.scheduled", { requestId, sessionId, causeId: cause.id, when, userApproved: userApproved === true });
+				void appendDiag({ event: "control.continuation-scheduled", sessionId: shortSession(sessionId), causeId: cause.id, requestId, when });
+				return { entry };
+			});
+			if (sched.error) return sched.error;
+			if (sched.replay) {
+				const r = sched.replay;
+				if (r.state === "resumed" || r.state === "scheduled" || r.state === "pending" || r.state === "resuming") return { ok: true, requestId: r.requestId, sessionId: r.sessionId, causeId: r.causeId, when: r.when ?? when, state: r.state, already: true };
+				return controlError(r.reason || r.state, `该续跑请求已结束（${r.state}${r.reason ? `: ${r.reason}` : ""}）`, { requestId: r.requestId, sessionId: r.sessionId, causeId: r.causeId, state: r.state, reason: r.reason ?? null, already: true });
+			}
+			const entry = sched.entry;
+			if (when !== "now") return { ok: true, requestId, sessionId, causeId: cause.id, when, state: "scheduled", already: false };
+			const res = await controlResumeOne(entry);
+			if (res.outcome === "resumed") return { ok: true, requestId, sessionId, causeId: cause.id, when, state: "resumed", already: false };
+			if (res.outcome === "skipped") return controlError(res.reason || "not-eligible", `续跑被跳过: ${res.reason || "not-eligible"}`, { requestId, sessionId, causeId: cause.id, state: "skipped", reason: res.reason ?? null });
+			if (res.outcome === "failed") return controlError("resume-failed", `续跑失败: ${res.reason || "unknown"}`, { requestId, sessionId, causeId: cause.id, state: "failed", reason: res.reason ?? null, attempts: res.attempts ?? null });
+			if (res.outcome === "gone") return controlError("cancelled", "续跑条目已被取消或替换", { requestId, sessionId, causeId: cause.id });
+			return { ok: true, requestId, sessionId, causeId: cause.id, when, state: "pending", retry: true, reason: res.reason ?? null, already: false };
+		} catch (err) {
+			return controlError("internal", String(err?.message ?? err).slice(0, 160));
+		}
+	}
+	async function cancelContinuationInternal(causeId, owner, req) {
+		try {
+			const rc = resolveOwnerCause(causeId, owner);
+			if (rc.error) return rc.error;
+			const cause = rc.cause;
+			const v = validateCancelRequest(req);
+			if (!v.ok) return controlError("invalid-request", v.errors.join("；"), { errors: v.errors });
+			const { sessionId, requestId } = v.value;
+			const out = await withControl(async () => {
+				if (!controlJournalLoaded) await loadControlJournal();
+				let entry = null;
+				if (requestId) {
+					for (const e of controlEntries.values()) if (e.requestId === requestId) { entry = e; break; }
+				}
+				if (!entry && sessionId) entry = controlEntries.get(sessionId) ?? null;
+				if (!entry) {
+					const rec = requestId ? controlRequests.get(requestId) : null;
+					if (rec) {
+						if (rec.causeId !== cause.id || (sessionId && rec.sessionId !== sessionId)) return { error: controlError("not-found", "该请求不属于此强停原因或会话") };
+						if (rec.state === "cancelled") return { result: { ok: true, already: true, requestId: rec.requestId, sessionId: rec.sessionId, causeId: rec.causeId, cancelled: true } };
+						return { error: controlError("already-final", `该续跑请求已结束（${rec.state}）`, { state: rec.state, reason: rec.reason ?? null }) };
+					}
+					return { error: controlError("not-found", "没有可取消的待处理续跑") };
+				}
+				if (entry.causeId !== cause.id) return { error: controlError("not-owner", "只能取消本插件发起的续跑") };
+				if (requestId && entry.requestId !== requestId) return { error: controlError("not-found", "requestId 与待处理续跑不匹配") };
+				if (entry.phase === "resuming") return { error: controlError("in-progress", "续跑进行中，无法取消") };
+				const at = new Date().toISOString();
+				controlEntries.delete(entry.sessionId);
+				const rec = { requestId: entry.requestId, kind: "continuation", causeId: entry.causeId, sessionId: entry.sessionId, when: entry.when, state: "cancelled", reason: "cancelled-by-owner", attempts: entry.attempts, at, atMs: Date.now() };
+				controlRequests.set(entry.requestId, rec);
+				trimInsertionMap(controlRequests, CONTROL_HISTORY_MAX);
+				await writeControlJournal();
+				emitControl("continuation.cancelled", { requestId: entry.requestId, sessionId: entry.sessionId, causeId: entry.causeId, reason: rec.reason });
+				void appendDiag({ event: "control.continuation-cancelled", sessionId: shortSession(entry.sessionId), causeId: entry.causeId, requestId: entry.requestId, reason: rec.reason });
+				return { result: { ok: true, requestId: entry.requestId, sessionId: entry.sessionId, causeId: entry.causeId, cancelled: true, already: false } };
+			});
+			if (out.error) return out.error;
+			return out.result;
+		} catch (err) {
+			return controlError("internal", String(err?.message ?? err).slice(0, 160));
+		}
+	}
+	async function finalizeControlEntry(entry, state, reason = null) {
+		const at = new Date().toISOString();
+		await withControl(async () => {
+			if (!controlJournalLoaded) await loadControlJournal();
+			const cur = controlEntries.get(entry.sessionId);
+			if (cur && cur.requestId === entry.requestId) controlEntries.delete(entry.sessionId);
+			const rec = { requestId: entry.requestId, kind: "continuation", causeId: entry.causeId, sessionId: entry.sessionId, when: entry.when ?? "offpeak", state, reason: reason ? String(reason).slice(0, 200) : null, attempts: Number.isInteger(entry.attempts) ? entry.attempts : 0, at, atMs: Date.now() };
+			controlRequests.set(entry.requestId, rec);
+			trimInsertionMap(controlRequests, CONTROL_HISTORY_MAX);
+			await writeControlJournal();
+			emitControl(`continuation.${state}`, { requestId: entry.requestId, sessionId: entry.sessionId, causeId: entry.causeId, reason: rec.reason, attempts: rec.attempts });
+			void appendDiag({ event: `control.continuation-${state}`, sessionId: shortSession(entry.sessionId), causeId: entry.causeId, requestId: entry.requestId, reason: rec.reason, attempts: rec.attempts });
+		});
+	}
+	async function controlRetryOrFail(entry, reason, attemptsOverride = null) {
+		const attempts = Number.isInteger(attemptsOverride) ? attemptsOverride : (entry.attempts ?? 0) + 1;
+		const r = String(reason ?? "unknown").slice(0, 200);
+		if (attempts >= CONTROL_MAX_ATTEMPTS) {
+			await finalizeControlEntry({ ...entry, attempts }, "failed", r);
+			return { outcome: "failed", reason: r, attempts };
+		}
+		let still = false;
+		await withControl(async () => {
+			if (!controlJournalLoaded) await loadControlJournal();
+			const e = controlEntries.get(entry.sessionId);
+			if (!e || e.requestId !== entry.requestId) return;
+			e.phase = "pending";
+			e.attempts = attempts;
+			e.lastError = r;
+			await writeControlJournal();
+			still = true;
+			emitControl("continuation.retry", { requestId: e.requestId, sessionId: e.sessionId, causeId: e.causeId, reason: r, attempts });
+			void appendDiag({ event: "control.continuation-retry", sessionId: shortSession(e.sessionId), causeId: e.causeId, requestId: e.requestId, reason: r, attempts });
+		});
+		if (!still) return { outcome: "gone", reason: "entry-gone" };
+		return { outcome: "retry", reason: r, attempts };
+	}
+	/** 公共重续单条：只续被登记强停原因杀死的会话（不新建会话）；失败有限重试并可见。 */
+	async function controlResumeOne(rawEntry, { taskState = null } = {}) {
+		const entry = { ...rawEntry };
+		const sid = entry.sessionId;
+		const cause = controlCauses.get(entry.causeId);
+		if (!cause) {
+			await finalizeControlEntry(entry, "skipped", "cause-unregistered");
+			return { outcome: "skipped", reason: "cause-unregistered" };
+		}
+		if (cause.continuation === "never" || (cause.continuation === "user-only" && entry.userApproved !== true)) {
+			await finalizeControlEntry(entry, "skipped", "continuation-not-allowed");
+			return { outcome: "skipped", reason: "continuation-not-allowed" };
+		}
+		const pre = controlPreemptedBy(sid, { id: cause.id, priority: cause.priority }, { at: new Date().toISOString() }, cause.id);
+		if (pre) {
+			await finalizeControlEntry(entry, "skipped", `preempted-by:${pre.id}`);
+			return { outcome: "skipped", reason: `preempted-by:${pre.id}` };
+		}
+		const cur = controlEntries.get(sid);
+		if (!cur || cur.requestId !== entry.requestId) return { outcome: "gone", reason: "entry-gone" };
+		let agent = ctx.agents?.get?.(sid) ?? null;
+		if (!agent) {
+			if (!capOk("agents") || typeof ctx.agents?.resume !== "function") {
+				controlDegraded.set("continuation", "ctx.agents.resume 不可用");
+				return await controlRetryOrFail(entry, "resume-unavailable");
+			}
+			try { agent = await resumeSessionAgent(sid); } catch { agent = null; }
+		}
+		if (!agent) {
+			await finalizeControlEntry(entry, "skipped", "session-missing");
+			return { outcome: "skipped", reason: "session-missing" };
+		}
+		const events = readSessionEvents(agent.session);
+		if (events === null) return await controlRetryOrFail(entry, "session-log-unreadable");
+		let lastTurnEndEvent = null;
+		for (let i = events.length - 1; i >= 0; i--) { if (events[i]?.type === "turn/end") { lastTurnEndEvent = events[i]; break; } }
+		// 已布置交接任务（只认 agent 工具创建、非 draft、强停之后窗口内）⇒ 不重复续跑。
+		// 窗口起点优先取会话日志里强停 turn/end 的真实事件时间，其次观测时间，最后请求时间。
+		let ts = taskState;
+		if (!ts) { try { ts = await readState(); } catch { ts = null; } }
+		const tasks = Array.isArray(ts?.tasks) ? ts.tasks : [];
+		const killWindowStartMs = Number.isFinite(Number(lastTurnEndEvent?.time))
+			? Number(lastTurnEndEvent.time)
+			: (Number.isFinite(entry.killAtMs) ? entry.killAtMs : entry.requestedAtMs);
+		if (tasks.some((t) => isHandoffScheduledBySession(t, sid, killWindowStartMs))) {
+			await finalizeControlEntry(entry, "skipped", "handoff-task");
+			return { outcome: "skipped", reason: "handoff-task" };
+		}
+		const lastTurnEnd = lastTurnEndEvent?.data?.reason;
+		const exitSeq = Number.isInteger(entry.exitSeq) ? entry.exitSeq : (Number.isInteger(lastTurnEndEvent?.seq) ? lastTurnEndEvent.seq : null);
+		const fallbackMs = Number.isFinite(entry.killAtMs) ? entry.killAtMs : entry.requestedAtMs;
+		const afterExit = (e) => {
+			if (exitSeq !== null && Number.isInteger(e?.seq)) return e.seq > exitSeq;
+			if (Number.isFinite(fallbackMs) && Number.isFinite(Number(e?.time))) return Number(e.time) > fallbackMs;
+			return false;
+		};
+		const hasNewTurnAfterExit = events.some((e) => e?.type === "turn/start" && afterExit(e));
+		const sources = new Set();
+		for (const e of events) { if (e?.type === "user/message" && afterExit(e) && typeof e?.data?.source?.kind === "string") sources.add(e.data.source.kind); }
+		const inboxPending = !!(agent.inbox && ((Array.isArray(agent.inbox.nextTurn) && agent.inbox.nextTurn.length > 0) || (Array.isArray(agent.inbox.nextStep) && agent.inbox.nextStep.length > 0) || agent.inbox.hasPending === true));
+		const decision = evaluateResume({
+			lastTurnEnd,
+			killReason: cause.hookReason,
+			handoffTask: false,
+			nativeResume: sources.has("session-auto-resume"),
+			restartContinuation: sources.has("restart-continuation"),
+			ownContinuation: sources.has("offpeak-continuation") || sources.has(CONTROL_CONTINUATION_KIND),
+			newTurnAfterExit: hasNewTurnAfterExit,
+			agentRunning: agent.status === "running",
+			inboxPending,
+			sessionMissing: false,
+			featureEnabled: true,
+		});
+		if (!decision.resume) {
+			const reason = decision.reason || "not-eligible";
+			await finalizeControlEntry(entry, "skipped", reason);
+			return { outcome: "skipped", reason };
+		}
+		// 公共重续只接「被本次登记的强停原因杀死的会话」；error/max-tokens 的内部续跑仍归 step-budget 自己。
+		if (decision.exitClass !== "killed-by-budget") {
+			await finalizeControlEntry(entry, "skipped", "not-killed");
+			return { outcome: "skipped", reason: "not-killed" };
+		}
+		const attempts = (entry.attempts ?? 0) + 1;
+		let marked = false;
+		await withControl(async () => {
+			if (!controlJournalLoaded) await loadControlJournal();
+			const e = controlEntries.get(sid);
+			if (!e || e.requestId !== entry.requestId) return;
+			e.phase = "resuming";
+			e.attempts = attempts;
+			e.exitSeq = exitSeq;
+			e.lastError = null;
+			await writeControlJournal();
+			marked = true;
+		});
+		if (!marked) return { outcome: "gone", reason: "entry-gone" };
+		emitControl("continuation.started", { requestId: entry.requestId, sessionId: sid, causeId: cause.id, attempts });
+		void appendDiag({ event: "control.continuation-started", sessionId: shortSession(sid), causeId: cause.id, requestId: entry.requestId, attempts });
+		let msg;
+		try {
+			msg = createUserMessage({
+				content: [{ type: "text", text: buildControlContinuationText({ causeLabel: cause.label, handoff: entry.handoff ?? null }) }],
+				source: { kind: CONTROL_CONTINUATION_KIND, form: "notice", summary: `${CONTROL_CONTINUATION_SUMMARY_PREFIX} · ${cause.label}` },
+			});
+		} catch (err) {
+			return await controlRetryOrFail({ ...entry, attempts }, `message-build-failed:${String(err?.message ?? err).slice(0, 80)}`, attempts);
+		}
+		try { agent.followup(msg); }
+		catch (err) { return await controlRetryOrFail({ ...entry, attempts }, String(err?.message ?? err), attempts); }
+		controlDegraded.delete("continuation");
+		await finalizeControlEntry({ ...entry, attempts }, "resumed", null);
+		return { outcome: "resumed", attempts };
+	}
+	async function controlOnTurnStart(sessionId, event) {
+		if (!controlReady) return;
+		try {
+			await withControl(async () => {
+				if (!controlJournalLoaded) await loadControlJournal();
+				const e = controlEntries.get(sessionId);
+				if (!e || e.phase !== "pending") return; // resuming=本功能自己的续跑回合，不取消
+				controlEntries.delete(sessionId);
+				const rec = { requestId: e.requestId, kind: "continuation", causeId: e.causeId, sessionId, when: e.when, state: "skipped", reason: "new-activity", attempts: e.attempts, at: new Date().toISOString(), atMs: Date.now() };
+				controlRequests.set(e.requestId, rec);
+				trimInsertionMap(controlRequests, CONTROL_HISTORY_MAX);
+				await writeControlJournal();
+				emitControl("continuation.skipped", { requestId: rec.requestId, sessionId, causeId: rec.causeId, reason: rec.reason, attempts: rec.attempts });
+				void appendDiag({ event: "control.continuation-skipped", sessionId: shortSession(sessionId), causeId: rec.causeId, requestId: rec.requestId, reason: rec.reason });
+			});
+		} catch (err) {
+			void appendDiag({ event: "control.turn-start-error", error: String(err?.message ?? err).slice(0, 160) });
+		}
+	}
+	async function controlOnTurnEnd(sessionId, event) {
+		if (!controlReady) return;
+		try {
+			await withControl(async () => {
+				if (!controlJournalLoaded) await loadControlJournal();
+				controlInflight.delete(sessionId);
+				const reason = event?.data?.reason;
+				const cause = findRegisteredKillCause(reason, [...controlCauses.values()]);
+				if (!cause) return;
+				const rec = {
+					sessionId, causeId: cause.id, owner: cause.owner, hookReason: cause.hookReason,
+					turn: Number.isInteger(event?.data?.turn) ? event.data.turn : null,
+					at: new Date().toISOString(),
+					seq: Number.isInteger(event?.seq) ? event.seq : null,
+					exitClass: "killed-by-hook",
+				};
+				controlStops.set(sessionId, rec);
+				trimInsertionMap(controlStops, CONTROL_STOPS_MAX);
+				await writeControlJournal();
+				emitControl("stop.observed", { ...rec });
+				void appendDiag({ event: "control.stop-observed", sessionId: shortSession(sessionId), causeId: cause.id, owner: cause.owner, hookReason: cause.hookReason, turn: rec.turn, seq: rec.seq });
+			});
+		} catch (err) {
+			void appendDiag({ event: "control.turn-end-error", error: String(err?.message ?? err).slice(0, 160) });
+		}
+	}
+	async function controlTick({ peakEff } = {}) {
+		if (!controlReady) return;
+		try {
+			const nowMs = Date.now();
+			for (const [sid, inf] of controlInflight) {
+				if (nowMs >= inf.expiresAtMs) { controlInflight.delete(sid); void appendDiag({ event: "control.stop-inflight-expired", sessionId: shortSession(sid), causeId: inf.causeId }); }
+			}
+			if (!controlJournalLoaded) await loadControlJournal();
+			const snapshot = [...controlEntries.values()].filter((e) => e.phase === "pending").map((e) => ({ ...e }));
+			if (!snapshot.length) return;
+			let taskState = null;
+			try { taskState = await readState(); } catch { taskState = null; }
+			for (const entry of snapshot) {
+				// offpeak 条目只在低谷处理；now 条目（用户同意后立即续跑）失败重试不受时段限制（每次重跑仍重验资格）
+				if (entry.when !== "now" && peakEff !== false) continue;
+				try { await controlResumeOne(entry, { taskState }); }
+				catch (err) { await controlRetryOrFail(entry, String(err?.message ?? err).slice(0, 160)).catch(() => {}); }
+			}
+		} catch (err) {
+			void appendDiag({ event: "control.tick-error", error: String(err?.message ?? err).slice(0, 160) });
+		}
+	}
+	async function getSessionStateInternal(sessionId) {
+		try {
+			if (typeof sessionId !== "string" || !sessionId.trim()) return controlError("invalid-request", "sessionId 必填");
+			const sid = sessionId.trim();
+			if (!controlJournalLoaded) await loadControlJournal();
+			const nowMs = Date.now();
+			for (const [sid2, inf] of controlInflight) { if (nowMs >= inf.expiresAtMs) controlInflight.delete(sid2); }
+			const at = new Date(nowMs).toISOString();
+			const claims = controlClaims({ sessionId: sid, at });
+			const entry = controlEntries.get(sid) ?? null;
+			let lastContinuation = null;
+			for (const rec of controlRequests.values()) {
+				if (rec.kind === "continuation" && rec.sessionId === sid && (!lastContinuation || (rec.atMs ?? 0) >= (lastContinuation.atMs ?? 0))) lastContinuation = rec;
+			}
+			const inf = controlInflight.get(sid) ?? null;
+			const sb = stepBudgetEntries.get(sid) ?? null;
+			const pw = pauseWaiters.get(sid) ?? null;
+			return {
+				ok: true,
+				apiVersion: CONTROL_API_VERSION,
+				sessionId: sid,
+				lastStop: controlStops.get(sid) ?? null,
+				activeClaims: claims,
+				continuation: entry ? {
+					requestId: entry.requestId, causeId: entry.causeId, when: entry.when, phase: entry.phase, attempts: entry.attempts,
+					lastError: entry.lastError, requestedAt: entry.requestedAt, userApproved: entry.userApproved, handoff: entry.handoff,
+				} : null,
+				lastContinuation: lastContinuation ? {
+					requestId: lastContinuation.requestId, causeId: lastContinuation.causeId, when: lastContinuation.when, state: lastContinuation.state,
+					reason: lastContinuation.reason, attempts: lastContinuation.attempts, at: lastContinuation.at,
+				} : null,
+				stopInFlight: inf ? { causeId: inf.causeId, requestId: inf.requestId, at: inf.at } : null,
+				pause: pw && !pw.released ? { paused: true, since: pw.since, turn: pw.turn, step: pw.step, nextOffpeakAt: pw.nextOffpeakAt, mode: pw.mode } : { paused: false },
+				stepBudget: sb ? {
+					phase: sb.phase, stepsUsed: sb.stepsUsed, allowedSteps: sb.allowedSteps, graceSteps: sb.graceSteps,
+					windowKey: sb.windowKey, triggeredAt: sb.triggeredAt, resumeAttempts: sb.resumeAttempts, lastError: sb.lastError ?? null,
+				} : null,
+			};
+		} catch (err) {
+			return controlError("internal", String(err?.message ?? err).slice(0, 160));
+		}
+	}
+	async function getStatusInternal() {
+		try {
+			let mode = null;
+			try { mode = await readMode(); } catch { mode = null; }
+			const degraded = [];
+			const addDeg = (feature, reason) => { if (reason) degraded.push({ feature, reason: String(reason).slice(0, 200) }); };
+			if (pauseGateReason) addDeg("pause", pauseGateReason);
+			const sbProb = stepBudgetProblemText?.();
+			if (sbProb) addDeg("stepBudget", sbProb);
+			if (!capOk("agents")) addDeg("agents", "agents 能力缺失（get/list/resume 不完整）");
+			if (storage.mode !== "sqlite") addDeg("storage", storage.note || storage.error || storage.mode);
+			for (const [f, r] of controlDegraded) addDeg(f, r);
+			const causes = [...controlCauses.values()].map(publicCause).sort(compareRank);
+			const pending = [...controlEntries.values()].filter((e) => e.phase === "pending" || e.phase === "resuming");
+			return {
+				ok: true,
+				apiVersion: CONTROL_API_VERSION,
+				plugin: { name: "dsh-taskqueue", version: PLUGIN_VERSION },
+				priorityTiers: { ...CONTROL_PRIORITY_TIERS },
+				causes,
+				mechanisms: {
+					pause: { installed: pauseGateReason === null, enabled: mode?.pause === true },
+					stepBudget: { installed: stepBudgetInstalled(), enabled: mode?.stepBudgetEnabled === true },
+					stepBudgetResume: { installed: capOk("agents") },
+					stop: { cancelAvailable: typeof ctx.agents?.get === "function" },
+					continuation: { resumeAvailable: capOk("agents") && typeof ctx.agents?.resume === "function", maxAttempts: CONTROL_MAX_ATTEMPTS },
+				},
+				pendingContinuations: pending.map((e) => ({ requestId: e.requestId, sessionId: e.sessionId, causeId: e.causeId, when: e.when, phase: e.phase, attempts: e.attempts })),
+				degraded,
+				subscribers: controlSubscribers.size,
+				journal: { schemaVersion: CONTROL_SCHEMA_VERSION, loaded: controlJournalLoaded, problem: controlJournalProblem },
+			};
+		} catch (err) {
+			return controlError("internal", String(err?.message ?? err).slice(0, 160));
+		}
+	}
+	const controlService = {
+		apiVersion: CONTROL_API_VERSION,
+		priorityTiers: { ...CONTROL_PRIORITY_TIERS },
+		registerStopCause: (spec) => {
+			try { return registerStopCauseInternal(spec, { builtin: false }); }
+			catch (err) { return controlError("internal", String(err?.message ?? err).slice(0, 160)); }
+		},
+		listStopCauses: () => {
+			try {
+				return { ok: true, apiVersion: CONTROL_API_VERSION, causes: [...controlCauses.values()].map(publicCause).sort(compareRank), priorityTiers: { ...CONTROL_PRIORITY_TIERS } };
+			} catch (err) { return controlError("internal", String(err?.message ?? err).slice(0, 160)); }
+		},
+		getStatus: () => getStatusInternal(),
+		getSessionState: (sessionId) => getSessionStateInternal(sessionId),
+		subscribe: (listener) => {
+			if (typeof listener !== "function") return controlError("invalid-request", "listener 需为函数");
+			controlSubscribers.add(listener);
+			let active = true;
+			return {
+				ok: true,
+				unsubscribe: () => {
+					const removed = active ? controlSubscribers.delete(listener) : false;
+					active = false;
+					return { ok: true, removed };
+				},
+			};
+		},
+	};
+	// 内置强停原因（step-budget 用同一 hook reason；供查询与优先级比较）
+	registerStopCauseInternal({
+		id: CONTROL_BUILTIN_CAUSE_ID,
+		owner: CONTROL_BUILTIN_OWNER,
+		hookReason: STEP_BUDGET_KILL_REASON,
+		label: "错峰步数宽限",
+		priority: CONTROL_PRIORITY_TIERS.stepBudget,
+		continuation: "auto",
+	}, { builtin: true });
+	try { await loadControlJournal(); }
+	catch (err) { controlJournalProblem = `读取异常: ${String(err?.message ?? err).slice(0, 120)}`; controlDegraded.set("journal", controlJournalProblem); }
+	controlReady = true;
+	if (typeof ctx.provide === "function") {
+		try { ctx.provide("taskqueueControl", controlService); }
+		catch (err) {
+			const reason = String(err?.message ?? err).slice(0, 120);
+			controlDegraded.set("service", reason);
+			ctx.logger?.warn?.(`dsh-taskqueue: taskqueueControl 服务注册失败: ${reason}`);
+			reportDegraded?.("taskqueueControl", `taskqueueControl 服务注册失败：${reason}`);
+		}
+	} else {
+		controlDegraded.set("service", "ctx.provide 不可用");
+		ctx.logger?.warn?.("dsh-taskqueue: ctx.provide 不可用 ⇒ taskqueueControl 服务未注册（其余功能照旧）");
+		reportDegraded?.("taskqueueControl", "taskqueueControl 服务未注册：ctx.provide 不可用");
+	}
+	void appendDiag({ event: "control.ready", apiVersion: CONTROL_API_VERSION, causes: controlCauses.size, journalLoaded: controlJournalLoaded, journalProblem: controlJournalProblem });
+
 	/**
 	 * 闸门评估 (返回即"可以放行"): 触发条件见文首冻结契约。
 	 * 任一条件不满足 ⇒ 记 skip diag 并立即返回 (调用方随即 next())。
@@ -4423,6 +5159,12 @@ async function renameQueueSessionForCancel(task) {
 		if (peakNow) {
 			// 高峰中停: 等低谷 (debug=peak 时合成"模拟低谷边界"); 距低谷不足 5min ⇒ 不暂停
 			if (!nextAt || nextAt.getTime() - now.getTime() < PAUSE_MIN_LEAD_MS) return diagSkip(sessionId, "min-lead");
+		}
+		// v0.24.0 taskqueueControl 优先级裁决：更高优先级 claim（如 line-guard 硬线）生效 ⇒ 本步不暂停，
+		// 让 next() 放过去由该机制自己的 pre-step 走询问/强停（修 VM P9「暂停闸门先挡、硬线不优先」）。
+		if (sessionId) {
+			const preempt = controlPreemptedBy(sessionId, { id: CONTROL_PEAK_PAUSE_ID, priority: CONTROL_PRIORITY_TIERS.peakPause }, { turn, step, at: now.toISOString() });
+			if (preempt) return diagSkip(sessionId, `preempted-by:${preempt.id}`);
 		}
 		// 平峰手动暂停: **立刻停**, 无 min-lead、不等低谷, 提问卡是唯一放行路径
 		await waitForPause({ sessionId, agent: payload?.agent ?? null, session: payload?.agent?.session ?? null, step, turn, signal: payload?.signal, nextAt, synthetic, degraded: !ctHealth.loaded, mode: peakNow ? "peak" : "offpeak", windowsNow });

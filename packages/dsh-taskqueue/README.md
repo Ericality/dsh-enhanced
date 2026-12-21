@@ -9,7 +9,7 @@ DSH 宿主插件的任务队列：把不急的提示词先存进队列，等到�
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.23.0
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.0
 ```
 
 依赖自动安装：本包依赖的共享库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例；横幅卡片由 `@ericality/dsh-notice-banner` 渲染。本包是单包 bundle，包内自带插件补丁文件，安装后在插件页启用，插件页在 bundle 详情页渲染。安装或升级后若宿主提示需要重载，请按提示重载一次。
@@ -33,6 +33,7 @@ dsh plugin --profile web add @ericality/dsh-taskqueue@0.23.0
 - 队列面板：浏览器内直接查看、编辑、取消或立即派发，操作不经过模型回合。
 - 派发文案可配置：开头与结尾支持任务编号与任务内容占位符，保存后下次派发生效；支持全局默认、按触发方式（等低谷/指定时间/重启后）与按任务三级覆盖。
 - 高峰期前置提示（0.23.0）：可配置文本；错峰出行开启且处于高峰时，在用户消息进入模型前插入一条提示（本会话豁免/选择立即发送照常触发；错峰出行关闭不生效）；默认空串不发送；`{steps}` 取错峰步数（默认 10）。
+- 公共强停/续跑控制面（0.24.0，供其它插件调用）：提供进程内服务 `taskqueueControl`——登记强停原因与优先级 claim（如硬线）、统一 `requestStop`（单次 cancel/幂等/优先级让路）、按原因重续被强停杀死的已有会话（`offpeak`/`now`、`handoff` 交接信息、`user-only`/`auto`/`never` 策略、最多 5 次尝试、绝不新建会话）、查询/订阅与降级状态。不新增 RPC/命令/UI；`error`/`max-tokens` 的内部续跑与重启续跑仍由原机制负责。
 - 指定时间重复：按分钟/小时/天/周重复，可限次数或始终重复；「推迟到低谷」开关让高峰到点的发生点等到下一个低谷，期间更密的发生点只保留最近一次并记为已跳过。
 - 三种会话目标：新建并复用、每次派发新建、指定会话；派发模型与档位**从宿主模型目录下拉选择**（与会话内模型菜单同源），可按任务覆盖、按队列全局默认，或跟随宿主与入队时的会话。
 - 模型工具同权：`queue_add` 支持 `target` 三态、`model`、`template`、`repeat`、`deferToOffpeak`、`attachments`（与面板/RPC 同语义同校验），入队前校验；agent 在宽限内为「目标新会话」布置的任务会被记为「已布置错峰任务」（只认 agent 自建 + 创建于触发之后）。
@@ -61,6 +62,7 @@ dsh plugin --profile web add @ericality/dsh-taskqueue@0.23.0
 - 依赖：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit`、`@ericality/dsh-cost-tier`、`@ericality/dsh-sqlite-store`；宿主侧另有 `@deepseek-ai/dsh-tools` 与 `@deepseek-ai/dsh-llm`。
 - 被依赖：无。
 - 可选协同：`@ericality/dsh-notice-banner` 渲染队列横幅；未安装时队列功能照常，只是少一种展示方式。
+- 供其它插件调用：进程内服务 `ctx.provide("taskqueueControl")`（`apiVersion=1`；`ctx.get("taskqueueControl")` 或 `ctx.inject(["taskqueueControl"], …)` 取用，取不到/`ok:false` 时调用方回退自身路径）。不暴露队列 CRUD、不代建会话；当前 line-guard 接入待后续任务（遗留 322）。
 
 ## 兼容性
 

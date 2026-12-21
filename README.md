@@ -9,7 +9,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.23.0
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.0
 dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：横幅渲染器
 ```
 
@@ -26,6 +26,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：�
 - 2026-12-17：`dsh-mesh-panel` 0.7.3 手机授权会话改为本机独立 SQLite 库持久化（`$DSH_HOME/mesh-panel/lan-sessions.db`）：重启或插件重载后未过期会话（含永不过期）继续有效；只存会话 id 哈希与元数据，不存 cookie 明文、令牌或二维码；`node:sqlite` 不可用或库异常时降级为内存并如实提示。升级后首次仍需重新扫码一次。
 - 2026-12-17：`dsh-cost-ledger` 0.7.0 与 `dsh-taskqueue` 0.22.0 持久化切 SQLite（各自 `plugin-data/cost-ledger/cost-ledger.db`、`plugin-data/taskqueue/taskqueue.db`，WAL + `synchronous=FULL` + 0600）：首次启动自动迁移旧 JSON（先备份、导入对撞后归档到只读 `legacy-json/`）；旧 JSON 仅在迁移前/迁移失败/helper 缺失/坏库时只读应急，运行时唯一写面为 SQLite，上述异常一律 `DEGRADED` 并如实提示、不写回旧 JSON；共享库 `@ericality/dsh-sqlite-store` 0.1.0 随依赖自动带入。
 - 2026-12-17 补丁：`dsh-cost-ledger` 0.7.1 / `dsh-taskqueue` 0.22.1：helper 改为动态加载（缺失时插件降级不崩），并修复二次迁移/留档时 `migration-manifest.json` 合并丢项；SQLite 口径、RPC、配置键与 UI 不变，helper 仍 0.1.0。
+- 2026-12-21 新增：`dsh-taskqueue` 0.24.0：新增进程内公共强停/续跑控制面 `taskqueueControl`（`ctx.provide`，`apiVersion=1`；不新增 RPC/UI/命令）——登记强停原因与优先级 claim（硬线/步数宽限/暂停/续跑按档位让路）、统一 `requestStop`（hook reason/幂等/在途去重）、按登记原因重续被强停杀死的已有会话（`resume+followup`、`handoff` 上下文、`offpeak`/`now`、`user-only`/`auto`/`never`、最多 5 次、不新建会话）、`getStatus`/`getSessionState`/`subscribe` 与逐项降级；原有队列行为、RPC、配置键与 UI 不变。
 - 2026-12-21 新增：`dsh-taskqueue` 0.23.0：新增可配置的「高峰期前置提示」——错峰出行开启且处于高峰时，在用户消息进入模型前插入一条提示（本会话豁免/选择立即发送照常触发；错峰出行关闭不生效）；默认空串不发送；`{steps}` 取错峰步数（默认 10）；设置卡「文案」Tab 可编辑、保存、清空。
 - 2026-12-21 补丁：`dsh-taskqueue` 0.22.2：面板「指定时间」圆盘选择器的 4 个 i18n 键补入面板词典（不再直显 `atPickerPlaceholder` 等裸 key，按钮与提示恢复中文/英文文案）；`/queue` RPC 错误回包统一补 `details`（客户端不再把服务端错误误报为 `connection: invalid server-response failure`，保留真实错误码与消息）；成功回包、存储、RPC 端点与调度语义不变。
 - 2026-12-21 补丁：`dsh-host-compat` 0.1.52：① `/api/<channel>/<endpoint>` Fetch 网关失败信封统一补 `details:{}`（网关自造错误与 handler 失败结果归一，成功回包原样；宿主客户端不再抛 `connection: invalid server-response failure`）；② 自有状态迁 SQLite（`host-compat.db` 为真源，旧 JSON 保留为兼容镜像/回滚面；helper 缺失/坏库退回旧 JSON 并如实降级）。
@@ -49,7 +50,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：�
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.28 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.33 |
 | `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.31 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复；持久化迁 SQLite（自动迁移旧 JSON、坏库降级禁派发、导出/回滚）；时间选择器文案与 RPC 错误可读性修复；高峰期前置提示（可配置文本，错峰开启+高峰用户消息前注入） | 0.23.0 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复；持久化迁 SQLite（自动迁移旧 JSON、坏库降级禁派发、导出/回滚）；时间选择器文案与 RPC 错误可读性修复；高峰期前置提示（可配置文本，错峰开启+高峰用户消息前注入）；公共强停/续跑控制面 `taskqueueControl`（供 line-guard 等插件接入，不新建会话；不含 UI） | 0.24.0 |
 
 ## 共享库
 
