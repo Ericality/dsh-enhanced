@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
 		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.12.5";
+		var NB_CLIENT_VER = "0.12.6";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 		/** 2026-12-08（重启卡选项线）：服务端版本（`notice/list` 的 `want.version` 回包 `serverVersion`）。
 		 *  与 NB_CLIENT_VER 不一致 ⇒ 页面跑的是旧客户端 bundle（浏览器缓存/未刷新）⇒ 重启卡面板内提示刷新。
@@ -2361,19 +2361,27 @@ React.useEffect(function () {
 		}
 		/** ★A24（2026-11-14）：0.2.2 的会话身份**主源** ＝ 槽/节点 props 给出的 `sessionId`
 		 *  （`HistoryTurnTail` 的 `props.sessionId` 已现场证明可用，见 `:606` 邻域注释）。
+		 *  ★2026-12-21（任务 #464）：**`HistoryTurnTail` 只在回合结束、turn-tail 槽挂载后才有值**；
+		 *  会话的**首回合仍在进行**（任务型会话的常态）时该槽尚未挂载 ⇒ 旧三级取全落空 ⇒
+		 *  `session-id-unavailable` ⇒ store 不取数、`notice/list` 0 次、包括优雅重启卡在内的活卡全部不显示。
+		 *  新增 **⓪ 宿主当前会话根 `[data-conversation-session]`**（0.3.0 的 ConversationRoot 自带，
+		 *  不依赖 turn-tail、不依赖 sessions 快照形状）：命中即用，优先于 props 与其他回退。
+		 *  （`sessions.list` 在本宿主已无 `current`、`scopeOf(pluginCtx)` 对插件根 ctx 返回 undefined
+		 *  ⇒ 原 ②③ 仅作旧宿主兼容保留，不再承担主路径。）
 		 *  §g 目的与背景（要解决或预防的问题）：本函数旧实现**只读 0.1.2 面**
 		 *  `ctx.get("sessions").list.getSnapshot().current`；而 0.2.2 的 `sessions` 服务换成 session-controller
 		 *  （`ISessions.list: ObservableSnapshot<SessionListState>`，且 `SessionListState` **无 `current`**）
 		 *  ⇒ 本函数恒 `null` ⇒ `storeRefresh(null)` 在首行提前返回 ⇒ **store 取数链从未启动** ⇒
 		 *  活卡 **0 张且无任何提示**（`#A22` 实测：34 条请求里 `notice/list` **0 次**、DOM `data-notice*` **0 个**）。
-		 *  按用户口径「**老的逻辑最好还是保留，除非都转换成新的，不然防止出问题**」⇒ 实现为**三级取**：
-		 *  ① props 缓存（0.2.2 主源）→ ② `sessions` 服务的 `scopeOf(ctx)` 面（防御式：缺失/抛错一律不计）
-		 *  → ③ **旧面原样、逐字保留**（0.1.2 行为一字不变）。三级全取不到 ⇒ 由 `storeRefreshCurrent` 出**可见降级**
+		 *  按用户口径「**老的逻辑最好还是保留，除非都转换成新的，不然防止出问题**」⇒ 实现为**四级取**：
+		 *  ⓪ DOM 当前会话根（0.3.0 主源，**首回合进行中也有效**）→ ① props 缓存（turn-tail 挂载后）
+		 *  → ② `sessions` 服务的 `scopeOf(ctx)` 面（防御式：缺失/抛错一律不计）
+		 *  → ③ **旧面原样、逐字保留**（0.1.2 行为一字不变）。四级全取不到 ⇒ 由 `storeRefreshCurrent` 出**可见降级**
 		 *  （`session-id-unavailable`，禁静默 0 卡：`ENV §一.6★`＋准入 B2）。
 		 *  ⚠️ 诊断面：分支命中计数挂在 `window.__DSH_NOTICE_SESSION_TIER__`（**只读诊断，零行为影响**；供 0.1.2 回归证明"旧面真的被走到"）。
 		 */
 		var sessionPidFromProps = null;   /* ① 槽/节点 props 给出的会话 id（0.2.2 主源；props 值变化即自然覆盖） */
-		var sessionTierHit = { p1: 0, p2: 0, p3: 0 };
+		var sessionTierHit = { p0: 0, p1: 0, p2: 0, p3: 0 };
 		function noteSessionTier(k) {
 			try {
 				sessionTierHit[k] = (sessionTierHit[k] || 0) + 1;
@@ -2385,8 +2393,22 @@ React.useEffect(function () {
 				if (typeof sid === "string" && /^session-[0-9a-z-]{8,}$/i.test(sid) && sid !== sessionPidFromProps) sessionPidFromProps = sid;
 			} catch (e) { /* 忽略 */ }
 		}
-		/** 当前会话 id（三级取；**旧 0.1.2 分支一字未删**） */
+		/** ⓪ 0.3.0 宿主当前会话根：`ConversationRoot` 的 `data-conversation-session`（不依赖 turn-tail / sessions 快照）。
+		 *  只在格式合法时采纳；DOM 不存在（SSR/测试/旧宿主）或有多个根时取第一个合法的。 */
+		function domCurrentSessionId() {
+			try {
+				if (typeof document === "undefined" || typeof document.querySelector !== "function") return null;
+				var el = document.querySelector("[data-conversation-session]");
+				var v = el && typeof el.getAttribute === "function" ? el.getAttribute("data-conversation-session") : null;
+				if (typeof v === "string" && /^session-[0-9a-z-]{8,}$/i.test(v)) return v;
+			} catch (e) { /* 忽略：DOM 不可用 ⇒ 落回旧三级 */ }
+			return null;
+		}
+		/** 当前会话 id（四级取；**旧 0.1.2 分支一字未删**） */
 		function currentSessionId() {
+			// ⓪ 0.3.0 主源：宿主当前会话根（首回合进行中、turn-tail 尚未挂载时也有效）
+			var d0 = domCurrentSessionId();
+			if (d0) { noteSessionTier("p0"); return d0; }
 			// ① 0.2.2 主源：槽/节点 props（`HistoryTurnTail` 每次渲染都回报）
 			if (sessionPidFromProps) { noteSessionTier("p1"); return sessionPidFromProps; }
 			// ② 0.2.2 次源：`sessions` 服务的 scope 面（`ISessions.scopeOf(ctx)`；缺失/抛错 ⇒ 落到 ③）
