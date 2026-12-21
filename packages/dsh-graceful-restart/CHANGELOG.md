@@ -1,4 +1,6 @@
 # 更新日志
+## 0.6.0 会话内简版回退横幅（2026-12-21）：未装 dsh-notice-banner 或横幅链路健康态不可用（复用 `bannerUsable()`）时，在发起会话的会话内顶部显示 56px 可折叠紧凑横幅（标题栏下方、悬浮固定并预留 64px 顶部留白；任务回合进行中即可见可操作）。`lib/client.js` 注册 `shell.overlay` 自绘回退卡（不写会话事件、不新增宿主接触点、不注册 `conversation.composer.dock`）：头行＝图标＋优雅重启＋相位徽标＋倒计时/静默窗口＋20px 箭头，事实行单行省略；展开体在卡内显示标题/原因/状态/说明与按钮行（按钮另起一行、不嵌套 button）；按钮按 `lib/phases.js` 的 `actionAuth` 授权（confirm/confirm-force 三选一、等待中取消/立即重启、draining/awaiting 仅取消、exiting/终态无按钮）；确认类首次出现自动展开，进入等待/停稳自动收起，取消/超时/错误终态经 `status.last` 短暂显示约 8s。`/graceful-restart/status` 仅做向后兼容加字段：`sessionId`、`sessionIds`、`title`、`desc`、`quietRemainSec`、`quietWindowSec`、`busyCount`、`last`；不改共享卡 payload/兼容别名；`lib/phases.js` 新增 `phaseDesc()`。另修 `cfg-install-note` 规则误置于 settings 内核标记段内导致 `plugin-ui-kernel-gate` 失败的问题（移入本包 owner 区）。离线判据 `probes/fallback-banner-test.mjs` 71/71；既有 98/32/46/71/98 不回归。
+
 ## 0.5.2 说明块位置修正（2026-12-16）：0.5.1 把「优雅安装（P1）」说明块放在字段下方/保存按钮上方；生产实际打开插件设置页时首屏滚动位置使说明块标题被视口上沿裁掉（rect y=-39）。0.5.2 将其移到保存按钮下方（配置卡底部），生产 Playwright 复验整块首屏完整可见；不改说明文案与安装事务代码。
 
 ## 0.5.1 面板说明与文档补齐（2026-12-16）：设置卡字段下方新增「优雅安装（P1）」说明块（命令、两阶段 hold/回滚流程、不新增模型工具、默认超时与 settings.json 键；位于保存按钮上方，打开插件设置页首屏可见）；侧栏页副标题与入口菜单名同步提示优雅安装；插件列表描述与 README 安装版本更新；不改安装事务代码、工具表、`graceful_restart` 定义与配置默认值。

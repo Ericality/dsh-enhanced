@@ -9,7 +9,7 @@ Schedules a graceful host restart that waits for all sessions and teammates to g
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-graceful-restart@0.5.2
+dsh plugin --profile web add @ericality/dsh-graceful-restart@0.6.0
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例；横幅卡片由 @ericality/dsh-notice-banner 渲染。
@@ -17,7 +17,8 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.5.2
 ## 功能
 
 - 命令排程：/graceful-restart [原因] 登记正常重启并弹出确认卡（取消 / 确认（等待重启）/ 立即重启）；已有排程时再次发起不报错，会重新显示同一张卡（同样的进度、新的卡片）。
-- 卡面按钮：用户发起＝取消 / 确认（等待重启）/ 立即重启；等待中＝取消 / 立即重启（可手动覆盖成强制重启）；直接发起强制重启＝取消 / 选择等待重启 / 确认（执行强制重启）；停稳中仅取消。没装横幅插件时文本等价：/graceful-restart confirm（确认等待重启）、/graceful-restart force（立即重启；无排程时直接发起强制重启确认卡）、/graceful-restart cancel（取消）；另注册 graceful-restart-confirm / graceful-restart-force / graceful-restart-cancel 三个独立命令。
+- 卡面按钮：用户发起＝取消 / 确认（等待重启）/ 立即重启；等待中＝取消 / 立即重启（可手动覆盖成强制重启）；直接发起强制重启＝取消 / 选择等待重启 / 确认（执行强制重启）；停稳中仅取消。
+- 简版回退横幅（0.6.0）：未安装 dsh-notice-banner，或横幅链路运行健康态不可用时，在发起会话的会话内顶部显示 56px 可折叠紧凑横幅（标题栏下方，任务回合进行中即可见可操作）：头行显示相位徽标与剩余时间/静默倒计时，展开后显示说明、原因与当前相位允许的按钮（确认/取消/等待重启/立即重启）；确认类相位首次出现自动展开，进入等待/停稳后自动收起，终态短暂显示。与 notice-banner 在位且健康时互斥（不双卡）；文本命令仍等价：/graceful-restart confirm（确认等待重启）、/graceful-restart force（立即重启；无排程时直接发起强制重启确认卡）、/graceful-restart cancel（取消）；另注册 graceful-restart-confirm / graceful-restart-force / graceful-restart-cancel 三个独立命令。
 - 正常重启（确认（等待重启）/ agent 默认）：复用现役等全空闲 + 静默观察逻辑（等待期间可取消或改选立即重启），不打断回合、不产生续跑通知。
 - 立即重启：新请求停在请求边界；活跃的阻塞等待（父会话在工具内等子会话、以及**阻塞在 ask_user_question 等用户回答**）与后台 bash 作业被打断并保留状态；随后退出重启。重启后父会话静默加载、子会话经根会话续跑，子真正完成后由完成通知自然唤醒父；被中断会话的历史里是一条「已停止」+ 一条非用户气泡的续跑通知（source.kind=restart-continuation）。
 - 用户提问先打断、后原样重问：停稳开始时阻塞在 ask_user_question 的会话立即被打断（不等 120s 兜底），在途提问（原题干/选项/多选）落盘 `plugin-data/graceful-restart/pending-questions.json`；重启后按**同一份提问与选项**重新提问，用户回答后把「原提问＋回答」注入会话让任务接着做，相当于没打断。用户放弃提问则如实注入「已放弃、请继续」。
@@ -66,7 +67,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.5.2
 
 - 依赖：@ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，均随装自动带入（profile 顶层复用单实例）。
 - 被依赖：无。
-- 可选协同：配合 @ericality/dsh-notice-banner（>=0.11.84）显示重启卡按钮矩阵与恢复结果并原地更新状态；旧客户端（≤0.11.82）由服务端兼容别名降级为可读说明 + 刷新提示（真实相位在 `panelPhase`，`phase` 为兼容别名）。
+- 可选协同：配合 @ericality/dsh-notice-banner（>=0.11.84）显示重启卡按钮矩阵与恢复结果并原地更新状态；旧客户端（≤0.11.82）由服务端兼容别名降级为可读说明 + 刷新提示（真实相位在 `panelPhase`，`phase` 为兼容别名）。未装或横幅链路不可用时由本包自带的会话内简版回退横幅接管（0.6.0；不依赖 notice-banner、不写会话事件、不注册 `conversation.composer.dock`）。
 
 ## 兼容性
 

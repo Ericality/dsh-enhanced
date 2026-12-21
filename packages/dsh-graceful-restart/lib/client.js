@@ -78,8 +78,6 @@ window.__ModuleLoader__.load({
 			".cfg-btn-icon[data-tone=error]{color:var(--pp-state-error);border-color:color-mix(in srgb,var(--pp-state-error) 62%,transparent)}",
 			".cfg-note{border:1px solid var(--pp-line-accent);border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) var(--pp-sf-panel,50%),transparent);padding:8px 10px;font-size:12px;line-height:18px;color:var(--pp-text-secondary)}",
 			".cfg-note[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,transparent);color:var(--pp-state-warn)}",
-			".cfg-install-note{display:flex;flex-direction:column;gap:3px}",
-			".cfg-install-note .cfg-install-title{font-weight:650;color:var(--pp-text-primary)}",
 			".cfg-empty{padding:24px 12px;text-align:center;font-size:12.5px;line-height:18px;color:var(--pp-text-tertiary)}",
 			".cfg-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) var(--pp-sf-solid,84%),transparent);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:0 5px;word-break:break-all}",
 			".cfg-dep{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--pp-text-tertiary);padding:1px 0;margin:0 0 6px}",
@@ -266,7 +264,10 @@ window.__ModuleLoader__.load({
 			"body [data-pp-entry] .cfg-row-d,body [data-pp-entry] .dsh-pp-entry-desc{display:block!important;flex:1 1 auto!important;min-width:0!important;margin:0!important;font-size:10.5px!important;line-height:16px!important;color:var(--pp-text-tertiary,var(--dsw-alias-label-tertiary))!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}",
 			"body [data-pp-entry] .cfg-row-ctl,body [data-pp-entry]>.dsh-pp-sw{flex:none!important;margin:0!important}",
 			"@media (max-width:480px){body [data-pp-entry]{padding:0 8px!important}body [data-pp-entry] .cfg-row-d,body [data-pp-entry] .dsh-pp-entry-desc{display:none!important}}",
-			"/* @ui-kernel:settings:end */"
+			"/* @ui-kernel:settings:end */",
+			/* 本包 owner 区（必须在内核标记段外；2026-12-21 0.6.0 从标记段内移出，修内核门禁）： */
+			".cfg-install-note{display:flex;flex-direction:column;gap:3px}",
+			".cfg-install-note .cfg-install-title{font-weight:650;color:var(--pp-text-primary)}"
 		].join("");
 
 		function injectCss() {
@@ -425,7 +426,7 @@ window.__ModuleLoader__.load({
 				React.createElement("span", { className: "cfg-dep-ico", key: "i" }, "!"),
 				React.createElement("span", { className: "cfg-dep-line", key: "l" }, [
 					React.createElement("b", { className: "cfg-dep-title", key: "t" }, missing ? "未安装横幅插件" : "横幅插件不可用"),
-					React.createElement("span", { className: "cfg-dep-text", key: "x" }, missing ? " · 重启按钮改用文本确认，/graceful-restart confirm 可继续" : " · 重启按钮改用文本确认，/graceful-restart confirm 可继续（" + bannerReasonText(health) + "）")
+					React.createElement("span", { className: "cfg-dep-text", key: "x" }, missing ? " · 会话内已启用简版回退横幅；/graceful-restart confirm 仍可继续" : " · 会话内已启用简版回退横幅；/graceful-restart confirm 仍可继续（" + bannerReasonText(health) + "）")
 				]),
 				missing ? React.createElement("details", { className: "cfg-dep-more", key: "d" }, [
 					React.createElement("summary", { className: "cfg-dep-summary", key: "s" }, "安装命令"),
@@ -945,6 +946,148 @@ window.__ModuleLoader__.load({
 				"stuckNote": "This prompt cannot be dismissed in the page, with Esc, or by clicking the backdrop. Quit the app and open it again to resume."
 			}
 		};
+		// ---------- 0.6.0 会话内简版回退横幅（notice-banner 缺席/不可用时的自绘 56px 紧凑横幅） ----------
+		var FB_NS = NS + "-fallback";
+		var FB_DICT = {
+			zh: {
+				"name": "优雅重启",
+				"field.title": "标题", "field.reason": "原因", "field.status": "状态",
+				"title.confirm": "优雅重启 · 待确认",
+				"title.confirm-force": "优雅重启 · 待确认强制重启",
+				"title.scheduled": "优雅重启 · 已排程",
+				"title.ready": "优雅重启 · 等待结束",
+				"title.observing": "优雅重启 · 等待结束",
+				"title.draining": "优雅重启 · 正在停稳",
+				"title.awaiting-restart": "优雅重启 · 等待退出重开",
+				"title.exiting": "优雅重启 · 正在重启",
+				"title.cancelled": "优雅重启 · 已取消",
+				"title.timedout": "优雅重启 · 已超时自动取消",
+				"title.error": "优雅重启 · 退出失败",
+				"title.invalid": "优雅重启 · 已失效",
+				"badge.confirm": "待确认", "badge.confirm-force": "强制确认",
+				"badge.scheduled": "等待重启", "badge.ready": "等待重启", "badge.observing": "等待重启",
+				"badge.draining": "正在停稳", "badge.awaiting-restart": "等待重开",
+				"badge.exiting": "正在重启", "badge.cancelled": "已取消", "badge.timedout": "已超时",
+				"badge.error": "退出失败", "badge.invalid": "已失效",
+				"status.confirm": "请选择重启方式（未选择不会自动重启）",
+				"status.confirm-force": "强制重启待确认（不确认不会执行）",
+				"status.scheduled": "等待所有会话/子agent空闲…",
+				"status.ready": "环境已空闲，等待确认",
+				"status.observing": "已确认，正在等待环境静默",
+				"status.draining": "正在停稳并重启…",
+				"status.awaiting-restart": "已停稳；请完全退出 DeepSeek Harness 后重新打开应用（只关窗口不算退出）",
+				"status.exiting": "正在优雅重启…",
+				"status.cancelled": "已取消",
+				"status.timedout": "已超时自动取消（未选择；超时不会自动执行）",
+				"status.error": "退出失败（appExit 不可用），请手动重启",
+				"status.invalid": "已失效（容器已重启，排程作废）",
+				"desc.confirm": "取消＝放弃本次重启；确认（等待重启）＝等所有会话与后台任务自然结束再重启，不打断回合；立即重启＝打断活跃的阻塞等待与后台 bash 作业并保留状态，其余会话停在请求边界后重启。超时自动取消、不会自动执行；超时时长可在优雅重启插件设置里配置。",
+				"desc.confirm-force": "确认（执行强制重启）＝立即停在请求边界并打断活跃等待与后台作业，重启后从断点续跑；选择等待重启＝改为等所有会话与后台任务自然结束后再重启；取消＝放弃本次重启。不确认不会执行、超时自动取消。",
+				"desc.scheduled": "正常重启进行中：等所有会话与后台任务自然结束后再重启，不打断回合；也可立即重启（强制，打断活跃等待与后台作业并保留状态，重启后从断点续跑）。",
+				"desc.ready": "正常重启进行中：等所有会话与后台任务自然结束后再重启，不打断回合；也可立即重启（强制）。",
+				"desc.observing": "正常重启进行中：静默窗口通过后自动重启，不打断回合；也可立即重启（强制，打断活跃等待与后台作业并保留状态）。",
+				"desc.draining": "新请求已停在请求边界；重启后按清单有序恢复，被中断的会话从断点续跑。",
+				"desc.awaiting-restart": "已停稳并保存恢复清单；请完全退出 DeepSeek Harness 后重新打开应用（只关窗口不算退出），重启后按清单从断点续跑。",
+				"desc.exiting": "正在优雅重启；界面会短暂断开（约 10–30 秒）后自动恢复。",
+				"desc.cancelled": "没有执行重启；被停稳打断的回合会收到「重启已取消」续跑消息。",
+				"desc.timedout": "重启确认只有在明确选择后才会执行；超时仅自动取消。超时时长可在优雅重启插件的设置卡里配置（1 到 120 分钟）。",
+				"desc.error": "宿主未能自动退出；请手动重启容器或应用。",
+				"desc.invalid": "该排程在重启前未执行，已随进程重启作废；如仍需重启请重新发起。",
+				"facts.confirm": "请选择重启方式 · 未选择不会重启 · 剩余 {time} 自动取消",
+				"facts.confirm-force": "强制重启待确认 · 不确认不执行 · 剩余 {time} 自动取消",
+				"facts.scheduled": "等待所有会话空闲 · {n} 个会话活跃 · 剩余 {time}",
+				"facts.scheduledNoCount": "等待所有会话空闲 · 剩余 {time}",
+				"facts.ready": "环境已空闲 · 剩余 {time} 自动取消",
+				"facts.observing": "已确认，等待静默窗口 · {sec}s 后自动重启",
+				"facts.observingWait": "已确认，等待所有会话空闲",
+				"facts.observingDone": "静默窗口已到 · 正在进入重启",
+				"facts.draining": "正在停稳 · 已拦截 {held} 个请求 · 后台作业 {jobs}",
+				"facts.awaiting-restart": "已停稳 · 待续跑 {n} 个会话 · 等待完全退出重开",
+				"facts.exiting": "正在优雅重启…（界面可能短暂断开）",
+				"facts.cancelled": "已取消，没有执行重启",
+				"facts.timedout": "已超时自动取消（未选择；超时不会自动执行）",
+				"facts.error": "退出失败（appExit 不可用），请手动重启",
+				"facts.invalid": "已失效（进程已重启，排程作废）",
+				"when.remain": "剩余 {time}", "when.quiet": "{sec}s", "when.restarting": "重启中…", "when.waiting": "等待中",
+				"act.cancel": "取消", "act.wait": "确认（等待重启）", "act.waitForce": "选择等待重启",
+				"act.force": "立即重启", "act.forceConfirm": "确认（执行强制重启）",
+				"note": "文本兜底命令仍可用：/graceful-restart confirm | force | cancel",
+				"msg.cancelled": "已取消重启排程",
+				"msg.wait": "已确认：等所有会话与后台任务自然结束后再重启…",
+				"msg.waitForce": "已改为等待重启：等所有会话与后台任务自然结束后再重启…",
+				"msg.force": "正在停稳：新请求停在请求边界，随后退出重启…",
+				"act.error": "操作失败，请重试或使用 /graceful-restart cancel"
+			},
+			en: {
+				"name": "Graceful restart",
+				"field.title": "Title", "field.reason": "Reason", "field.status": "Status",
+				"title.confirm": "Graceful restart · Needs confirmation",
+				"title.confirm-force": "Graceful restart · Force confirmation",
+				"title.scheduled": "Graceful restart · Scheduled",
+				"title.ready": "Graceful restart · Waiting",
+				"title.observing": "Graceful restart · Waiting",
+				"title.draining": "Graceful restart · Draining",
+				"title.awaiting-restart": "Graceful restart · Ready to relaunch",
+				"title.exiting": "Graceful restart · Restarting",
+				"title.cancelled": "Graceful restart · Cancelled",
+				"title.timedout": "Graceful restart · Timed out",
+				"title.error": "Graceful restart · Exit failed",
+				"title.invalid": "Graceful restart · Expired",
+				"badge.confirm": "Confirm", "badge.confirm-force": "Force confirm",
+				"badge.scheduled": "Waiting", "badge.ready": "Waiting", "badge.observing": "Waiting",
+				"badge.draining": "Draining", "badge.awaiting-restart": "Relaunch",
+				"badge.exiting": "Restarting", "badge.cancelled": "Cancelled", "badge.timedout": "Timed out",
+				"badge.error": "Exit failed", "badge.invalid": "Expired",
+				"status.confirm": "Choose how to restart (nothing runs without your choice)",
+				"status.confirm-force": "Force restart needs confirmation (nothing runs without it)",
+				"status.scheduled": "Waiting for all sessions/subagents to become idle…",
+				"status.ready": "All idle; waiting for confirmation",
+				"status.observing": "Confirmed; waiting for the environment to go quiet",
+				"status.draining": "Draining and restarting…",
+				"status.awaiting-restart": "Stopped; fully quit DeepSeek Harness and open it again (closing the window is not enough)",
+				"status.exiting": "Restarting gracefully…",
+				"status.cancelled": "Cancelled",
+				"status.timedout": "Timed out and cancelled (no choice was made; it never auto-executes)",
+				"status.error": "Exit failed (appExit unavailable); restart manually",
+				"status.invalid": "Expired (the process restarted and the schedule is void)",
+				"desc.confirm": "Cancel abandons this restart. Confirm (wait) restarts after every session and background task finishes naturally, without interrupting a turn. Restart now interrupts blocking waits and background bash jobs, keeps state, and holds the remaining sessions at request boundaries. It times out and cancels without a choice; the timeout is configurable in the plugin settings.",
+				"desc.confirm-force": "Confirm (force restart) immediately stops at request boundaries, interrupts active waits and background jobs, and resumes from checkpoints after restart. Choose wait to instead wait for every session and background task to finish naturally; cancel abandons the restart. Nothing runs without confirmation; it times out and cancels.",
+				"desc.scheduled": "A normal restart is pending: it runs after every session and background task finishes naturally, without interrupting a turn. You can also restart now (force, interrupting active waits and background jobs while keeping state and resuming from checkpoints).",
+				"desc.ready": "A normal restart is pending: it runs after every session and background task finishes naturally, without interrupting a turn. You can also restart now (force).",
+				"desc.observing": "A normal restart is pending: it runs when the quiet window passes, without interrupting a turn. You can also restart now (force, interrupting active waits and background jobs while keeping state).",
+				"desc.draining": "New requests are held at request boundaries; after restart, sessions are restored from the list and interrupted ones resume from checkpoints.",
+				"desc.awaiting-restart": "Stopped and the resume list is saved. Fully quit DeepSeek Harness and open it again (closing the window is not enough); sessions resume from the list after restart.",
+				"desc.exiting": "Restarting gracefully; the UI disconnects briefly (about 10–30s) and recovers automatically.",
+				"desc.cancelled": "No restart was performed; turns interrupted during draining receive a \"restart cancelled\" continuation message.",
+				"desc.timedout": "A restart only runs after an explicit choice; timeout only cancels. The timeout is configurable in the plugin settings card (1–120 minutes).",
+				"desc.error": "The host failed to exit automatically; restart the container or app manually.",
+				"desc.invalid": "This schedule never ran and is void after the process restart; start a new restart if still needed.",
+				"facts.confirm": "Choose how to restart · nothing runs without a choice · auto-cancels in {time}",
+				"facts.confirm-force": "Force restart needs confirmation · nothing runs without it · auto-cancels in {time}",
+				"facts.scheduled": "Waiting for all sessions · {n} active · {time} left",
+				"facts.scheduledNoCount": "Waiting for all sessions · {time} left",
+				"facts.ready": "All idle · auto-cancels in {time}",
+				"facts.observing": "Confirmed · quiet window ends in {sec}s",
+				"facts.observingWait": "Confirmed · waiting for all sessions to be idle",
+				"facts.observingDone": "Quiet window reached · entering restart",
+				"facts.draining": "Draining · {held} requests held · {jobs} background jobs",
+				"facts.awaiting-restart": "Stopped · {n} sessions to resume · waiting for full quit",
+				"facts.exiting": "Restarting gracefully… (the UI may disconnect briefly)",
+				"facts.cancelled": "Cancelled; no restart was performed",
+				"facts.timedout": "Timed out and cancelled (no choice; never auto-executes)",
+				"facts.error": "Exit failed (appExit unavailable); restart manually",
+				"facts.invalid": "Expired (process restarted; schedule void)",
+				"when.remain": "{time} left", "when.quiet": "{sec}s", "when.restarting": "Restarting…", "when.waiting": "Waiting",
+				"act.cancel": "Cancel", "act.wait": "Confirm (wait)", "act.waitForce": "Choose wait",
+				"act.force": "Restart now", "act.forceConfirm": "Confirm (force restart)",
+				"note": "Text fallback still works: /graceful-restart confirm | force | cancel",
+				"msg.cancelled": "Restart schedule cancelled",
+				"msg.wait": "Confirmed: restarting after all sessions and background tasks finish…",
+				"msg.waitForce": "Switched to waiting: restarting after all sessions and background tasks finish…",
+				"msg.force": "Draining: new requests are held at request boundaries, then the host restarts…",
+				"act.error": "Action failed; retry or use /graceful-restart cancel"
+			}
+		};
 		var OVERLAY_CSS = [
 			".gr-await-root{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:inherit}",
 			".gr-await-backdrop{position:absolute;inset:0;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.45));backdrop-filter:var(--dsw-mask-blur,blur(6px));-webkit-backdrop-filter:var(--dsw-mask-blur,blur(6px))}",
@@ -970,6 +1113,56 @@ window.__ModuleLoader__.load({
 					var st = document.createElement("style");
 					st.id = "dsh-gr-await-css";
 					st.textContent = OVERLAY_CSS;
+					(document.head || document.documentElement).appendChild(st);
+				}
+			} catch (e) { /* 样式失败不影响功能 */ }
+		}
+		// 0.6.0 简版回退横幅样式（56px 折叠态；按钮在卡内另起一行；不写会话事件）
+		var FB_CSS = [
+			".gr-fb-pos{position:fixed;z-index:40;pointer-events:none}",
+			".gr-fb-card{pointer-events:auto;box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33));border-radius:12px;background:var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#1b1d21));padding:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb));position:relative;overflow:hidden;text-align:left;box-shadow:0 10px 30px rgba(0,0,0,.16);font:inherit}",
+			".gr-fb-card::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--gr-fb-tone,#ad36d8);opacity:.9;pointer-events:none}",
+			".gr-fb-card[data-tone=\"accent\"]{--gr-fb-tone:light-dark(#ad36d8,#d262fe);border-color:color-mix(in srgb,var(--gr-fb-tone) 42%,var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33)))}",
+			".gr-fb-card[data-tone=\"info\"]{--gr-fb-tone:var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff));border-color:color-mix(in srgb,var(--gr-fb-tone) 38%,var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33)))}",
+			".gr-fb-card[data-tone=\"warn\"]{--gr-fb-tone:var(--dsw-alias-state-warn-primary,light-dark(#c27a09,#fbbf24));border-color:color-mix(in srgb,var(--gr-fb-tone) 42%,var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33)))}",
+			".gr-fb-card[data-tone=\"err\"]{--gr-fb-tone:var(--dsw-alias-state-error-primary,light-dark(#d64545,#f87171));border-color:color-mix(in srgb,var(--gr-fb-tone) 44%,var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33)))}",
+			".gr-fb-toggle{box-sizing:border-box;width:100%;height:54px;min-height:54px;max-height:54px;border:0;background:transparent;padding:6px 10px 6px 13px;display:flex;flex-direction:column;justify-content:center;gap:2px;cursor:pointer;text-align:left;color:inherit;font:inherit;appearance:none;-webkit-appearance:none}",
+			".gr-fb-toggle:hover{background:var(--dsw-alias-interactive-bg-hover,light-dark(#0000000a,#ffffff12))}",
+			".gr-fb-toggle:focus-visible{outline:2px solid var(--gr-fb-tone,#ad36d8);outline-offset:-2px;border-radius:11px}",
+			".gr-fb-head{display:flex;align-items:center;gap:7px;min-width:0;width:100%}",
+			".gr-fb-ico{flex:none;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;color:var(--gr-fb-tone,light-dark(#ad36d8,#d262fe))}",
+			".gr-fb-name{font-size:12.5px;font-weight:700;line-height:20px;flex:none;white-space:nowrap}",
+			".gr-fb-badge{font-size:11px;line-height:18px;border-radius:999px;padding:0 8px;flex:none;border:1px solid var(--gr-fb-tone,#ad36d8);color:var(--gr-fb-tone,#ad36d8);background:color-mix(in srgb,var(--gr-fb-tone,#ad36d8) 12%,transparent);white-space:nowrap}",
+			".gr-fb-when{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary,light-dark(#8b9096,#9aa0a6));flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}",
+			".gr-fb-arrow{flex:none;box-sizing:border-box;width:20px;height:20px;border-radius:50%;border:1px solid var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33));background:var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#202329));display:inline-flex;align-items:center;justify-content:center;font-size:11px;line-height:1;color:var(--dsw-alias-label-secondary,light-dark(#61666b,#cfd3d6));transition:transform .15s}",
+			".gr-fb-card[data-open=\"1\"] .gr-fb-arrow{transform:rotate(180deg)}",
+			".gr-fb-facts{font-size:11.5px;line-height:18px;color:var(--dsw-alias-label-secondary,light-dark(#61666b,#cfd3d6));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding-left:23px;font-variant-numeric:tabular-nums;box-sizing:border-box;display:block}",
+			".gr-fb-body{display:none;padding:8px 10px 10px 13px;border-top:1px dashed var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33));font-size:12px;line-height:1.65;color:var(--dsw-alias-label-secondary,light-dark(#61666b,#cfd3d6));background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,light-dark(#f7f8fa,#202329)) 72%,transparent);min-width:0;overflow-wrap:anywhere;box-sizing:border-box}",
+			".gr-fb-card[data-open=\"1\"] .gr-fb-body{display:block}",
+			".gr-fb-body b{color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb));font-weight:600}",
+			".gr-fb-kv{display:block;margin:0 0 3px}",
+			".gr-fb-kv em{font-style:normal;color:var(--dsw-alias-label-tertiary,light-dark(#8b9096,#9aa0a6));margin-right:5px}",
+			".gr-fb-desc{margin:4px 0 0}",
+			".gr-fb-note{margin:5px 0 0;font-size:11.5px;color:var(--dsw-alias-label-tertiary,light-dark(#8b9096,#9aa0a6))}",
+			".gr-fb-err{margin:6px 0 0;font-size:11.5px;color:var(--dsw-alias-state-error-primary,light-dark(#d64545,#f87171))}",
+			".gr-fb-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33));min-width:0}",
+			".gr-fb-btn{box-sizing:border-box;height:26px;border:1px solid var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33));border-radius:13px;background:transparent;color:var(--dsw-alias-label-primary,light-dark(#0f1115,#f9fafb));font:inherit;font-size:11.5px;line-height:24px;padding:0 10px;cursor:pointer;flex:none;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+			".gr-fb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,light-dark(#0000000a,#ffffff12))}",
+			".gr-fb-btn:disabled{opacity:.5;cursor:default}",
+			".gr-fb-btn:focus-visible{outline:2px solid var(--gr-fb-tone,#ad36d8);outline-offset:1px}",
+			".gr-fb-btn.gr-fb-primary{background:var(--gr-fb-tone,#ad36d8);border-color:var(--gr-fb-tone,#ad36d8);color:#fff;font-weight:600}",
+			".gr-fb-btn.gr-fb-primary:hover:not(:disabled){filter:brightness(1.08);background:var(--gr-fb-tone,#ad36d8)}",
+			".gr-fb-btn.gr-fb-danger{color:var(--dsw-alias-state-error-primary,light-dark(#d64545,#f87171));border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,light-dark(#d64545,#f87171)) 55%,transparent)}",
+			".gr-fb-btn.gr-fb-danger:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary,light-dark(#d64545,#f87171)) 10%,transparent)}",
+			".gr-fb-msg{margin:6px 0 0;font-size:11.5px;color:var(--dsw-alias-state-success-primary,light-dark(#15803d,#4ade80))}",
+			"@media (max-width:480px){.gr-fb-body{padding-left:11px}.gr-fb-toggle{padding-left:11px}}"
+		].join("");
+		function injectFallbackCss() {
+			try {
+				if (!document.getElementById("dsh-gr-fallback-css")) {
+					var st = document.createElement("style");
+					st.id = "dsh-gr-fallback-css";
+					st.textContent = FB_CSS;
 					(document.head || document.documentElement).appendChild(st);
 				}
 			} catch (e) { /* 样式失败不影响功能 */ }
@@ -1020,7 +1213,13 @@ window.__ModuleLoader__.load({
 					return refresh().then(function () { return res; });
 				});
 			}
-			return { store: store, refresh: refresh, start: start, stop: stop, cancel: cancel };
+			/** 0.6.0 回退横幅动作：wait / force / cancel（restart 侧授权仍由服务端 actionAuth 判）。 */
+			function act(endpoint) {
+				return call(endpoint, {}).then(function (res) {
+					return refresh().then(function () { return res; });
+				});
+			}
+			return { store: store, refresh: refresh, start: start, stop: stop, cancel: cancel, act: act };
 		}
 		var ReactDOM = null;
 		try { ReactDOM = require("react-dom"); } catch (e) { ReactDOM = null; }
@@ -1118,6 +1317,283 @@ window.__ModuleLoader__.load({
 			);
 			return portalToBody(dialog);
 		}
+		// ---------- 0.6.0 会话内简版回退横幅（notice-banner 缺席/不可用时的自绘 56px 紧凑横幅） ----------
+		function fbSessionGeo() {
+			try {
+				var list = document.querySelectorAll("[data-conversation-session]");
+				for (var i = 0; i < list.length; i++) {
+					var el = list[i];
+					var r = el.getBoundingClientRect();
+					if (!(r.width > 0 && r.height > 0)) continue;
+					var sid = el.getAttribute("data-conversation-session") || "";
+					if (!sid) continue;
+					var scrollEl = null;
+					try { scrollEl = el.querySelector("[data-conversation-scroll]"); } catch (e1) { /* ignore */ }
+					// 0.6.0：会话根 body 会延伸到右侧会话面板下方；横幅按输入区卡（聊天列）对齐，避免压住右侧面板。
+					var alignLeft = r.left, alignWidth = r.width;
+					try {
+						var comp = el.querySelector("[data-composer-card]");
+						var cr = comp ? comp.getBoundingClientRect() : null;
+						if (cr && cr.width > 0) { alignLeft = cr.left; alignWidth = cr.width; }
+					} catch (e2) { /* 取不到 ⇒ 回退 body */ }
+					return { sid: sid, top: r.top, left: r.left, width: r.width, height: r.height, alignLeft: alignLeft, alignWidth: alignWidth, scrollEl: scrollEl };
+				}
+			} catch (e0) { /* ignore */ }
+			return null;
+		}
+		function fbSameGeo(a, b) {
+			if (!a && !b) return true;
+			if (!a || !b) return false;
+			return a.sid === b.sid && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5 && Math.abs((a.alignLeft || 0) - (b.alignLeft || 0)) < 0.5 && Math.abs((a.alignWidth || 0) - (b.alignWidth || 0)) < 0.5 && a.scrollEl === b.scrollEl;
+		}
+		function fbFmtTime(sec) {
+			sec = Math.max(0, Math.floor(Number(sec) || 0));
+			var m = Math.floor(sec / 60), s = sec % 60;
+			return m + ":" + (s < 10 ? "0" : "") + s;
+		}
+		function fbFill(tpl, vars) {
+			var out = String(tpl == null ? "" : tpl);
+			if (vars) Object.keys(vars).forEach(function (k) { out = out.split("{" + k + "}").join(String(vars[k])); });
+			return out;
+		}
+
+		function FallbackBanner(props) {
+			var t = props && typeof props.t === "function" ? props.t : function (k) { return k; };
+			var health = useBannerHealth();
+			var usable = bannerUsable(health);
+			var fb = props && typeof props.useRestartStatus === "function" ? props.useRestartStatus(function (s) { return s; }) : null;
+			var geoState = React.useState(fbSessionGeo);
+			var geo = geoState[0], setGeo = geoState[1];
+			var nowState = React.useState(function () { return Date.now(); });
+			var now = nowState[0], setNow = nowState[1];
+			var openState = React.useState(false);
+			var open = openState[0], setOpen = openState[1];
+			var busyState = React.useState("");
+			var busy = busyState[0], setBusy = busyState[1];
+			var errState = React.useState("");
+			var err = errState[0], setErr = errState[1];
+			var msgState = React.useState("");
+			var msg = msgState[0], setMsg = msgState[1];
+			var anchorsRef = React.useRef({});
+			var phaseRef = React.useRef("none");
+			var cardRef = React.useRef(null);
+
+			var value = fb && fb.ok ? fb.value : null;
+			var phase = value && typeof value.phase === "string" ? value.phase : "none";
+			var sid = geo && geo.sid ? geo.sid : "";
+			var member = false;
+			var lastUsed = null;
+			if (value && sid) {
+				var ids = Array.isArray(value.sessionIds) ? value.sessionIds : [];
+				if (value.sessionId === sid || ids.indexOf(sid) >= 0) member = true;
+			}
+			if (!usable && phase === "none" && value && value.last && sid) {
+				var last = value.last;
+				var lids = Array.isArray(last.sessionIds) ? last.sessionIds : [];
+				var ts = typeof last.at === "number" ? last.at : 0;
+				if ((last.sessionId === sid || lids.indexOf(sid) >= 0) && ts > 0 && now - ts <= 8000 && typeof last.phase === "string" && last.phase && last.phase !== "none") {
+					phase = last.phase;
+					member = true;
+					lastUsed = last;
+				}
+			}
+			var visible = !usable && member && !!phase && phase !== "none";
+			var src = lastUsed || value || null;
+
+			React.useEffect(function () {
+				var alive = true;
+				function sync() {
+					if (!alive) return;
+					var next = fbSessionGeo();
+					setGeo(function (prev) { return fbSameGeo(prev, next) ? prev : next; });
+				}
+				sync();
+				var timer = setInterval(sync, 800);
+				var onResize = function () { sync(); };
+				try { window.addEventListener("resize", onResize); } catch (e0) { /* ignore */ }
+				return function () {
+					alive = false;
+					clearInterval(timer);
+					try { window.removeEventListener("resize", onResize); } catch (e1) { /* ignore */ }
+				};
+			}, []);
+
+			React.useEffect(function () {
+				if (usable) return undefined;
+				if (props && typeof props.startStatus === "function") props.startStatus();
+				return function () {
+					if (!(props && props.keepStatus) && props && typeof props.stopStatus === "function") props.stopStatus();
+				};
+			}, [usable]);
+
+			React.useEffect(function () {
+				if (usable) return undefined;
+				setNow(Date.now());
+				var iv = setInterval(function () { setNow(Date.now()); }, 1000);
+				return function () { clearInterval(iv); };
+			}, [usable]);
+
+			React.useEffect(function () {
+				if (phaseRef.current !== phase) {
+					phaseRef.current = phase;
+					setOpen(phase === "confirm" || phase === "confirm-force");
+					// 新排程/相位切换：清掉上一轮的操作提示与错误，避免旧消息串到新卡（如上次「已取消」）。
+					setMsg("");
+					setErr("");
+				}
+			}, [phase]);
+
+			// 顶部留白：横幅悬浮在会话内容区顶部；折叠 64px，展开按卡高动态加高（ResizeObserver），不遮正文；卸载/隐藏即恢复原值。
+			React.useEffect(function () {
+				if (!visible || !geo || !geo.scrollEl) return undefined;
+				var el = geo.scrollEl;
+				var prevPad = el.style.paddingTop;
+				var prevAttr = el.getAttribute("data-gr-fallback-pad");
+				function applyPad() {
+					var h = 56;
+					try { if (cardRef.current && cardRef.current.getBoundingClientRect) h = Math.round(cardRef.current.getBoundingClientRect().height); } catch (eM) { /* ignore */ }
+					el.style.paddingTop = Math.max(64, h + 8) + "px";
+				}
+				applyPad();
+				el.setAttribute("data-gr-fallback-pad", "1");
+				var ro = null;
+				try { if (typeof window !== "undefined" && window.ResizeObserver && cardRef.current) { ro = new window.ResizeObserver(applyPad); ro.observe(cardRef.current); } } catch (eR) { /* ignore */ }
+				var raf = null;
+				try { if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(applyPad); } catch (eF) { /* ignore */ }
+				return function () {
+					try { if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf); } catch (eF2) { /* ignore */ }
+					try { if (ro) ro.disconnect(); } catch (eR2) { /* ignore */ }
+					try {
+						el.style.paddingTop = prevPad;
+						if (prevAttr === null) el.removeAttribute("data-gr-fallback-pad");
+						else el.setAttribute("data-gr-fallback-pad", prevAttr);
+					} catch (e0) { /* ignore */ }
+				};
+			}, [visible, geo && geo.scrollEl]);
+
+			// 始终只在能定位到会话内容区时渲染（拿不到 DOM 几何 ⇒ 不显示，避免未定位的悬浮卡乱飞）。
+			if (!visible || !geo || !(geo.width > 0)) return null;
+
+			function smooth(key, sec) {
+				if (sec === null || sec === undefined || !isFinite(Number(sec))) { try { delete anchorsRef.current[key]; } catch (e0) { /* ignore */ } return null; }
+				var target = Math.max(0, Math.round(Number(sec)));
+				var a = anchorsRef.current[key];
+				if (!a || Math.abs((a.base - Math.floor((now - a.at) / 1000)) - target) > 2) { a = { base: target, at: now }; anchorsRef.current[key] = a; }
+				return Math.max(0, a.base - Math.floor((now - a.at) / 1000));
+			}
+			var remain = (src && typeof src.remainSec === "number") ? smooth("remain:" + phase, src.remainSec) : null;
+			var quiet = (src && typeof src.quietRemainSec === "number") ? smooth("quiet:" + phase, src.quietRemainSec) : null;
+			var actions = (!lastUsed && src && src.actions) ? src.actions : {};
+			var actionList = [];
+			if (actions.cancel) actionList.push("cancel");
+			if (actions.wait) actionList.push("wait");
+			if (actions.force) actionList.push("force");
+
+			function factsText() {
+				var busyCount = src && typeof src.busyCount === "number" ? src.busyCount : null;
+				switch (phase) {
+				case "confirm": return fbFill(t("facts.confirm"), { time: fbFmtTime(remain == null ? 0 : remain) });
+				case "confirm-force": return fbFill(t("facts.confirm-force"), { time: fbFmtTime(remain == null ? 0 : remain) });
+				case "scheduled":
+					return busyCount != null
+						? fbFill(t("facts.scheduled"), { n: busyCount, time: fbFmtTime(remain == null ? 0 : remain) })
+						: fbFill(t("facts.scheduledNoCount"), { time: fbFmtTime(remain == null ? 0 : remain) });
+				case "ready": return fbFill(t("facts.ready"), { time: fbFmtTime(remain == null ? 0 : remain) });
+				case "observing":
+					if (quiet == null) return t("facts.observingWait");
+					return quiet > 0 ? fbFill(t("facts.observing"), { sec: quiet }) : t("facts.observingDone");
+				case "draining": return fbFill(t("facts.draining"), { held: src && src.heldCount != null ? src.heldCount : 0, jobs: src && src.liveJobs != null ? src.liveJobs : 0 });
+				case "awaiting-restart": return fbFill(t("facts.awaiting-restart"), { n: src && src.resumeCount != null ? src.resumeCount : 0 });
+				case "exiting": return t("facts.exiting");
+				case "cancelled": return t("facts.cancelled");
+				case "timedout": return t("facts.timedout");
+				case "error": return t("facts.error");
+				case "invalid": return t("facts.invalid");
+				default: return "";
+				}
+			}
+			function whenText() {
+				if (phase === "confirm" || phase === "confirm-force" || phase === "scheduled" || phase === "ready") return remain == null ? "" : fbFill(t("when.remain"), { time: fbFmtTime(remain) });
+				if (phase === "observing") return quiet == null ? t("when.waiting") : fbFill(t("when.quiet"), { sec: quiet });
+				if (phase === "exiting") return t("when.restarting");
+				return "";
+			}
+			function actLabel(kind) {
+				if (kind === "cancel") return t("act.cancel");
+				if (kind === "wait") return phase === "confirm-force" ? t("act.waitForce") : t("act.wait");
+				if (kind === "force") return phase === "confirm-force" ? t("act.forceConfirm") : t("act.force");
+				return kind;
+			}
+			function actClass(kind) {
+				if (kind === "wait") return phase === "confirm" ? "gr-fb-btn gr-fb-primary" : "gr-fb-btn";
+				if (kind === "force") return (phase === "confirm" || phase === "confirm-force") ? "gr-fb-btn gr-fb-danger" : (phase === "scheduled" || phase === "ready" || phase === "observing") ? "gr-fb-btn gr-fb-primary" : "gr-fb-btn";
+				return "gr-fb-btn";
+			}
+			function doAct(kind) {
+				if (busy || lastUsed || !props || typeof props.restartAct !== "function") return;
+				setBusy(kind);
+				setErr("");
+				setMsg("");
+				var pending;
+				try { pending = props.restartAct(kind); } catch (e0) { pending = Promise.resolve({ ok: false, error: { message: String((e0 && e0.message) || e0) } }); }
+				Promise.resolve(pending).then(function (res) {
+					setBusy("");
+					if (res && res.ok === true) {
+						if (kind === "cancel") setMsg(t("msg.cancelled"));
+						else if (kind === "wait") setMsg(phase === "confirm-force" ? t("msg.waitForce") : t("msg.wait"));
+						else setMsg(t("msg.force"));
+					} else {
+						setErr((res && res.error && res.error.message) || t("act.error"));
+					}
+				}, function (e1) {
+					setBusy("");
+					setErr(String((e1 && e1.message) || e1) || t("act.error"));
+				});
+			}
+			var tone = (phase === "confirm" || phase === "confirm-force") ? "accent"
+				: (phase === "scheduled" || phase === "ready" || phase === "observing") ? "info"
+					: (phase === "draining" || phase === "awaiting-restart" || phase === "exiting") ? "warn"
+						: "err";
+			var geoStyle;
+			if (geo && geo.width > 0) {
+				var baseLeft = typeof geo.alignLeft === "number" ? geo.alignLeft : geo.left;
+				var baseWidth = typeof geo.alignWidth === "number" && geo.alignWidth > 0 ? geo.alignWidth : geo.width;
+				var w = Math.min(860, Math.max(240, baseWidth));
+				var left = baseLeft + Math.max(0, (baseWidth - w) / 2);
+				geoStyle = { top: Math.round(geo.top + 8) + "px", left: Math.round(left) + "px", width: Math.round(w) + "px" };
+			}
+			var reason = src && src.reason ? String(src.reason) : "";
+			var remainAttr = remain != null ? String(remain) : (quiet != null ? String(quiet) : "");
+			return React.createElement("div", {
+				className: "gr-fb-pos", style: geoStyle, "data-gr-fb": "1", "data-gr-fb-phase": phase,
+				"data-gr-fb-session": sid, "data-gr-fb-open": open ? "1" : "0", "data-gr-fb-remaining": remainAttr, "data-gr-fb-tone": tone
+			}, [
+				React.createElement("div", { className: "gr-fb-card", ref: cardRef, "data-tone": tone, "data-open": open ? "1" : "0", key: "card" }, [
+					React.createElement("button", { type: "button", className: "gr-fb-toggle", "data-gr-fb-toggle": "1", "aria-expanded": open ? "true" : "false", onClick: function () { setOpen(!open); } }, [
+						React.createElement("span", { className: "gr-fb-head", key: "head" }, [
+							React.createElement("span", { className: "gr-fb-ico", key: "ico" }, React.createElement(GRACEFUL_RESTART_ICON, { size: 16 })),
+							React.createElement("span", { className: "gr-fb-name", key: "name" }, t("name")),
+							React.createElement("span", { className: "gr-fb-badge", key: "badge" }, t("badge." + phase)),
+							whenText() ? React.createElement("span", { className: "gr-fb-when", key: "when" }, whenText()) : null,
+							React.createElement("span", { className: "gr-fb-arrow", "aria-hidden": "true", key: "arrow" }, "⌄")
+						]),
+						React.createElement("span", { className: "gr-fb-facts", key: "facts" }, factsText())
+					]),
+					React.createElement("div", { className: "gr-fb-body", "data-gr-fb-body": "1", key: "body" }, [
+						React.createElement("div", { className: "gr-fb-kv", key: "t" }, [React.createElement("em", { key: "l" }, t("field.title")), React.createElement("b", { key: "v" }, t("title." + phase))]),
+						reason ? React.createElement("div", { className: "gr-fb-kv", key: "r" }, [React.createElement("em", { key: "l" }, t("field.reason")), React.createElement("span", { key: "v" }, reason)]) : null,
+						React.createElement("div", { className: "gr-fb-kv", key: "s" }, [React.createElement("em", { key: "l" }, t("field.status")), React.createElement("span", { key: "v" }, t("status." + phase))]),
+						React.createElement("div", { className: "gr-fb-desc", key: "d" }, t("desc." + phase)),
+						React.createElement("div", { className: "gr-fb-note", key: "n" }, t("note")),
+						err ? React.createElement("div", { className: "gr-fb-err", role: "alert", key: "e" }, err) : null,
+						actionList.length ? React.createElement("div", { className: "gr-fb-actions", "data-gr-fb-actions": "1", key: "a" }, actionList.map(function (kind) {
+							return React.createElement("button", { key: kind, type: "button", className: actClass(kind), "data-gr-fb-act": kind, disabled: !!busy, onClick: function () { doAct(kind); } }, actLabel(kind));
+						})) : null,
+						msg ? React.createElement("div", { className: "gr-fb-msg", role: "status", key: "m" }, msg) : null
+					])
+				])
+			]);
+		}
 		// ---------- 注册 ----------
 		var inject = ["slots", "locale", "connection", "layout"];
 
@@ -1143,13 +1619,15 @@ window.__ModuleLoader__.load({
 			ctx.effect(function () { return ctx.locale.register(PANEL_NS, { zh: Object.assign({}, dict, PANEL_DICT.zh), en: Object.assign({}, dict, PANEL_DICT.en) }); }, "ui-graceful-restart: panel dictionaries");
 			ctx.effect(function () { return ctx.locale.register(TRIGGER_NS, TRIGGER_DICT); }, "ui-graceful-restart: trigger overlay dictionaries");
 			ctx.effect(function () { return ctx.locale.register(OVERLAY_NS, OVERLAY_DICT); }, "ui-graceful-restart: manual restart dictionaries");
+			ctx.effect(function () { return ctx.locale.register(FB_NS, FB_DICT); }, "ui-graceful-restart: fallback banner dictionaries");
 			injectOverlayCss();
+			injectFallbackCss();
 			var controller = createController(ctx.get("connection"));
 			registerTriggerOverlay(ctx, controller);
 			var desktopBridge = false;
 			try { desktopBridge = typeof window !== "undefined" && !!window.dshDesktop && typeof window.dshDesktop.deviceInfo === "function"; } catch (e0) { desktopBridge = false; }
+			var statusController = createStatusController(ctx.get("connection"));
 			if (desktopBridge) {
-				var statusController = createStatusController(ctx.get("connection"));
 				ctx.effect(function () { statusController.start(); return function () { statusController.stop(); }; }, "ui-graceful-restart: manual restart status poll");
 				try {
 					ctx.slots.inject("shell.overlay", function () {
@@ -1163,6 +1641,26 @@ window.__ModuleLoader__.load({
 				} catch (eReg) {
 					try { console.warn("[dsh-graceful-restart] 全局重启遮罩注册失败: " + String((eReg && eReg.message) || eReg)); } catch (e2) { /* ignore */ }
 				}
+			}
+			// 0.6.0：notice-banner 缺席/不可用时的会话内简版回退横幅（自绘；与共享横幅互斥，见 FallbackBanner 的 bannerUsable 判定）。
+			try {
+				ctx.slots.inject("shell.overlay", function () {
+					return ctx.slots.register({
+						name: "shell.overlay", id: "graceful-restart.fallback", locale: FB_NS,
+						inject: function () {
+							return {
+								hooks: { restartStatus: statusController.store },
+								restartAct: statusController.act,
+								startStatus: statusController.start,
+								stopStatus: statusController.stop,
+								keepStatus: desktopBridge,
+								refreshRestartStatus: statusController.refresh
+							};
+						}
+					}, FallbackBanner);
+				});
+			} catch (eFb) {
+				try { console.warn("[dsh-graceful-restart] 简版回退横幅注册失败: " + String((eFb && eFb.message) || eFb)); } catch (eFb2) { /* ignore */ }
 			}
 			var tPage = function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } };
 			var cardInjected = function () {
@@ -1198,6 +1696,10 @@ window.__ModuleLoader__.load({
 
 		exports.inject = inject;
 		exports.apply = apply;
+		// 0.6.0 冒烟专用导出（仅 window.__DSH_GR_SMOKE__ 置位时；生产浏览器不置位不启用）
+		if (typeof window !== "undefined" && window.__DSH_GR_SMOKE__) {
+			exports.__test = { FallbackBanner: FallbackBanner, FB_DICT: FB_DICT, FB_NS: FB_NS };
+		}
 		return module.exports;
 	}
 });

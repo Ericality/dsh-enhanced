@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Graceful restart",
-    "description": "Waits until sessions and subagents are idle before restarting, without interrupting turns. Also includes graceful install P1 (/graceful-install, one-shot install transaction with rollback).",
+    "description": "Waits until sessions and subagents are idle before restarting, without interrupting turns. When the banner plugin is missing or unavailable, shows an in-conversation compact fallback banner. Also includes graceful install P1 (/graceful-install, one-shot install transaction with rollback).",
     "detail": "README.md"
   }
 }

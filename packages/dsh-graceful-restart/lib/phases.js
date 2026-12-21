@@ -110,6 +110,29 @@ export function phaseText(phase) {
 }
 
 /**
+ * 相位 → 卡面说明行（与共享重启卡同口径；供 status 与简版回退横幅展开体使用）。
+ * 只写说明文案，不参与授权与状态机。
+ */
+export function phaseDesc(phase) {
+	switch (phase) {
+	case PHASE.CONFIRM: return "取消＝放弃本次重启；确认（等待重启）＝等所有会话与后台任务自然结束再重启，不打断回合；立即重启＝打断活跃的阻塞等待与后台 bash 作业并保留状态，其余会话停在请求边界后重启。超时自动取消、不会自动执行；超时时长可在优雅重启插件设置里配置。";
+	case PHASE.CONFIRM_FORCE: return "确认（执行强制重启）＝立即停在请求边界并打断活跃等待与后台作业，重启后从断点续跑；选择等待重启＝改为等所有会话与后台任务自然结束后再重启；取消＝放弃本次重启。不确认不会执行、超时自动取消。";
+	case PHASE.SCHEDULED: return "正常重启进行中：等所有会话与后台任务自然结束后再重启，不打断回合；也可立即重启（强制，打断活跃等待与后台作业并保留状态，重启后从断点续跑）。";
+	case PHASE.READY: return "正常重启进行中：等所有会话与后台任务自然结束后再重启，不打断回合；也可立即重启（强制）。";
+	case PHASE.OBSERVING: return "正常重启进行中：静默窗口通过后自动重启，不打断回合；也可立即重启（强制，打断活跃等待与后台作业并保留状态）。";
+	case PHASE.DRAINING: return "新请求已停在请求边界；重启后按清单有序恢复，被中断的会话从断点续跑。";
+	case PHASE.AWAITING_RESTART: return "已停稳并保存恢复清单；请完全退出 DeepSeek Harness 后重新打开应用（只关窗口不算退出），重启后按清单从断点续跑。";
+	case PHASE.EXITING: return "正在优雅重启；界面会短暂断开（约 10–30 秒）后自动恢复。";
+	case PHASE.RESUMED: return "续跑消息只投给被中断的会话；子会话完成前的消息不投给父会话，完成通知会自然唤醒父会话。";
+	case PHASE.CANCELLED: return "没有执行重启；被停稳打断的回合会收到「重启已取消」续跑消息。";
+	case PHASE.TIMEDOUT: return "重启确认只有在明确选择后才会执行；超时仅自动取消。超时时长可在优雅重启插件的设置卡里配置（1 到 120 分钟）。";
+	case PHASE.ERROR: return "宿主未能自动退出；请手动重启容器或应用。";
+	case PHASE.INVALID: return "该排程在重启前未执行，已随进程重启作废；如仍需重启请重新发起。";
+	default: return "";
+	}
+}
+
+/**
  * 旧客户端兼容视图：payload.phase 写兼容别名、真实相位写 panelPhase。
  * @param {string} realPhase 真实相位
  * @param {string} note 真实说明行（可为空）

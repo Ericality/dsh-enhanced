@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { SETTINGS_DEFAULTS, SETTINGS_NUMBERS, SETTINGS_BOOLS, SETTINGS_STRINGS, SETTINGS_UI_DEFAULT, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND, cleanSettings, validateSettings } from "./settings.js";
 import { countRestartRows, restartStatsValues } from "./counts.js";
 import { pickAnchorFromIndex } from "./anchor.js";
-import { PHASE, CONFIRM_NOTE, INSTALL_PHASE, titleOf, actionAuth, compatView, phaseText, installPhaseText } from "./phases.js";
+import { PHASE, CONFIRM_NOTE, INSTALL_PHASE, titleOf, actionAuth, compatView, phaseText, phaseDesc, installPhaseText } from "./phases.js";
 import {
 	DEFAULT_INSTALL_TIMEOUTS, QUIESCE_AUX_GRACE_MS, INSTALL_USAGE,
 	canonicalJson, compareFingerprints, fingerprintParts, fingerprintSummary, normalizeModelSelection,
@@ -585,8 +585,33 @@ export const apply = (ctx) => {
 	/** 重启意图状态 (内存态; 重启后自然消失, 取消也自然) */
 	const bannerStarted = new Set(); // scheduleId 集合: 本进程内已 start 过的重启横幅 (0.1.2 无 events 可用)
 	let intent = null; // { reason, askedAt, cutoffMs, notifySessionId, userOk, phase, pollTimer, quietTimer, quietSince }
+	/** 0.6.0 简版回退横幅：最近一次结束（取消/超时/错误）的只读摘要；仅 status 读，保留时间见 LAST_SUMMARY_TTL_MS。 */
+	let lastIntentSummary = null;
+	const LAST_SUMMARY_TTL_MS = 2 * 60 * 1000;
 	let inboxShapeWarned = false; // v0.1.10: inbox 形状异常只告警一次
 	let lastParkedSig = ""; // v0.1.10: 滞留 nextStep 上下文日志签名 (去重)
+	/** 0.6.0 简版回退横幅：当前排程影响到的会话（发起会话 + 停稳/已取消会话）。只读，不写会话事件。 */
+	function intentSessionIds() {
+		const out = new Set();
+		if (intent?.notifySessionId) out.add(String(intent.notifySessionId));
+		if (gate) {
+			try { for (const sid of heldSessions(gate)) out.add(String(sid)); } catch { /* ignore */ }
+			try { for (const sid of gate.cancelled) out.add(String(sid)); } catch { /* ignore */ }
+		}
+		return [...out];
+	}
+	/** 0.6.0 简版回退横幅：活跃会话数（仅诊断/事实行；口径与 allAgentsIdle 的 busy 同源）。 */
+	function liveBusyAgentCount() {
+		try {
+			const agents = ctx.agents.list?.() ?? [];
+			let n = 0;
+			for (const a of agents) {
+				const pending = Array.isArray(a?.inbox?.nextTurn) ? a.inbox.nextTurn.length : 0;
+				if (a && (a.status !== "idle" || pending > 0)) n += 1;
+			}
+			return n;
+		} catch { return null; }
+	}
 	/** 优雅安装 P1（2026-12-16）：进程内当前安装操作；同一时刻只允许一个 operation（与 intent 互斥）。 */
 	let installOp = null;
 	/** 最近一次已结束的安装结果（status 快速读取；权威记录仍是 install-journal.json）。 */
@@ -1043,6 +1068,15 @@ export const apply = (ctx) => {
 	function clearIntent(reason) {
 		if (!intent) return;
 		debug(`clear intent: ${reason}`);
+		// 0.6.0 简版回退横幅：终态摘要（取消/超时/错误）供 status.last 短暂显示；先取 gate 受影响会话再放行。
+		lastIntentSummary = {
+			phase: intent.phase,
+			at: Date.now(),
+			sessionId: intent.notifySessionId ?? null,
+			sessionIds: intentSessionIds(),
+			mode: intent.mode ?? null,
+			reason: intent.reason ?? ""
+		};
 		clearGateTimers();
 		releaseGate(true);
 		gate = null;
@@ -1497,6 +1531,7 @@ export const apply = (ctx) => {
 	 *  取不到 ⇒ `null`（**不猜**）⇒ 该卡如实无行身份，由写入闸门如实处理（撤族级豁免后＝拒收 ＋ 面板可见）。 */
 	function schedule(reason, sessionId, confirmedByAgent, row = null, settings = null, mode = null) {
 		if (isInstallActive()) throw new Error(installBusyText());
+		lastIntentSummary = null; // 新排程开始：旧的终态摘要作废（回退横幅只看当前排程）
 		const quietWindowMs = Math.max(1000, Math.round((Number(settings?.quietWindowSec) || SETTINGS_DEFAULTS.quietWindowSec) * 1000));
 		const timeoutMs = Math.max(60000, Math.round((Number(settings?.timeoutMin) || SETTINGS_DEFAULTS.timeoutMin) * 60000));
 		intent = {
@@ -2806,11 +2841,23 @@ export const apply = (ctx) => {
 					askedAt: intent.askedAt,
 					cutoffMs: intent.cutoffMs,
 					remainSec: Math.max(0, Math.ceil((intent.cutoffMs - Date.now()) / 1000)),
+					// 0.6.0 简版回退横幅（只读补充字段；不影响共享卡 payload/兼容别名）：
+					//   发起会话 + 本轮停稳波及会话（回退横幅只在相关会话显示）；标题/说明与共享卡同口径。
+					sessionId: intent.notifySessionId ?? null,
+					sessionIds: intentSessionIds(),
+					title: titleOf(intent.phase, intent.mode ?? null),
+					desc: phaseDesc(intent.phase),
+					// 静默窗口剩余秒（observing 且已进入计时；未全空闲时为 null ⇒ 显示"等待所有会话空闲"）。
+					quietRemainSec: (intent.phase === PHASE.OBSERVING && typeof intent.quietSince === "number")
+						? Math.max(0, Math.ceil(((Number(intent.quietWindowMs) || 10000) - (Date.now() - intent.quietSince)) / 1000))
+						: null,
+					quietWindowSec: Number.isFinite(Number(intent.quietWindowMs)) ? Math.round(Number(intent.quietWindowMs) / 1000) : null,
 					// 2026-12-08：立即重启的停稳读数（面板/诊断用；不新增卡字段）
 					heldCount: gate ? heldSessions(gate).size : 0,
 					heldRequests: gate ? heldRequestCount(gate) : 0,
 					cancelledCount: gate ? gate.cancelled.size : 0,
 					liveJobs: liveJobs().length,
+					busyCount: liveBusyAgentCount(),
 					gateText: gate ? gateStatusText() : undefined,
 					desktop: IS_DESKTOP,
 					platform: process.platform,
@@ -2818,7 +2865,12 @@ export const apply = (ctx) => {
 					resumeCount: Number.isInteger(intent.resumeCount) ? intent.resumeCount : null,
 					pendingQuestionCount: Number.isInteger(intent.pendingQuestionCount) ? intent.pendingQuestionCount : null,
 					awaitingSince: typeof intent.awaitingSince === "number" ? intent.awaitingSince : null
-				} : { phase: PHASE.NONE, actions: actionAuth(PHASE.NONE) } };
+				} : {
+					phase: PHASE.NONE,
+					actions: actionAuth(PHASE.NONE),
+					// 0.6.0 简版回退横幅：取消/超时/错误后短暂显示终态（客户端只展示约 8s；服务端保留 2 分钟）。
+					last: (lastIntentSummary && Date.now() - lastIntentSummary.at <= LAST_SUMMARY_TTL_MS) ? lastIntentSummary : null
+				} };
 			// 2026-12-08：confirm 保持向后兼容 = 选择「确认（等待重启）」（现役逻辑）；wait 为同义端点。
 			case "confirm":
 			case "wait": {
