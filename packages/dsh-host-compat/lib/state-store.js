@@ -6,7 +6,6 @@
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { createRequire } from "node:module";
 
 export const DB_FILE = "host-compat.db";
 export const APP_ID = "HCMP";
@@ -38,24 +37,20 @@ export function legacyPaths(root = compatRoot()) {
 	};
 }
 
-/** 同步加载共享 helper（helper 无 TLA，Node 24 require(esm) 可用）；缺库/加载失败 → 退化信息。 */
+/** 加载共享 helper：用顶层 await import 与其它插件的动态 import 共享同一 ESM 实例。
+ *  不能用同步 require(esm)：宿主启动时其它插件（sqlite-store 消费方）可能正在并发 import 同一模块，
+ *  require 会报 “not yet fully loaded” 竞态（2026-12-21 生产 0.1.52 首启实测）；TLA 的 import 会等待其完成。 */
 let HELPER = null;
 let HELPER_ERROR = "";
-let HELPER_LOADED = false;
-function loadHelper() {
-	if (HELPER_LOADED) return { ok: !!HELPER, mod: HELPER, error: HELPER_ERROR };
-	HELPER_LOADED = true;
-	try {
-		const req = createRequire(import.meta.url);
-		const mod = req("@ericality/dsh-sqlite-store");
-		if (!mod || typeof mod.openStore !== "function") throw new Error("helper 缺 openStore");
-		HELPER = mod;
-	} catch (err) {
-		HELPER = null;
-		HELPER_ERROR = String(err?.message ?? err);
-	}
-	return { ok: !!HELPER, mod: HELPER, error: HELPER_ERROR };
+try {
+	const mod = await import("@ericality/dsh-sqlite-store");
+	if (!mod || typeof mod.openStore !== "function") throw new Error("helper 缺 openStore");
+	HELPER = mod;
+} catch (err) {
+	HELPER = null;
+	HELPER_ERROR = String(err?.message ?? err);
 }
+function loadHelper() { return { ok: !!HELPER, mod: HELPER, error: HELPER_ERROR }; }
 
 function readJsonSafe(file) {
 	try { return { ok: true, value: JSON.parse(readFileSync(file, "utf8")) }; }

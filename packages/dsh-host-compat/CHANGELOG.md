@@ -1,5 +1,12 @@
 # 更新日志
 
+## [0.1.53] - 2026-12-21
+
+### 修复（0.1.52 补丁：状态层 helper 加载竞态）
+
+- **helper 改为顶层 `await import()`**：0.1.52 用同步 `createRequire` 加载 `@ericality/dsh-sqlite-store`；宿主启动时其它插件可能正在并发动态 import 同一 ESM 模块，同步 require 会报 `not yet fully loaded`（0.1.52 生产首启实测：状态层退回旧 JSON 并记 `state-store` 降级，DB 已迁移但不生效）。改为 top-level `await import()` 后与其它插件共享同一 ESM 实例，不再竞态。
+- 配套：状态层测试新增并发 import helper 与「旧 JSON 镜像比 DB 新时启动合并」两臂；其余行为与 0.1.52 相同。
+
 ## [0.1.52] - 2026-12-21
 
 ### 修复（RPC Fetch 网关失败信封补 `details`）
