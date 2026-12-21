@@ -1,4 +1,12 @@
 # 更新日志
+## 0.23.0 高峰期前置提示（2026-12-21）
+- 新增可配置的「高峰期前置提示」：错峰出行开启 + 处于高峰期时，在用户消息进入模型前插入一条 `notice`（`source.form="notice"`，GUI 显示在用户气泡之前的上下文注入行，模型可见）；纯新增消息，不改写用户消息、不唤醒/不 steer/不 followup。默认空串 = 不发送；设置文本才发送。
+- 触发口径：错峰出行关闭 ⇒ 不生效；错峰出行开启但本会话豁免（选择立即发送）⇒ 固定触发；平峰 / 无用户消息（工具续步）/ abort / 非 enter / 已有同类提示 ⇒ 不注入；高峰派发任务或附件直发等实际在高峰送达的路径同样命中。
+- 配置：`/queue config.get|config.set` 增 `peakNotice`（≤2000 字符；未知占位符只 warning）；`{steps}` 取错峰宽限步数（`stepBudgetSteps`，默认 10）。dispatch-settings schema 保持 2（additive），旧配置读作空串不发送。
+- 设置卡「文案」Tab 新增「高峰期前置提示」段：文本域（实时字数/占位符说明）、保存提示、清空、已保存/Tab 回读；说明含触发口径与当前 `{steps}` 步数；与派发文案保存互不覆盖。
+- 诊断：`peak-notice.inject`（sessionId/turn/step/chars/steps/debug）、`peak-notice.error`、`peak-notice.install-failed`。pre-step 注册失败或读取/渲染异常一律 fail-safe 放行原决策。
+- 判据：新增 `scripts/taskqueue-peak-notice-test.mjs`（纯函数 14 + 真 apply 集成 18 + 客户端 TaskQueueCard 真渲染 7 + 5 条负控必红）；`taskqueue-panel-rpc-contract` 113/113。
+
 ## 0.22.2 面板时间选择器文案与 RPC 错误可读性修复（2026-12-21）：① `lib/client.js`：任务队列面板「指定时间」圆盘选择器的 4 个 i18n 键（`atPickerPlaceholder` / `atPickerPickDate` / `atPickerConfirm` / `atPickerCancel`）此前只加在主 NS 词典，面板以 `pageT=PANEL_NS` 查 `PANEL_DICT` 缺这 4 键，运行时直显裸 key（`atPickerPlaceholder` 等）；现同步补入 `PANEL_DICT.zh` / `PANEL_DICT.en`，面板按钮与弹层恢复「选择派发时间 / 点日期后自动选择时间（不用手动输入） / 确定 / 取消」及英文对应文案。② `lib/index.js`：`registerRpc` 入口统一包装 handler（`wrapRpcHandler`）——宿主客户端 `parseConnectionResponse` 要求失败回包 `error.code`/`error.message` 为字符串且 `error.details` 为对象；原错误回包缺 `details`，客户端解析抛 `connection: invalid server-response failure`，把真实错误（如 `attachment-save-failed`）吞成不可读提示；现所有端点错误统一补 `details:{}`（已有对象则保留）、成功回包原样透传、handler 抛异常兜底为合法错误信封，`channelFace` 与 `rpcHandle` 两条注册路径共用包装。无成功回包结构、存储 schema、RPC 端点与调度语义变更。
 
 ## 0.22.1 独立性加载与留档 manifest 合并修复（2026-12-17）：`lib/sqlite-store.js` 对 helper `@ericality/dsh-sqlite-store` 的静态 import 改为顶层动态 `const { openStore } = await import("@ericality/dsh-sqlite-store")`（满足独立性审计 S3；helper 缺失/迁移失败/坏库等降级口径与 0.22.0 修复版一致，仍由 `index.js` 动态 import catch 转为 degraded、写操作报错）；修复 `archiveLegacyFiles` 的 `migration-manifest.json` `files` 合并：旧实现把 `prev.files`（对象数组）直接交给 `new Map([...prev.files, ...moved...])`，二次留档/已有库再启动时 `new Map` 按键取到 `undefined`，JSON 落成 `[null]`（旧项全丢）；现按 `key` 建 Map（过滤 null/无 key 项）再叠加 `moved`，保留旧项顺序、同 key 更新原位、新项追加。探针新增 S3 动态加载与二次留档/追加合并断言（无 --real 41/41，`--real` 43/43）；版本 0.22.1，RPC/命令/UI/调度语义不变。

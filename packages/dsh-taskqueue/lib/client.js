@@ -123,6 +123,15 @@ window.__ModuleLoader__.load({
 			"tplType.offpeak": "等低谷", "tplType.at": "指定时间", "tplType.restart": "重启后",
 			tplLoadFailed: "文案读取失败",
 			tplSaveFailed: "文案保存失败",
+			// v0.23.0：高峰期前置提示（可配置文本；错峰开启 + 高峰 + 用户消息前）
+			peakNoticeTitle: "高峰期前置提示",
+			peakNoticeHint: "错峰出行开启且处于高峰时，在用户消息进入模型前插入一条提示；留空 = 不发送。",
+			peakNoticeLabel: "提示文本",
+			peakNoticePlaceholder: "留空 = 不发送。可用占位符 {steps}（取错峰步数 N，默认 10）",
+			peakNoticeDetail: "触发：错峰出行开启 + 高峰 + 实际送达模型；本会话豁免/选择立即发送照常触发；错峰出行关闭不生效。{steps} 当前取 %s 步。",
+			peakNoticeSave: "保存提示",
+			peakNoticeClear: "清空",
+			peakNoticeSaved: "✓ 提示已保存（下次高峰期生效）",
 			// v0.16.7（任务 #400）：尾部重命名提示策略
 			atPickerPlaceholder: "选择派发时间",
 			atPickerPickDate: "点日期后自动选择时间（不用手动输入）",
@@ -232,6 +241,15 @@ window.__ModuleLoader__.load({
 			"tplType.offpeak": "Off-peak", "tplType.at": "Specific time", "tplType.restart": "After restart",
 			tplLoadFailed: "Failed to load text",
 			tplSaveFailed: "Failed to save text",
+			// v0.23.0: peak-hour leading notice (configurable text; off-peak enabled + peak + before user message)
+			peakNoticeTitle: "Peak-hour leading notice",
+			peakNoticeHint: "When off-peak mode is on and it is peak hours, insert a notice before the user message reaches the model; empty = do not send.",
+			peakNoticeLabel: "Notice text",
+			peakNoticePlaceholder: "Empty = do not send. Placeholder: {steps} (off-peak step budget N, default 10)",
+			peakNoticeDetail: "Triggers: off-peak mode on + peak + actually delivered to the model; exempt sessions / Send now still trigger; off-peak mode off disables it. {steps} currently resolves to %s steps.",
+			peakNoticeSave: "Save notice",
+			peakNoticeClear: "Clear",
+			peakNoticeSaved: "✓ Notice saved (applies next peak)",
 			atPickerPlaceholder: "Pick a dispatch time",
 			atPickerPickDate: "Pick a date, then the hour/minute wheels open automatically",
 			atPickerConfirm: "OK",
@@ -1518,6 +1536,8 @@ window.__ModuleLoader__.load({
 				templates: { offpeak: { prefix: "", suffix: "" }, at: { prefix: "", suffix: "" }, restart: { prefix: "", suffix: "" } },
 				// v0.16.7（任务 #400）：尾部重命名提示策略（off 默认 / newSessionFirst 仅新建会话第一条）
 				renameHintPolicy: "off", renameHintBusy: false, renameHintFlash: false, renameHintError: "",
+				// v0.23.0：高峰期前置提示（默认空 = 不发送）
+				peakNotice: "", peakNoticeDefault: "", peakNoticeMax: 2000, peakNoticeBusy: false, peakNoticeFlash: false, peakNoticeError: "",
 				model: null, hostDefault: null, efforts: [], modelSource: "host", modelBusy: false, modelFlash: false, modelError: "" });
 			// v0.16.1: 全局派发默认模型的目录（与会话内模型菜单同源）
 			var catState = React.useState({ status: "idle", value: null, error: null });
@@ -1553,6 +1573,9 @@ window.__ModuleLoader__.load({
 								templates: { offpeak: normType(tmpl.offpeak), at: normType(tmpl.at), restart: normType(tmpl.restart) },
 								model: mdl,
 								renameHintPolicy: s.renameHintPolicy === "newSessionFirst" ? "newSessionFirst" : "off",
+								peakNotice: typeof s.peakNotice === "string" ? s.peakNotice : "",
+								peakNoticeDefault: typeof res.value.peakNoticeDefault === "string" ? res.value.peakNoticeDefault : "",
+								peakNoticeMax: res.value.peakNoticeLimits && Number.isFinite(Number(res.value.peakNoticeLimits.max)) ? Number(res.value.peakNoticeLimits.max) : 2000,
 								hostDefault: res.value.hostDefault || null,
 								efforts: Array.isArray(res.value.efforts) ? res.value.efforts : ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
 								modelSource: res.value.modelSource || (mdl ? "file" : "host"),
@@ -1589,6 +1612,25 @@ window.__ModuleLoader__.load({
 					n.modelFlash = false; n.modelError = "";
 					return n;
 				});
+			}
+			// v0.23.0：高峰期前置提示（独立保存；留空 = 不发送）
+			function onPeakNoticeChange(value) {
+				setTpl(function (prev) { var n = Object.assign({}, prev); n.peakNotice = String(value == null ? "" : value); n.peakNoticeFlash = false; n.peakNoticeError = ""; return n; });
+			}
+			function savePeakNotice() {
+				if (tpl.peakNoticeBusy || typeof props.setDispatchConfig !== "function") return;
+				setTpl(function (prev) { return Object.assign({}, prev, { peakNoticeBusy: true, peakNoticeError: "", peakNoticeFlash: false }); });
+				props.setDispatchConfig({ peakNotice: tpl.peakNotice }).then(function (res) {
+					if (res && res.ok && res.value) {
+						var s = (res.value && res.value.settings) || {};
+						setTpl(function (prev) { return Object.assign({}, prev, { peakNoticeBusy: false, peakNoticeFlash: true, peakNotice: typeof s.peakNotice === "string" ? s.peakNotice : prev.peakNotice, peakNoticeError: "" }); });
+					} else {
+						setTpl(function (prev) { return Object.assign({}, prev, { peakNoticeBusy: false, peakNoticeError: t("tplSaveFailed") + ": " + String((res && res.error && res.error.message) || "unknown") }); });
+					}
+				}, function (err) { setTpl(function (prev) { return Object.assign({}, prev, { peakNoticeBusy: false, peakNoticeError: t("tplSaveFailed") + ": " + String((err && err.message) || err) }); }); });
+			}
+			function clearPeakNotice() {
+				setTpl(function (prev) { return Object.assign({}, prev, { peakNotice: "", peakNoticeFlash: false, peakNoticeError: "" }); });
 			}
 			function saveModel() {
 				if (tpl.modelBusy || typeof props.setDispatchConfig !== "function") return;
@@ -1637,12 +1679,12 @@ window.__ModuleLoader__.load({
 			function saveTpl() {
 				if (tpl.busy || typeof props.setDispatchConfig !== "function") return;
 				setTpl(function (prev) { return Object.assign({}, prev, { busy: true, error: "", flash: false }); });
-				props.setDispatchConfig({ prefix: tpl.prefix, suffix: tpl.suffix, templates: tpl.templates }).then(function (res) {
+				props.setDispatchConfig({ prefix: tpl.prefix, suffix: tpl.suffix, templates: tpl.templates, peakNotice: tpl.peakNotice }).then(function (res) {
 					if (res && res.ok && res.value) {
 						var s = (res.value && res.value.settings) || {};
 						var tmpl2 = s.templates && typeof s.templates === "object" ? s.templates : {};
 						var nt = function (v) { var o = v && typeof v === "object" ? v : {}; return { prefix: typeof o.prefix === "string" ? o.prefix : "", suffix: typeof o.suffix === "string" ? o.suffix : "" }; };
-						setTpl(function (prev) { return Object.assign({}, prev, { busy: false, flash: true, prefix: typeof s.prefix === "string" ? s.prefix : prev.prefix, suffix: typeof s.suffix === "string" ? s.suffix : prev.suffix, templates: { offpeak: nt(tmpl2.offpeak), at: nt(tmpl2.at), restart: nt(tmpl2.restart) }, warnings: Array.isArray(res.value.warnings) ? res.value.warnings : [], error: "" }); });
+						setTpl(function (prev) { return Object.assign({}, prev, { busy: false, flash: true, prefix: typeof s.prefix === "string" ? s.prefix : prev.prefix, suffix: typeof s.suffix === "string" ? s.suffix : prev.suffix, templates: { offpeak: nt(tmpl2.offpeak), at: nt(tmpl2.at), restart: nt(tmpl2.restart) }, peakNotice: typeof s.peakNotice === "string" ? s.peakNotice : prev.peakNotice, warnings: Array.isArray(res.value.warnings) ? res.value.warnings : [], error: "" }); });
 					} else {
 						setTpl(function (prev) { return Object.assign({}, prev, { busy: false, error: t("tplSaveFailed") + ": " + String((res && res.error && res.error.message) || "unknown") }); });
 					}
@@ -1985,6 +2027,46 @@ window.__ModuleLoader__.load({
 				]);
 			});
 			var tplPlaceholderFull = t("tplPlaceholderHint") + (tpl.limits ? ("（上限：开头 " + tpl.limits.prefix + " / 结尾 " + tpl.limits.suffix + " 字符）") : "");
+			// v0.23.0：高峰期前置提示（独立一段；文案 Tab；默认空 = 不发送；占位符 {steps} 取错峰步数）
+			var peakNoticeLen = typeof tpl.peakNotice === "string" ? tpl.peakNotice.length : 0;
+			var peakNoticeMax = Number.isFinite(Number(tpl.peakNoticeMax)) && Number(tpl.peakNoticeMax) > 0 ? Number(tpl.peakNoticeMax) : 2000;
+			var peakSection = React.createElement("section", { className: "cfg-section", key: "peak", "data-section": "peak" }, [
+				React.createElement("div", { className: "cfg-section-head", key: "h" }, [
+					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("peakNoticeTitle")),
+					React.createElement("span", { className: "cfg-section-hint", key: "hint" }, t("peakNoticeHint"))
+				]),
+				React.createElement("div", { className: "cfg-group", key: "g", "data-tq": "peak-notice-config" }, [
+					React.createElement("div", { className: "cfg-row", key: "text" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("peakNoticeLabel")),
+							React.createElement("span", { className: "cfg-row-d", key: "d", "data-tq": "peak-notice-count" }, peakNoticeLen + " / " + peakNoticeMax)
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c" }, React.createElement("textarea", {
+							key: "ta", rows: 4, spellCheck: false, className: "cfg-textarea", "data-tq": "peak-notice",
+							maxLength: peakNoticeMax,
+							placeholder: t("peakNoticePlaceholder"),
+							value: tpl.loaded ? tpl.peakNotice : "",
+							onChange: function (ev) { onPeakNoticeChange(ev && ev.target ? ev.target.value : ""); }
+						}))
+					]),
+					React.createElement("div", { className: "cfg-row", key: "detail" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-d", key: "d", "data-tq": "peak-notice-detail" }, tqFmt(t("peakNoticeDetail"), sbSteps))
+						])
+					]),
+					React.createElement("div", { className: "cfg-row", key: "actions" }, [
+						React.createElement("div", { className: "cfg-row-main", key: "m" }, [
+							React.createElement("span", { className: "cfg-row-t", key: "t" }, t("copyActionsRow"))
+						]),
+						React.createElement("div", { className: "cfg-row-ctl", key: "c", style: { maxWidth: "none" } }, [
+							React.createElement("button", { type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "peak-notice-save", disabled: tpl.peakNoticeBusy || !tpl.loaded, onClick: savePeakNotice, key: "save" }, t("peakNoticeSave")),
+							React.createElement("button", { type: "button", className: "cfg-btn cfg-btn-sm", "data-tq": "peak-notice-clear", disabled: tpl.peakNoticeBusy || !tpl.loaded, onClick: clearPeakNotice, key: "clear" }, t("peakNoticeClear")),
+							tpl.peakNoticeFlash ? React.createElement("span", { className: "cfg-status", "data-tq": "peak-notice-flash", "data-tone": "ok", key: "flash" }, t("peakNoticeSaved")) : null,
+							tpl.peakNoticeError ? React.createElement("span", { className: "cfg-status", "data-tq": "peak-notice-error", "data-tone": "error", key: "err" }, tpl.peakNoticeError) : null
+						])
+					])
+				])
+			]);
 			var copySection = React.createElement("section", { className: "cfg-section", key: "copy", "data-section": "copy" }, [
 				React.createElement("div", { className: "cfg-section-head", key: "h" }, [
 					React.createElement("h3", { className: "cfg-section-t", key: "t" }, t("copyTitle")),
@@ -2144,7 +2226,7 @@ window.__ModuleLoader__.load({
 			return React.createElement("div", { className: "dsh-tq-card" }, [
 				props.cardTab ? null : settingsTabBar,
 				settingsTabPanel("offpeak", [offpeakSection]),
-				settingsTabPanel("copy", [copySection]),
+				settingsTabPanel("copy", [peakSection, copySection]),
 				settingsTabPanel("adv", [advancedSection])
 			]);
 		}
@@ -2511,6 +2593,15 @@ window.__ModuleLoader__.load({
 			"tasks.chip.modelFollow": "跟随默认", "tasks.chip.templateOverride": "已覆盖", "tasks.chip.attachmentsVal": "附件 %s 张",
 			"copyTitle": "派发消息文案",
 			"copyHint": "占位符 {id}/{content}；开头不能为空且 {content} 必须出现；结尾留空 = 不追加。",
+			// v0.23.0：高峰期前置提示（可配置文本；留空 = 不发送）
+			"peakNoticeTitle": "高峰期前置提示",
+			"peakNoticeHint": "错峰出行开启且处于高峰时，在用户消息进入模型前插入一条提示；留空 = 不发送。",
+			"peakNoticeLabel": "提示文本",
+			"peakNoticePlaceholder": "留空 = 不发送。可用占位符 {steps}（取错峰步数 N，默认 10）",
+			"peakNoticeDetail": "触发：错峰出行开启 + 高峰 + 实际送达模型；本会话豁免/选择立即发送照常触发；错峰出行关闭不生效。{steps} 当前取 %s 步。",
+			"peakNoticeSave": "保存提示",
+			"peakNoticeClear": "清空",
+			"peakNoticeSaved": "✓ 提示已保存（下次高峰期生效）",
 			"copyPlaceholderRow": "占位符与上限",
 			"copyActionsRow": "保存与恢复",
 			"typeFoldHint": "留空即回落全局默认",
@@ -2668,6 +2759,15 @@ window.__ModuleLoader__.load({
 			"tasks.chip.modelFollow": "follow default", "tasks.chip.templateOverride": "overridden", "tasks.chip.attachmentsVal": "%s files",
 			"copyTitle": "Dispatch message text",
 			"copyHint": "Placeholders {id}/{content}; prefix cannot be empty and {content} must appear; empty suffix appends nothing.",
+			// v0.23.0: peak-hour leading notice (empty = do not send)
+			"peakNoticeTitle": "Peak-hour leading notice",
+			"peakNoticeHint": "When off-peak mode is on and it is peak hours, insert a notice before the user message reaches the model; empty = do not send.",
+			"peakNoticeLabel": "Notice text",
+			"peakNoticePlaceholder": "Empty = do not send. Placeholder: {steps} (off-peak step budget N, default 10)",
+			"peakNoticeDetail": "Triggers: off-peak mode on + peak + actually delivered to the model; exempt sessions / Send now still trigger; off-peak mode off disables it. {steps} currently resolves to %s steps.",
+			"peakNoticeSave": "Save notice",
+			"peakNoticeClear": "Clear",
+			"peakNoticeSaved": "✓ Notice saved (applies next peak)",
 			"copyPlaceholderRow": "Placeholders & limits",
 			"copyActionsRow": "Save & restore",
 			"typeFoldHint": "Empty falls back to the global default",

@@ -247,6 +247,52 @@ const DISPATCH_TEMPLATE_DEFAULTS = Object.freeze({
 	prefix: "[任务队列] 【自动调度任务 #{id}】 {content}",
 	suffix: DISPATCH_TRAILING_HINT
 });
+/** v0.23.0：高峰期前置提示 —— 可配置文本；错峰出行开启 + 高峰期时，在用户消息进入模型前插入一条 notice。
+ *  默认空串（不发送）；不改变 dispatch 模板 schema（additive 字段，schemaVersion 仍为 2）。 */
+export const PEAK_NOTICE_MAX = 2000;
+export const PEAK_NOTICE_DEFAULT = "";
+export const PEAK_NOTICE_PLACEHOLDERS = Object.freeze(["steps"]);
+const PEAK_NOTICE_SOURCE_KIND = "offpeak-peak-notice";
+const PEAK_NOTICE_SUMMARY = "高峰期前置提示";
+/** 高峰期提示占位符（单遍替换；仅 {steps} 取「错峰步数」；未知占位符原样保留）。 */
+export function applyPeakNoticePlaceholders(template, vars) {
+	const tpl = typeof template === "string" ? template : String(template ?? "");
+	const v = vars && typeof vars === "object" ? vars : {};
+	return tpl.replace(/\{steps\}/g, (m) => (v.steps === undefined || v.steps === null ? m : String(v.steps)));
+}
+/** 渲染高峰前置提示（去首尾空白；空串 = 不发送）。 */
+export function renderPeakNotice(template, vars) {
+	return applyPeakNoticePlaceholders(template, vars).trim();
+}
+/** 高峰期前置提示校验（长度/控制字符/未知占位符；未知占位符只 warning 不拒绝，按派发模板同口径）。 */
+export function validatePeakNotice(input) {
+	const errors = [];
+	const warnings = [];
+	const text = typeof input === "string" ? input : (input === null || input === undefined ? "" : String(input));
+	if (text.includes("\0")) errors.push("高峰期提示不得包含 NUL 字符");
+	if (text.length > PEAK_NOTICE_MAX) errors.push(`高峰期提示长度 ${text.length} 超上限 ${PEAK_NOTICE_MAX}`);
+	const unknown = new Set();
+	for (const m of text.matchAll(/\{([A-Za-z0-9_.\-]+)\}/g)) {
+		if (!PEAK_NOTICE_PLACEHOLDERS.includes(m[1])) unknown.add(m[1]);
+	}
+	for (const k of unknown) warnings.push(`高峰期提示未知占位符 \{${k}\} 将原样保留（可用：{steps} = 错峰步数，默认 10）`);
+	return { ok: errors.length === 0, errors, warnings, normalized: text };
+}
+/** 纯函数：是否在本次 pre-step 注入高峰期前置提示（由 handler 做真正插入）。
+ *  口径（用户 2026-12-21）：错峰出行开启 + 高峰期 + 实际送达模型的用户消息前；错峰出行关闭不生效；
+ *  本会话豁免（选择立即发送）照常触发；无文本不发送。 */
+export function decidePeakNoticeInjection({ decisionKind, messages, aborted = false, enabled = false, peak = false, text = "", alreadyInjected = false } = {}) {
+	if (aborted === true) return { inject: false, reason: "aborted", insertAt: -1 };
+	if (decisionKind !== "enter") return { inject: false, reason: "decision-not-enter", insertAt: -1 };
+	if (enabled !== true) return { inject: false, reason: "offpeak-off", insertAt: -1 };
+	if (peak !== true) return { inject: false, reason: "not-peak", insertAt: -1 };
+	if (alreadyInjected === true) return { inject: false, reason: "already-injected", insertAt: -1 };
+	if (typeof text !== "string" || text.trim() === "") return { inject: false, reason: "no-text", insertAt: -1 };
+	const list = Array.isArray(messages) ? messages : [];
+	const insertAt = list.findIndex((m) => m && m.source && m.source.kind === "user");
+	if (insertAt < 0) return { inject: false, reason: "no-user-message", insertAt: -1 };
+	return { inject: true, reason: "ok", insertAt };
+}
 /** v0.16.0: 模板层级的三类触发 (任务级 > 类型模板 > 全局默认, 字段级回落)。 */
 const DISPATCH_TEMPLATE_TYPES = ["offpeak", "at", "restart"];
 /** v0.16.7（任务 #400）：尾部重命名提示策略 —— 控制「全局/类型级结尾文案」（默认即要求 agent 首次回答时 session_rename 的重命名提示）是否派发。
@@ -367,7 +413,9 @@ export function normalizeDispatchSettings(raw) {
 		templates: { offpeak: normType(tpl.offpeak), at: normType(tpl.at), restart: normType(tpl.restart) },
 		model: normalizeModelObject(src.model),
 		// v0.16.7（任务 #400）：尾部重命名提示策略（缺键/非法值 ⇒ off = 默认不派发，与用户口径一致）
-		renameHintPolicy: RENAME_HINT_POLICIES.includes(src.renameHintPolicy) ? src.renameHintPolicy : RENAME_HINT_POLICY_DEFAULT
+		renameHintPolicy: RENAME_HINT_POLICIES.includes(src.renameHintPolicy) ? src.renameHintPolicy : RENAME_HINT_POLICY_DEFAULT,
+		// v0.23.0：高峰期前置提示（默认空串 = 不发送）
+		peakNotice: typeof src.peakNotice === "string" ? src.peakNotice : PEAK_NOTICE_DEFAULT
 	};
 }
 /** v0.16.0：整份配置校验 —— 全局默认 + 三类模板各自的**组合后**模板都按 validateDispatchTemplates 同口径校验。 */
@@ -391,6 +439,10 @@ export function validateDispatchSettings(raw) {
 	}
 	// v0.16.7（任务 #400）：尾部提示策略取值校验（normalize 已归一，这里给 config.set 显式报错）
 	if (!RENAME_HINT_POLICIES.includes(s.renameHintPolicy)) errors.push(`renameHintPolicy 必须是 ${RENAME_HINT_POLICIES.join(" / ")} 之一`);
+	// v0.23.0：高峰期前置提示校验（空串 = 不发送，合法）
+	const pn = validatePeakNotice(s.peakNotice);
+	errors.push(...pn.errors);
+	warnings.push(...pn.warnings);
 	return { ok: errors.length === 0, errors, warnings: [...new Set(warnings)], normalized: s };
 }
 /** 批四：读取配置（缺失=默认可继续；解析/校验失败 ⇒ 默认 + ok:false，由派发方记 diag 后继续）。 */
@@ -1149,6 +1201,11 @@ async function writeDispatchSettings(patch) {
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "prefix")) nextRaw.prefix = patch.prefix;
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "suffix")) nextRaw.suffix = patch.suffix;
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "model")) nextRaw.model = patch.model;
+		// v0.23.0：高峰期前置提示（空串 = 关闭；类型在 config.set 已收窄）
+		if (patch && Object.prototype.hasOwnProperty.call(patch, "peakNotice")) {
+			if (typeof patch.peakNotice !== "string") return { ok: false, error: { code: "bad-request", message: "peakNotice 必须是字符串（空串 = 不发送）" } };
+			nextRaw.peakNotice = patch.peakNotice;
+		}
 		// v0.16.7（任务 #400）：尾部重命名提示策略（off / newSessionFirst）
 		if (patch && Object.prototype.hasOwnProperty.call(patch, "renameHintPolicy")) {
 			if (!RENAME_HINT_POLICIES.includes(patch.renameHintPolicy)) return { ok: false, error: { code: "bad-request", message: `renameHintPolicy 必须是 ${RENAME_HINT_POLICIES.join(" / ")} 之一` } };
@@ -4496,6 +4553,71 @@ async function renameQueueSessionForCancel(task) {
 		ctx.logger?.warn?.(`dsh-taskqueue: [fail-safe] 空 turn 转正未安装 — ${String(err?.message ?? err)} (确认 turn 退回旧行为; 入队/派发其余功能照旧)`);
 		void appendDiag({ event: "enqueue.empty-turn.install-failed", reason: String(err?.message ?? err).slice(0, 160) });
 	}
+
+	// ================= v0.23.0: 高峰期前置提示 (peak notice) =================
+	// 用户 2026-12-21 口径：可配置文本；错峰出行开启 + 高峰期时，在「用户发出的第一个消息面前」发出；
+	//   错峰出行关闭 ⇒ 不生效；错峰出行开启但本会话豁免（选择立即发送）⇒ 固定触发；
+	//   默认不发送，用户设置了文本才发送。实现：在用户消息所在步骤的 pre-step 决策里，
+	//   把一条 notice（source.form="notice"）插到首条 source.kind="user" 的消息之前 ⇒
+	//   宿主会把它作为独立 user/message 落盘，GUI 以「上下文注入」行展示在用户气泡前，模型也能看到。
+	//   · 只加消息、不唤醒/不 steer/不 followup/不改消息内容；next() 仍恰好一次。
+	//   · 错峰出行关闭 / 平峰 / 文本为空 / 无用户消息 / 非 enter / abort ⇒ 原样透传。
+	//   · 本会话是否豁免不影响判定（豁免=立即发送时最需要这句提醒；未豁免的普通高峰消息已在客户端入队，
+	//     根本不会在高峰进入 pre-step；高峰派发的队列任务/附件直发等实际在高峰送达的路径照常命中）。
+	//   · 放置在内层 ({global:true} 不 prepend)：空 turn C1（确认消息）在外层直接返回空 messages，
+	//     不会把提示带进空 turn；仍在 next() 之后执行，异常只记 diag、绝不改变原 decision。
+	try {
+		if (typeof ctx.on !== "function") throw new Error("ctx.on 不可用");
+		ctx.on("agent/pre-step", async (payload, next) => {
+			const decision = await next();
+			try {
+				if (!decision || decision.kind !== "enter") return decision;
+				if (payload?.signal?.aborted === true) return decision;
+				const messages = Array.isArray(decision.messages) ? decision.messages : [];
+				const userMsgs = messages.filter((m) => m && m.source && m.source.kind === "user");
+				if (!userMsgs.length) return decision;
+				// C1 确认消息：纯确认批次交给外层 emptyTurnHandler 置空；这里先跳过，避免无谓读配置
+				if (userMsgs.every((m) => m && m.id && confirmMessageIds.has(m.id))) return decision;
+				if (messages.some((m) => m && m.source && m.source.kind === PEAK_NOTICE_SOURCE_KIND)) return decision;
+				// 先读文本：默认空串时不触发任何时段/网络判定（新功能未配置时零开销）
+				let settingsRes = null;
+				try { settingsRes = await readDispatchSettings(); } catch { settingsRes = null; }
+				const rawText = settingsRes?.ok ? (settingsRes.settings?.peakNotice || "") : "";
+				if (String(rawText).trim() === "") return decision;
+				const mode = await readMode();
+				if (!mode || mode.enabled !== true) return decision;
+				const ws = await resolveWindows();
+				const peak = effectivePeak(mode, ws, new Date());
+				const plan = decidePeakNoticeInjection({
+					decisionKind: decision.kind, messages,
+					aborted: payload?.signal?.aborted === true,
+					enabled: mode.enabled === true, peak,
+					text: rawText,
+					alreadyInjected: messages.some((m) => m && m.source && m.source.kind === PEAK_NOTICE_SOURCE_KIND)
+				});
+				if (!plan.inject) return decision;
+				const steps = normalizeStepBudgetSteps(mode.stepBudgetSteps);
+				const rendered = renderPeakNotice(rawText, { steps });
+				if (!rendered) return decision;
+				const notice = createUserMessage({
+					content: [{ type: "text", text: rendered }],
+					source: { kind: PEAK_NOTICE_SOURCE_KIND, form: "notice", summary: PEAK_NOTICE_SUMMARY }
+				});
+				const nextMessages = messages.slice();
+				nextMessages.splice(plan.insertAt, 0, notice);
+				const sessionId = payload?.agent?.session?.id ? String(payload.agent.session.id) : null;
+				void appendDiag({ event: "peak-notice.inject", sessionId: shortSession(sessionId), turn: payload?.turn ?? null, step: payload?.step ?? null, chars: rendered.length, steps, debug: mode.debug });
+				return { ...decision, messages: nextMessages };
+			} catch (err) {
+				// 规则② fail-safe：提示注入失败绝不阻断/改变原决策
+				void appendDiag({ event: "peak-notice.error", error: String(err?.message ?? err).slice(0, 160) });
+				return decision;
+			}
+		}, { global: true });
+	} catch (err) {
+		ctx.logger?.warn?.(`dsh-taskqueue: [fail-safe] 高峰期前置提示未安装 — ${String(err?.message ?? err)} (其余功能照旧)`);
+		void appendDiag({ event: "peak-notice.install-failed", reason: String(err?.message ?? err).slice(0, 160) });
+	}
 	// 准入红线② (路径级 SKIPPED, 如实标注): 暂停闸门/提问卡/横幅/时段库的降级必须写进适配状态 note ——
 	//   否则面板显示 OK 而"高峰暂停"这条路径其实是坏的 (= 禁止的"报 OK 而功能坏")。
 	try {
@@ -5675,7 +5797,12 @@ async function renameQueueSessionForCancel(task) {
 					// v0.16.7（任务 #400）：尾部重命名提示策略（off 默认 / newSessionFirst 仅新建会话第一条）
 					renameHintPolicy: r.settings.renameHintPolicy,
 					renameHintPolicies: RENAME_HINT_POLICIES,
-					renameHintPolicyDefault: RENAME_HINT_POLICY_DEFAULT
+					renameHintPolicyDefault: RENAME_HINT_POLICY_DEFAULT,
+					// v0.23.0（新功能）：高峰期前置提示（默认空串 = 不发送；占位符 {steps} 取错峰步数）
+					peakNotice: r.settings.peakNotice,
+					peakNoticeDefault: PEAK_NOTICE_DEFAULT,
+					peakNoticeLimits: { max: PEAK_NOTICE_MAX },
+					peakNoticePlaceholders: PEAK_NOTICE_PLACEHOLDERS
 				} };
 			}
 			case "config.set": {
@@ -5701,17 +5828,27 @@ async function renameQueueSessionForCancel(task) {
 					}
 					patch.renameHintPolicy = payload.renameHintPolicy;
 				}
-				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "需要 prefix / suffix / templates / model / renameHintPolicy 至少一项" } };
+				// v0.23.0：高峰期前置提示（空串 = 不发送/清空）
+				if (payload && Object.prototype.hasOwnProperty.call(payload, "peakNotice")) {
+					if (typeof payload.peakNotice !== "string") {
+						return { ok: false, error: { code: "bad-request", message: "peakNotice 必须是字符串（空串 = 不发送）" } };
+					}
+					patch.peakNotice = payload.peakNotice;
+				}
+				if (!Object.keys(patch).length) return { ok: false, error: { code: "bad-request", message: "需要 prefix / suffix / templates / model / renameHintPolicy / peakNotice 至少一项" } };
 				const r = await writeDispatchSettings(patch);
 				if (!r.ok) return { ok: false, error: r.error };
-				void appendDiag({ event: "dispatch.settings-set", fields: Object.keys(patch), prefixLen: r.settings.prefix.length, suffixLen: r.settings.suffix.length, renameHintPolicy: r.settings.renameHintPolicy, warnings: (r.warnings ?? []).length });
+				void appendDiag({ event: "dispatch.settings-set", fields: Object.keys(patch), prefixLen: r.settings.prefix.length, suffixLen: r.settings.suffix.length, renameHintPolicy: r.settings.renameHintPolicy, peakNoticeLen: r.settings.peakNotice.length, warnings: (r.warnings ?? []).length });
 				return { ok: true, value: {
 					settings: r.settings,
 					defaults: { ...DISPATCH_TEMPLATE_DEFAULTS },
 					warnings: r.warnings ?? [],
 					hostDefault: normalizeModelObject(hostDefaultSelection()),
 					modelSource: r.settings.model ? "file" : "host",
-					schemaVersion: DISPATCH_SETTINGS_SCHEMA
+					schemaVersion: DISPATCH_SETTINGS_SCHEMA,
+					peakNoticeDefault: PEAK_NOTICE_DEFAULT,
+					peakNoticeLimits: { max: PEAK_NOTICE_MAX },
+					peakNoticePlaceholders: PEAK_NOTICE_PLACEHOLDERS
 				} };
 			}
 			case "add": {
