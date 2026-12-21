@@ -2416,6 +2416,8 @@ window.__ModuleLoader__.load({
 			"tasks.templateOverride": "任务覆盖", "tasks.templateInherit": "按类型/全局",
 			"tplTypeTitle": "分类模板", "tplTypeHint": "留空 = 该字段回落到全局默认；三类模板只覆盖各自触发方式。",
 			"tplType.offpeak": "等低谷", "tplType.at": "指定时间", "tplType.restart": "重启后",
+			// v0.16.7（任务 #400）：圆盘选择器 4 键从主 NS 词典同步到面板词典（面板用 pageT=PANEL_NS，缺键会直显 key）
+			"atPickerPlaceholder": "选择派发时间", "atPickerPickDate": "点日期后自动选择时间（不用手动输入）", "atPickerConfirm": "确定", "atPickerCancel": "取消",
 			"modelTitle": "全局派发默认模型", "modelFollowHostHint": "全局默认当前跟随宿主新会话默认；固定后可一键恢复跟随。",
 			"modelSave": "保存模型", "modelFollowHost": "恢复跟随宿主", "modelHostNow": "宿主当前默认：",
 			"modelSaved": "✓ 模型设置已保存", "modelFollowed": "✓ 已恢复跟随宿主",
@@ -2576,6 +2578,7 @@ window.__ModuleLoader__.load({
 			"tasks.templateOverride": "task override", "tasks.templateInherit": "type/global",
 			"tplTypeTitle": "Per-type templates", "tplTypeHint": "Empty falls back to the global default; each type only overrides its own trigger.",
 			"tplType.offpeak": "Off-peak", "tplType.at": "Specific time", "tplType.restart": "After restart",
+			"atPickerPlaceholder": "Pick a dispatch time", "atPickerPickDate": "Pick a date, then the hour/minute wheels open automatically", "atPickerConfirm": "OK", "atPickerCancel": "Cancel",
 			"modelTitle": "Global dispatch default model", "modelFollowHostHint": "Currently following the host new-session default; pin it or restore with one click.",
 			"modelSave": "Save model", "modelFollowHost": "Follow host", "modelHostNow": "Host default: ",
 			"modelSaved": "✓ Model setting saved", "modelFollowed": "✓ Following host again",

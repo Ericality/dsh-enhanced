@@ -1540,6 +1540,53 @@ async function initTaskqueueStorage(ctx) {
 	}
 }
 
+/* ------------------------------------------------------------------ RPC 错误信封归一
+ * 宿主客户端 `@deepseek-ai/dsh-client-connection/src/client/rpc.ts:153-159` 对失败回包要求：
+ *   `result.ok === false`、`error` 为 record、`code`/`message` 为 string、`details` 为 record；
+ * 缺 `details` 会在客户端抛 `connection: invalid server-response failure`，把真实错误（如
+ * `attachment-save-failed`）吞成一句无法排查的提示。⇒ registerRpc 入口统一包装 handler：
+ *   · `{ok:true,...}` **原样返回**（成功回包结构不变，不增键不改值）；
+ *   · `{ok:false,error}` 归一为 `{ok:false,error:{code,message,details}}`（details 非 record ⇒ `{}`）；
+ *   · handler 与归一过程抛异常 / 返回非法形状 ⇒ 兜底成同样合法的错误信封。
+ * 导出仅供离线判据/测试直接断言（与文件内其它纯函数出口同例）；业务注册点只有 registerRpc。
+ */
+function isRpcRecord(value) { return typeof value === "object" && value !== null && !Array.isArray(value); }
+function normalizeRpcError(error) {
+	const err = isRpcRecord(error) ? error : {};
+	const code = typeof err.code === "string" && err.code
+		? err.code
+		: (err.code == null || err.code === "" ? "internal" : String(err.code));
+	const message = typeof err.message === "string"
+		? err.message
+		: (err.message == null ? "未知错误" : String(err.message));
+	return { ...err, code, message, details: isRpcRecord(err.details) ? err.details : {} };
+}
+function normalizeRpcResult(result) {
+	if (isRpcRecord(result) && result.ok === true) return result;
+	if (isRpcRecord(result) && result.ok === false) return { ...result, error: normalizeRpcError(result.error) };
+	return { ok: false, error: { code: "internal", message: "RPC handler 返回非法结果（需为 {ok:true} 或 {ok:false,error}）", details: {} } };
+}
+export function wrapRpcHandler(handler) {
+	if (typeof handler !== "function") return handler;
+	return async function rpcEnvelopeWrapped(endpoint, payload, ...rest) {
+		try {
+			const result = await handler(endpoint, payload, ...rest);
+			return normalizeRpcResult(result);
+		} catch (err) {
+			// 含 handler 抛错与归一自身异常：统一兜底成客户端可接受的错误信封（不再抛出到外层网关）
+			try {
+				const message = err && typeof err === "object" && typeof err.message === "string" && err.message
+					? err.message
+					: (err == null ? "未知错误" : String(err));
+				const raw = isRpcRecord(err) ? { ...err, message } : { code: "internal", message };
+				return { ok: false, error: normalizeRpcError({ code: "internal", ...raw }) };
+			} catch {
+				return { ok: false, error: { code: "internal", message: "RPC handler 与错误归一均异常", details: {} } };
+			}
+		}
+	};
+}
+
 export async function apply(ctx, config) {
 	await initTaskqueueStorage(ctx);
 	// ================= host-compat 适配闸门 (阶段 1; 契约 §2/§3/§4/§10) =================
@@ -1650,6 +1697,9 @@ export async function apply(ctx, config) {
 	const rpcRegistered = new Set(); // ★ 批 4 件②：**幂等打标**（成功过即跳过，防宿主 `duplicate` 抛错）
 	function registerRpc(channel, handler, options) {
 		if (rpcRegistered.has(channel)) return { ok: true, already: true };
+		// 错误信封统一归一：channelFace 与 rpcHandle 两条注册路径收到同一份包装后 handler
+		// （{ok:false,error} 补 details，成功回包原样透传，异常兜底；见 wrapRpcHandler 注释）。
+		const rpcHandler = wrapRpcHandler(handler);
 		// ★`#A59`：0.2.2 先走官方 Fetch 面（`/api/queue/<ep>`）
 		try {
 			if (typeof seams?.channelFace === "function") {
@@ -1658,14 +1708,14 @@ export async function apply(ctx, config) {
 				//   runnow/editstart/editend（旧表写 "run-now" 而 handler 是 "runnow" ⇒ 面板「立即派发」与
 				//   编辑锁在 0.2.2 Fetch 面下 404/未知端点）。现表 = RPC handler 全集（含 run-now 兼容别名）。
 				const EPS = ["list", "edit", "cancel", "runnow", "run-now", "editstart", "editend", "mode.get", "mode.set", "mode.pause", "mode.exempt", "mode.pauseExempt", "mode.debug", "diag", "diag.get", "config.get", "config.set", "add", "ui.get", "ui.set", "plan.import", "plan.list", "plan.get", "plan.sign", "away.get", "away.set"];
-				const face = seams.channelFace(ctx, channel, EPS, handler);
+				const face = seams.channelFace(ctx, channel, EPS, rpcHandler);
 				if (face?.ok) { rpcRegistered.add(channel); return { ok: true, via: "fetch", routes: face.routes }; }
 			}
 		} catch (err) { seamFail(`RPC ${channel}`, `channelFace 异常: ${String(err?.message ?? err)}`); }
 		if (!capOk("rpcHandle")) { seamFail(`RPC ${channel}`, "缺能力 rpcHandle"); return { ok: false, reason: "rpcHandle" }; }
 		try {
 			// options 必传 (宿主 register 直接读 options.authority, 缺参会 TypeError) — 作为 seam 第 4 参转发
-			const r = seamFn("rpcHandle")(ctx, channel, handler, options);
+			const r = seamFn("rpcHandle")(ctx, channel, rpcHandler, options);
 			if (!r?.ok) { seamFail(`RPC ${channel}`, `rpcHandle 失败: ${r?.reason ?? "unknown"}`); return r ?? { ok: false, reason: "rpcHandle" }; }
 			rpcRegistered.add(channel);
 			return r;

@@ -9,7 +9,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.22.1
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.22.2
 dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：横幅渲染器
 ```
 
@@ -26,6 +26,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 - 2026-12-17：`dsh-mesh-panel` 0.7.3 手机授权会话改为本机独立 SQLite 库持久化（`$DSH_HOME/mesh-panel/lan-sessions.db`）：重启或插件重载后未过期会话（含永不过期）继续有效；只存会话 id 哈希与元数据，不存 cookie 明文、令牌或二维码；`node:sqlite` 不可用或库异常时降级为内存并如实提示。升级后首次仍需重新扫码一次。
 - 2026-12-17：`dsh-cost-ledger` 0.7.0 与 `dsh-taskqueue` 0.22.0 持久化切 SQLite（各自 `plugin-data/cost-ledger/cost-ledger.db`、`plugin-data/taskqueue/taskqueue.db`，WAL + `synchronous=FULL` + 0600）：首次启动自动迁移旧 JSON（先备份、导入对撞后归档到只读 `legacy-json/`）；旧 JSON 仅在迁移前/迁移失败/helper 缺失/坏库时只读应急，运行时唯一写面为 SQLite，上述异常一律 `DEGRADED` 并如实提示、不写回旧 JSON；共享库 `@ericality/dsh-sqlite-store` 0.1.0 随依赖自动带入。
 - 2026-12-17 补丁：`dsh-cost-ledger` 0.7.1 / `dsh-taskqueue` 0.22.1：helper 改为动态加载（缺失时插件降级不崩），并修复二次迁移/留档时 `migration-manifest.json` 合并丢项；SQLite 口径、RPC、配置键与 UI 不变，helper 仍 0.1.0。
+- 2026-12-21 补丁：`dsh-taskqueue` 0.22.2：面板「指定时间」圆盘选择器的 4 个 i18n 键补入面板词典（不再直显 `atPickerPlaceholder` 等裸 key，按钮与提示恢复中文/英文文案）；`/queue` RPC 错误回包统一补 `details`（客户端不再把服务端错误误报为 `connection: invalid server-response failure`，保留真实错误码与消息）；成功回包、存储、RPC 端点与调度语义不变。
 
 ## 可安装插件
 
@@ -45,7 +46,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.5   # 可选：�
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.28 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.33 |
 | `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.31 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复；持久化迁 SQLite（自动迁移旧 JSON、坏库降级禁派发、导出/回滚） | 0.22.1 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复；持久化迁 SQLite（自动迁移旧 JSON、坏库降级禁派发、导出/回滚）；时间选择器文案与 RPC 错误可读性修复 | 0.22.2 |
 
 ## 共享库
 
