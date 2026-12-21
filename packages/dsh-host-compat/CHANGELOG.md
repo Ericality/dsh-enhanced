@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.1.52] - 2026-12-21
+
+### 修复（RPC Fetch 网关失败信封补 `details`）
+
+- **网关自造错误补 `details:{}`**：`/api/<channel>/<endpoint>` 信封入口（`lib/seams.js` 的 `makeEnvelopeFetch`）在 body 非 JSON、非 `client-request`、`method` 不匹配端点、handler 抛异常时，失败信封统一带 `error.details` 对象；此前缺该键，宿主客户端 `parseConnectionResponse` 会抛 `connection: invalid server-response failure`，把网关层真实错误吞掉。
+- **handler 失败结果归一**：handler 返回 `{ok:false,error}` 时，`details` 缺省或非 record 补/归零为 `{}`（已有 record 原样保留）；`code`/`message` 非 string 时按 string 归一；非对象或非 success/failure 的非法返回归为 `gateway/internal`。成功回包 `{ok:true,...}` 原样透传（键集与值不变）。
+- 只改 `lib/seams.js` 网关信封；不增能力键、不改 RPC 载荷/端点/UI、不碰宿主直连面。判据：`scripts/host-compat-envelope-details-test.mjs`（正控 + 负控必红）；既有 `scripts/taskqueue-rpc-envelope-test.mjs` 回归见证据 README。
+- **自有状态迁 SQLite（待改旧条清零）**：新增 `lib/state-store.js`，`<DSH_COMPAT_DIR|$DSH_HOME/plugin-data/host-compat>/host-compat.db`（appId `HCMP`，KV）为真源，承接 `ui`、`compat-status` 分片、`dismiss`、`assistant-guard`、`compat-backfill`；首次打开自动导入旧 JSON（先备份到 `legacy-backup-<stamp>/`），旧 JSON 继续作为兼容镜像写出/回滚面。`assistant-guard` 从 DB 读配置并把诊断写 DB；helper 缺失/坏库退回旧 JSON 读写并在 `status.issues` 如实降级。新增 `@ericality/dsh-sqlite-store` 依赖（`>=0.1.0 <0.2.0`）与 `probes/state-migrate.mjs`（status/convert/verify/export/rollback）。判据：`scripts/host-compat-state-sqlite-test.mjs` 23/0；回滚/导出/缺 helper 降级均覆盖。
+- 版本同步：`package.json`、`lib/index.js` VERSION 常量、README 安装版本；回滚＝装回 0.1.51（纯代码，无数据面迁移）。
+
 ## [0.1.51] - 2026-12-17
 
 ### 变更（自研插件详情页隐藏配置项，任务 #440）

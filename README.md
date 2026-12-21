@@ -28,6 +28,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：�
 - 2026-12-17 补丁：`dsh-cost-ledger` 0.7.1 / `dsh-taskqueue` 0.22.1：helper 改为动态加载（缺失时插件降级不崩），并修复二次迁移/留档时 `migration-manifest.json` 合并丢项；SQLite 口径、RPC、配置键与 UI 不变，helper 仍 0.1.0。
 - 2026-12-21 新增：`dsh-taskqueue` 0.23.0：新增可配置的「高峰期前置提示」——错峰出行开启且处于高峰时，在用户消息进入模型前插入一条提示（本会话豁免/选择立即发送照常触发；错峰出行关闭不生效）；默认空串不发送；`{steps}` 取错峰步数（默认 10）；设置卡「文案」Tab 可编辑、保存、清空。
 - 2026-12-21 补丁：`dsh-taskqueue` 0.22.2：面板「指定时间」圆盘选择器的 4 个 i18n 键补入面板词典（不再直显 `atPickerPlaceholder` 等裸 key，按钮与提示恢复中文/英文文案）；`/queue` RPC 错误回包统一补 `details`（客户端不再把服务端错误误报为 `connection: invalid server-response failure`，保留真实错误码与消息）；成功回包、存储、RPC 端点与调度语义不变。
+- 2026-12-21 补丁：`dsh-host-compat` 0.1.52：① `/api/<channel>/<endpoint>` Fetch 网关失败信封统一补 `details:{}`（网关自造错误与 handler 失败结果归一，成功回包原样；宿主客户端不再抛 `connection: invalid server-response failure`）；② 自有状态迁 SQLite（`host-compat.db` 为真源，旧 JSON 保留为兼容镜像/回滚面；helper 缺失/坏库退回旧 JSON 并如实降级）。
 
 ## 可安装插件
 
@@ -39,7 +40,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：�
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏；持久化迁 SQLite（自动迁移旧 JSON、legacy-json 只读、导出/回滚） | 0.7.1 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.27 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。未装或不可用横幅插件时提供会话内 56px 简版回退横幅（回合进行中可见可操作、与 notice-banner 互斥）。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块 | 0.6.0 |
-| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件 | 0.1.51 |
+| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像） | 0.1.52 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化 | 0.7.3 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.29 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.6 |

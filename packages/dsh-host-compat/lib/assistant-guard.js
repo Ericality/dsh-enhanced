@@ -21,6 +21,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { ASSISTANT_TOOL_MAP, ASSISTANT_TOOL_MAP_META, HOST_ALLOW_TOOLS, isMappedPackage, deriveMcpGroups } from "./assistant-tools.js";
+import { STATE_KEYS, readStateDoc, writeStateDoc } from "./state-store.js";
 
 export const name = "host-compat-assistant-guard";
 /** 只依赖工具注册表：restrict 必须在有 scope 的 preset 上下文里调用。 */
@@ -54,6 +55,11 @@ export function normalizeAssistantConfig(raw) {
 /** 读 ui.json 里的 assistant 配置（只读；任何异常回落缺省）。 */
 export function readAssistantConfig(file = uiFile()) {
 	try {
+		// 默认路径：先读 SQLite 真源（ui 文档）；helper 缺失/坏库时退回 ui.json 兼容镜像。
+		if (file === uiFile()) {
+			const r = readStateDoc(STATE_KEYS.ui, null);
+			if (r.ok) return normalizeAssistantConfig(r.found ? r.value?.assistant : null);
+		}
 		const raw = JSON.parse(readFileSync(file, "utf8"));
 		return normalizeAssistantConfig(raw?.assistant);
 	} catch {
@@ -195,6 +201,9 @@ export function createGuard(ctx, options = {}) {
 			})(),
 			files: { ui: cfgFile, state: guardFile() }
 		};
+		// 真源：SQLite KV（helper 缺失/坏库时退回旧 JSON）；兼容镜像仍写 assistant-guard.json。
+		const w = writeStateDoc(STATE_KEYS.guard, next);
+		if (!w.ok && w.mode === "sqlite") logWarn(`诊断写库失败（限制本身不受影响）: ${String(w.error ?? "未知原因")}`);
 		if (!writeJson0600(guardFile(), next)) logWarn("诊断文件写盘失败（限制本身不受影响）");
 		state.lastWriteAt = now;
 	}

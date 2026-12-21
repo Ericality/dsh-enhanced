@@ -41,7 +41,7 @@
 | `dsh-mesh-panel` | `host-compat` |
 | `dsh-fileserve` | `host-compat` |
 | `dsh-preset-studio` | `host-compat` |
-| `dsh-host-compat` | 无 |
+| `dsh-host-compat` | `sqlite-store` |
 
 共享库：
 

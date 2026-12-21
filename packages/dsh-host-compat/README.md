@@ -13,7 +13,7 @@ A shared compatibility base that probes host capabilities and reports capability
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-host-compat@0.1.51
+dsh plugin --profile web add @ericality/dsh-host-compat@0.1.52
 ```
 
 其余插件把本包列为普通依赖（安装时自动带入代码，无需先手动预装）；同一 profile 内共用同一份实装，保持单实例。也可先显式安装本包以钉版本。
@@ -33,6 +33,7 @@ const result = probe(["eventTypeRegistry"], "my-plugin", "0.1.0");
 - 能力探测：检查宿主是否提供会话事件、命令、工具、团队等能力，并区分必需项与可选项。
 - 三态降级：缺失必需能力报 BLOCKED，缺失可选能力报 DEGRADED，全部就绪为 OK。
 - 状态汇总：把各插件登记的适配状态合并为一份总览，按最差状态呈现。
+- 状态持久化（0.1.52）：`host-compat.db`（SQLite，KV）为真源，承接 ui 配置、适配分片、dismiss、assistant-guard 诊断与回填汇总；旧 JSON 继续作为兼容镜像写出，helper 缺失/坏库时退回旧 JSON 并如实降级。
 - 详情页展示（0.1.50 起仅本包详情页）：在宿主适配层自己的插件详情页查看「适配开关 / 适配状态」两 tab；官方插件、其它自研插件、行/条目详情页不再注入适配段，也不拉取状态。逐插件适配状态改在左栏「宿主适配层」页的「已接入插件」清单查看。
 - 接入清单：在左栏宿主适配层页列出全部已接入插件与状态，可筛选、搜索、刷新，区分插件、共享库与未加载条目。
 - 降级横幅：整层状态不为 OK 时，在会话中显示可折叠的状态卡，列出受影响插件。

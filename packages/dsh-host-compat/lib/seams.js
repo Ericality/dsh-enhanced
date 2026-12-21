@@ -1383,6 +1383,36 @@ export function rpcRegistrationState() {
 	return rpcRegistration === null ? null : { ...rpcRegistration };
 }
 
+/* 宿主客户端 `parseConnectionResponse`（@deepseek-ai/dsh-client-connection/src/client/rpc.ts:153-159）
+ * 要求失败回包 `error` 为 record 且 `code`/`message` 为 string、`details` 为 record；缺 `details` 会在
+ * 客户端抛 `connection: invalid server-response failure`，把真实错误吞成不可排查提示（0.22.2 任务队列
+ * 附件保存失败实证）。网关自造错误与 handler 返回的失败结果都必须补齐 `details:{}`；成功回包原样不动。 */
+function isSeamRecord(value) { return typeof value === "object" && value !== null && !Array.isArray(value); }
+function gatewayFailure(code, message) {
+	return { ok: false, error: { code, message, details: {} } };
+}
+/** 归一 handler 结果：成功原样返回；失败结果补 `details:{}`（已有 record 保留）并保证 code/message 为 string；
+ *  非对象/非 success/failure 形状按网关 internal 归一（不再让客户端看到 invalid server-response failure）。 */
+function normalizeEnvelopeResult(result) {
+	if (isSeamRecord(result) && result.ok === true) return result;
+	if (!isSeamRecord(result) || result.ok !== false) {
+		return gatewayFailure("gateway/internal", "handler returned invalid server-response result");
+	}
+	const err = isSeamRecord(result.error) ? result.error : null;
+	if (err && typeof err.code === "string" && err.code && typeof err.message === "string" && isSeamRecord(err.details)) {
+		return result;
+	}
+	const base = err || {};
+	const code = typeof base.code === "string" && base.code
+		? base.code
+		: (base.code == null || base.code === "" ? "internal" : String(base.code));
+	const message = typeof base.message === "string"
+		? base.message
+		: (base.message == null ? "未知错误" : String(base.message));
+	const details = isSeamRecord(base.details) ? base.details : {};
+	return { ...result, error: { ...base, code, message, details } };
+}
+
 /** 组装一个把 `client-request` 信封包成 `server-response` 的 Fetch handler（与宿主 `rpcFetchHandler` 同形）。 */
 function makeEnvelopeFetch(endpoint, handler, prefix) {
 	const reply = (rpcId, result) => new Response(JSON.stringify({ type: "server-response", rpcId, result }), {
@@ -1394,11 +1424,11 @@ function makeEnvelopeFetch(endpoint, handler, prefix) {
 		try {
 			body = await request.json();
 		} catch {
-			return reply("invalid", { ok: false, error: { code: "gateway/bad-request", message: "body is not JSON" } });
+			return reply("invalid", gatewayFailure("gateway/bad-request", "body is not JSON"));
 		}
 		const rpcId = typeof body?.rpcId === "string" ? body.rpcId : "invalid";
 		if (body?.type !== "client-request") {
-			return reply(rpcId, { ok: false, error: { code: "gateway/bad-request", message: "not a client-request" } });
+			return reply(rpcId, gatewayFailure("gateway/bad-request", "not a client-request"));
 		}
 		// ★`#A56`：客户端 channel 只能是单段（`CHANNEL_PATTERN=/^\/[A-Za-z0-9._~-]+$/`）⇒ 只能
 		//   `rpc.call("/api", "host-compat/<endpoint>")`，于是信封 `method` 带 `host-compat/` 前缀；
@@ -1406,12 +1436,12 @@ function makeEnvelopeFetch(endpoint, handler, prefix) {
 		const methodRaw = typeof body.method === "string" ? body.method : "";
 		const methodOk = methodRaw === endpoint || (prefix !== undefined && methodRaw === `${prefix}/${endpoint}`);
 		if (!methodOk) {
-			return reply(rpcId, { ok: false, error: { code: "gateway/bad-request", message: `method ${JSON.stringify(methodRaw)} does not match endpoint ${JSON.stringify(endpoint)}` } });
+			return reply(rpcId, gatewayFailure("gateway/bad-request", `method ${JSON.stringify(methodRaw)} does not match endpoint ${JSON.stringify(endpoint)}`));
 		}
 		try {
-			return reply(rpcId, await handler(endpoint, body.payload, request.signal, null));
+			return reply(rpcId, normalizeEnvelopeResult(await handler(endpoint, body.payload, request.signal, null)));
 		} catch (err) {
-			return reply(rpcId, { ok: false, error: { code: "gateway/internal", message: String(err?.message ?? err) } });
+			return reply(rpcId, gatewayFailure("gateway/internal", String(err?.message ?? err)));
 		}
 	};
 }
