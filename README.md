@@ -31,7 +31,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0   # 可选：�
 - 2026-12-21 补丁：`dsh-taskqueue` 0.22.2：面板「指定时间」圆盘选择器的 4 个 i18n 键补入面板词典（不再直显 `atPickerPlaceholder` 等裸 key，按钮与提示恢复中文/英文文案）；`/queue` RPC 错误回包统一补 `details`（客户端不再把服务端错误误报为 `connection: invalid server-response failure`，保留真实错误码与消息）；成功回包、存储、RPC 端点与调度语义不变。
 - 2026-12-21 补丁：`dsh-host-compat` 0.1.52：① `/api/<channel>/<endpoint>` Fetch 网关失败信封统一补 `details:{}`（网关自造错误与 handler 失败结果归一，成功回包原样；宿主客户端不再抛 `connection: invalid server-response failure`）；② 自有状态迁 SQLite（`host-compat.db` 为真源，旧 JSON 保留为兼容镜像/回滚面；helper 缺失/坏库退回旧 JSON 并如实降级）。
 - 2026-12-21 补丁：`dsh-host-compat` 0.1.53：状态层 helper 加载改顶层 `await import()`，修 0.1.52 宿主启动时与其它插件并发动态 import `@ericality/dsh-sqlite-store` 的 `not yet fully loaded` 竞态（0.1.52 首启曾退回旧 JSON 并记 `state-store` 降级；0.1.53 起状态层正常使用 SQLite，已有 DB 启动时按 `probedAt` 合并更新的旧 JSON 镜像分片）。
-- 2026-12-22 新增：`dsh-banner-kit` 0.1.7：新增条幅类型注册表 `lib/types.js`（内置 10 族作为注册项，可经 `registerBannerType` 扩展；`restart` 声明 `surface:"pinned"` + `lifecycle:"active"`，`install` 变体仅覆盖 label「优雅安装」与 renderer、与 restart 同色同图标；`emit` 按注册表校验 family）。条目键集不变，旧卡/旧客户端零影响。
+- 2026-12-22 新增：`dsh-banner-kit` 0.1.7（0.1.8 仅文档修正：README 安装命令与兼容性口径）：新增条幅类型注册表 `lib/types.js`（内置 10 族作为注册项，可经 `registerBannerType` 扩展；`restart` 声明 `surface:"pinned"` + `lifecycle:"active"`，`install` 变体仅覆盖 label「优雅安装」与 renderer、与 restart 同色同图标；`emit` 按注册表校验 family）。条目键集不变，旧卡/旧客户端零影响。
 - 2026-12-22 新增：`dsh-notice-banner` 0.13.0：消费条幅类型注册表（`notice/list` 支持 `want.types` 下发类型表），新增 pinned 置顶表面（标题栏下方、对齐聊天列、按卡高留白、终态立即隐藏并保留历史；error 退出失败保留显示至手动重启/刷新）与 `InstallPanel`；restart 与 graceful-install 卡不再进入会话流；旧客户端/旧服务端回落旧 flow 与旧色表。
 - 2026-12-22 新增：`dsh-graceful-restart` 0.7.0：立即重启收尾补发 notify 会话卡（修错会话与 stale 残留）；新增 graceful-install 卡（仅新客户端+新服务端发，与回退条互斥）；`/graceful-install` 新增 `status`/`cancel` RPC。
 
@@ -61,7 +61,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0   # 可选：�
 
 | 包 | 用途 | 版本 |
 |---|---|---|
-| `@ericality/dsh-banner-kit` | 横幅事件注册与发送助手；0.1.7 起含条幅类型注册表（内置族 + 可注册类型） | 0.1.7 |
+| `@ericality/dsh-banner-kit` | 横幅事件注册与发送助手；0.1.7 起含条幅类型注册表（内置族 + 可注册类型） | 0.1.8 |
 | `@ericality/dsh-cost-pricing` | 官方定价解析、价格缓存与费用计算 | 0.1.5 |
 | `@ericality/dsh-cost-tier` | 高峰与低谷时段判定、节假日表 | 0.1.3 |
 | `@ericality/dsh-cost-tree` | 按会话血缘汇总子 agent 用量与费用 | 0.1.4 |

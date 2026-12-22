@@ -1,6 +1,8 @@
 # 更新日志
 
 本文件记录 @ericality/dsh-banner-kit 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
+## 0.1.8 文档修正（2026-12-22）：README 安装命令版本号由误留的 0.1.1 更正为 0.1.8；兼容性声明补全为 DSH 宿主 `^0.2.2-rc.1 || ^0.3.0-rc.1`（与 engines/peerDependencies 双口径一致）。无代码、行为、导出与依赖变化；0.1.7 的功能与判据不变（注册表单测 27/27）。
+
 ## 0.1.7 条幅类型注册表（2026-12-22，方案 B · 遗留 307）：新增 `lib/types.js` 与导出 `BANNER_SURFACE`、`BANNER_LIFECYCLE`、`BANNER_FAMILIES`、`listBannerTypes`、`getBannerType`、`registerBannerType`、`isBannerFamily`、`normalizeBannerType`；内置 10 族作为注册项（family/图标/徽章/浅深色板/priority/foldable/surface/lifecycle/renderer），`restart` 声明 `surface:"pinned"` + `lifecycle:"active"`（终态相位 resumed/cancelled/timedout/invalid/done/failed；**error 按用户 2026-12-22 裁定保留显示**，为终态例外直到手动重启/刷新）并含 `install` 变体（仅覆盖 label「优雅安装」+ renderer install，不覆盖色板与图标 ⇒ 与 restart 同色同图标，family 仍 restart）；`emit` 的 family 校验改按注册表，未注册仍以 `bad-entry:bad-enum:family:<值>` 拒收；条目键集零变更（fields.js 不动），旧卡/旧客户端零影响。
 
 ## 0.1.6 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；无功能、UI 与默认值变化。
