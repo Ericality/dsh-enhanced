@@ -10,7 +10,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 
 ```sh
 dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.0
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：横幅渲染器
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0   # 可选：横幅渲染器
 ```
 
 共享库由依赖自动带入；若希望钉住共享库版本，也可在 profile 顶层显式安装同一版本（包管理器复用顶层实装，保持单实例）。装完重启 dsh web 或在插件管理页按提示重载；客户端插件需强刷页面后生效。完整发布顺序、依赖关系与单实例约束见 [DEPENDENCIES.md](DEPENDENCIES.md)。
@@ -31,6 +31,9 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：�
 - 2026-12-21 补丁：`dsh-taskqueue` 0.22.2：面板「指定时间」圆盘选择器的 4 个 i18n 键补入面板词典（不再直显 `atPickerPlaceholder` 等裸 key，按钮与提示恢复中文/英文文案）；`/queue` RPC 错误回包统一补 `details`（客户端不再把服务端错误误报为 `connection: invalid server-response failure`，保留真实错误码与消息）；成功回包、存储、RPC 端点与调度语义不变。
 - 2026-12-21 补丁：`dsh-host-compat` 0.1.52：① `/api/<channel>/<endpoint>` Fetch 网关失败信封统一补 `details:{}`（网关自造错误与 handler 失败结果归一，成功回包原样；宿主客户端不再抛 `connection: invalid server-response failure`）；② 自有状态迁 SQLite（`host-compat.db` 为真源，旧 JSON 保留为兼容镜像/回滚面；helper 缺失/坏库退回旧 JSON 并如实降级）。
 - 2026-12-21 补丁：`dsh-host-compat` 0.1.53：状态层 helper 加载改顶层 `await import()`，修 0.1.52 宿主启动时与其它插件并发动态 import `@ericality/dsh-sqlite-store` 的 `not yet fully loaded` 竞态（0.1.52 首启曾退回旧 JSON 并记 `state-store` 降级；0.1.53 起状态层正常使用 SQLite，已有 DB 启动时按 `probedAt` 合并更新的旧 JSON 镜像分片）。
+- 2026-12-22 新增：`dsh-banner-kit` 0.1.7：新增条幅类型注册表 `lib/types.js`（内置 10 族作为注册项，可经 `registerBannerType` 扩展；`restart` 声明 `surface:"pinned"` + `lifecycle:"active"`，`install` 变体仅覆盖 label「优雅安装」与 renderer、与 restart 同色同图标；`emit` 按注册表校验 family）。条目键集不变，旧卡/旧客户端零影响。
+- 2026-12-22 新增：`dsh-notice-banner` 0.13.0：消费条幅类型注册表（`notice/list` 支持 `want.types` 下发类型表），新增 pinned 置顶表面（标题栏下方、对齐聊天列、按卡高留白、终态立即隐藏并保留历史；error 退出失败保留显示至手动重启/刷新）与 `InstallPanel`；restart 与 graceful-install 卡不再进入会话流；旧客户端/旧服务端回落旧 flow 与旧色表。
+- 2026-12-22 新增：`dsh-graceful-restart` 0.7.0：立即重启收尾补发 notify 会话卡（修错会话与 stale 残留）；新增 graceful-install 卡（仅新客户端+新服务端发，与回退条互斥）；`/graceful-install` 新增 `status`/`cancel` RPC。
 
 ## 可安装插件
 
@@ -41,11 +44,11 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：�
 | `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.14 |
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏；持久化迁 SQLite（自动迁移旧 JSON、legacy-json 只读、导出/回滚） | 0.7.1 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.27 |
-| `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。未装或不可用横幅插件时提供会话内 56px 简版回退横幅（回合进行中可见可操作、与 notice-banner 互斥）。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块 | 0.6.0 |
+| `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。未装或不可用横幅插件时提供会话内 56px 简版回退横幅（回合进行中可见可操作、与 notice-banner 互斥）。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块。0.7.0 起 restart/install 卡走 notice-banner pinned 置顶表面（标题栏下方、终态立即隐藏；error 退出失败保留），旧客户端/旧服务端回落会话内 flow；立即重启收尾补发 notify 会话卡 | 0.7.0 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像） | 0.1.53 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化 | 0.7.3 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.29 |
-| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡 | 0.12.6 |
+| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡；0.13.0 起消费条幅类型注册表并新增 pinned 置顶表面（restart/graceful-install） | 0.13.0 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.24 |
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.28 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.33 |
@@ -58,7 +61,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6   # 可选：�
 
 | 包 | 用途 | 版本 |
 |---|---|---|
-| `@ericality/dsh-banner-kit` | 横幅事件注册与发送助手 | 0.1.6 |
+| `@ericality/dsh-banner-kit` | 横幅事件注册与发送助手；0.1.7 起含条幅类型注册表（内置族 + 可注册类型） | 0.1.7 |
 | `@ericality/dsh-cost-pricing` | 官方定价解析、价格缓存与费用计算 | 0.1.5 |
 | `@ericality/dsh-cost-tier` | 高峰与低谷时段判定、节假日表 | 0.1.3 |
 | `@ericality/dsh-cost-tree` | 按会话血缘汇总子 agent 用量与费用 | 0.1.4 |

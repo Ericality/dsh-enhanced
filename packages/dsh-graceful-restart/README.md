@@ -9,13 +9,14 @@ Schedules a graceful host restart that waits for all sessions and teammates to g
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-graceful-restart@0.6.0
+dsh plugin --profile web add @ericality/dsh-graceful-restart@0.7.0
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例；横幅卡片由 @ericality/dsh-notice-banner 渲染。
 
 ## 功能
 
+- **置顶卡与优雅安装卡（0.7.0，方案 B）**：配合 notice-banner 0.13.0+（服务端 `capabilities.pinned` + 客户端请求过类型表），重启卡与优雅安装卡（`kind:"install"`、`family:"restart"`、与 restart 同色同图标 + InstallPanel）走置顶表面（标题栏下方，不随会话流/折叠/滚动移动）；终态 resumed/cancelled/timedout/invalid 与安装 done/failed/cancelled 立即隐藏并保留历史，**error（退出失败）按用户 2026-12-22 裁定保留显示**（「优雅重启 · 退出失败；请手动重启」，直到手动重启/刷新）；旧客户端/旧服务端自动降级（restart 卡照旧流程内显示；install 卡仅在新客户端发，旧端保持仅文本命令）。`/graceful-install` 新增 RPC `/graceful-install`（`status`/`cancel`，供安装面板查询与取消）。
 - 命令排程：/graceful-restart [原因] 登记正常重启并弹出确认卡（取消 / 确认（等待重启）/ 立即重启）；已有排程时再次发起不报错，会重新显示同一张卡（同样的进度、新的卡片）。
 - 卡面按钮：用户发起＝取消 / 确认（等待重启）/ 立即重启；等待中＝取消 / 立即重启（可手动覆盖成强制重启）；直接发起强制重启＝取消 / 选择等待重启 / 确认（执行强制重启）；停稳中仅取消。
 - 简版回退横幅（0.6.0）：未安装 dsh-notice-banner，或横幅链路运行健康态不可用时，在发起会话的会话内顶部显示 56px 可折叠紧凑横幅（标题栏下方，任务回合进行中即可见可操作）：头行显示相位徽标与剩余时间/静默倒计时，展开后显示说明、原因与当前相位允许的按钮（确认/取消/等待重启/立即重启）；确认类相位首次出现自动展开，进入等待/停稳后自动收起，终态短暂显示。与 notice-banner 在位且健康时互斥（不双卡）；文本命令仍等价：/graceful-restart confirm（确认等待重启）、/graceful-restart force（立即重启；无排程时直接发起强制重启确认卡）、/graceful-restart cancel（取消）；另注册 graceful-restart-confirm / graceful-restart-force / graceful-restart-cancel 三个独立命令。

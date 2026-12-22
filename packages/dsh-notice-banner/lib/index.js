@@ -74,6 +74,39 @@ function makeReportErr(root = LOG_DIR) {
 }
 const reportErr = makeReportErr();
 
+/* ------------------------------------------------------------------ 2026-12-22 方案 B（遗留 307）类型注册表桥
+ * 条幅类型定义真源 = banner-kit `listBannerTypes()`（内置族 + 运行时注册）；本插件只做两件事：
+ *   · notice/list 的 `want.types === true` 回包追加 `types`（数组；未就绪 ⇒ null，客户端回落旧表）；
+ *   · 记录"哪个会话的客户端请求过 types"（⇒ 该会话页面是新客户端，支持 pinned/install 卡），
+ *     供 graceful-restart 做版本门控（旧客户端不认 pinned，避免收到未知 kind/family 卡）。
+ * 旧客户端不请求 `want.types` ⇒ 回包逐字不变；旧服务端不返回 `types` ⇒ 新客户端回落旧行为。 */
+let bannerTypesCache = null;
+let bannerTypesLoadStarted = false;
+const typesClientSessions = new Set();
+const TYPES_CLIENT_MAX = 256;
+async function loadBannerTypes() {
+	if (bannerTypesCache !== null || bannerTypesLoadStarted) return bannerTypesCache;
+	bannerTypesLoadStarted = true;
+	try {
+		const kit = await import("@ericality/dsh-banner-kit");
+		if (kit && typeof kit.listBannerTypes === "function") {
+			const list = kit.listBannerTypes();
+			if (Array.isArray(list)) bannerTypesCache = list;
+		}
+	} catch { /* 共享库缺失/旧版 ⇒ 不追加 types（客户端回落旧硬编码表，不误判 pinned） */ }
+	return bannerTypesCache;
+}
+function markTypesClient(sessionId) {
+	try {
+		if (typeof sessionId !== "string" || !sessionId) return;
+		typesClientSessions.add(sessionId);
+		if (typesClientSessions.size > TYPES_CLIENT_MAX) {
+			const first = typesClientSessions.values().next().value;
+			if (first !== undefined) typesClientSessions.delete(first);
+		}
+	} catch { /* 纯诊断集合，失败不影响读通道 */ }
+}
+
 
 export const name = "dsh-notice-banner";
 
@@ -295,6 +328,19 @@ function makeNoticeListHandler(ctxRef, loggerRef, getCapability, getVersion) {
 					if (typeof sv === "string" && sv) extra.serverVersion = sv;
 				}
 			} catch { /* 版本取不到 ⇒ 不追加（消费方按未知处理，不误报） */ }
+			/* ★2026-12-22 方案 B（遗留 307）：`want.types` ⇒ 回包追加 `types`（条幅类型注册表快照）。
+			 *   · 形状恒在（数组或 null）；null = 共享库未就绪/缺失 ⇒ 客户端回落旧硬编码表（不误判 pinned）；
+			 *   · 旧客户端不请求 ⇒ 不追加（`want` 缺省请求已在上方 return base，逐字不变）；
+			 *   · 同时登记"本会话客户端请求过类型表" ⇒ `noticeState.clientSupportsPinned` 可读
+			 *     （graceful-restart 据此只对新客户端发 install/pinned 专用卡）。 */
+			try {
+				if (want.types === true) {
+					try { markTypesClient(sessionId); } catch { /* 忽略 */ }
+					if (bannerTypesCache === null) void loadBannerTypes();
+					const ts = Array.isArray(bannerTypesCache) ? bannerTypesCache : null;
+					extra.types = ts;
+				}
+			} catch { try { extra.types = null; } catch { /* 忽略 */ } }
 			try {
 				const idx = typeof state.readIndex === "function" ? state.readIndex(sessionId) : null;
 				if (idx && idx.ok === true && idx.index && typeof idx.index === "object") {
@@ -580,6 +626,9 @@ function registerNoticeEndpoint(ctxRef, loggerRef, onRegistryFailure, onSeamStat
 export const apply = async (ctx) => {
 	const PLUGIN_ID = name;
 	const { version: PLUGIN_VERSION, blocked: pkgBlocked } = ownMeta();
+	// 2026-12-22 方案 B：预热条幅类型注册表（供 notice/list 的 want.types 与 graceful-restart 能力探测；
+	// 失败不阻塞 apply，读到 null 时客户端回落旧表）。
+	void loadBannerTypes();
 	// 路径级阻断清单 (RD-20): 运行时取自自身 package.json 的 dshCompat.blocked; 读失败 ⇒ 内置回退 + 告警
 	const BLOCKING = (Array.isArray(pkgBlocked) ? pkgBlocked : BLOCKED_FALLBACK).filter((k) => REQUIRES.includes(k));
 	if (!Array.isArray(pkgBlocked)) ctx.logger?.warn?.(`${PLUGIN_ID}: dshCompat.blocked 读取失败 → 回退内置清单 [${BLOCKING.join(", ")}]`);
@@ -685,6 +734,16 @@ export const apply = async (ctx) => {
 			list: (sessionId) => listEntriesSync(sessionId), // 同步（读通道 handler 同步返回）
 			append: (raw) => appendEntry(raw),               // 异步（生产者 await；P1-2 接线）
 			deleteCard: (p) => deleteCard(p),                // A114：按 cardId 删除（oplog 记 DELETE＋snapshot）
+			// ★ 2026-12-22 方案 B（遗留 307）：能力面（供生产者版本门控；只增不动旧键）。
+			//   · capabilities.pinned：本插件服务端支持 pinned 置顶表面与类型注册表（旧版无此对象）；
+			//   · clientSupportsPinned(sessionId)：该会话页面是否请求过 `want.types`（= 新客户端，
+			//     能消费 pinned/install 类型；旧客户端不请求 ⇒ false ⇒ 生产者不发 pinned 专用卡）；
+			//   · bannerTypes()：当前类型注册表快照（未就绪 ⇒ null）。
+			capabilities: { pinned: true, types: true },
+			clientSupportsPinned: (sessionId) => {
+				try { return typesClientSessions.has(String(sessionId ?? "")); } catch { return false; }
+			},
+			bannerTypes: () => (Array.isArray(bannerTypesCache) ? bannerTypesCache : null),
 			// ★ **段2 `B6`（2026-09-29，"不得静默"整改；`#A394`）** —— 两个**加成**面（既有键语义零改动）：
 			//   · `validate`       = **同步**形状校验（`banner-kit.validateEntry` **原物**；未加载 ⇒ `null`＝未知，不伪造）
 			//     ⇒ 供**中间件直调路径**（`host-compat/seams.js` 的 `appendNotice` 是**同步**签名）就地判形状，

@@ -9,7 +9,7 @@ Renders cost, queue, notification and ledger events as foldable banner cards ins
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。
@@ -23,6 +23,8 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.12.6
 - 历史横幅：早期横幅以只读方式归档，可在卡片详情中回看。
 - 折叠回合保留：可在设置中让队列、重启与错误卡在回合折叠后仍然显示。
 - 适配状态卡：共享底座判定整层降级时显示状态卡，列出受影响插件。
+- 置顶表面（0.13.0，方案 B）：`restart` 与 `graceful-install` 两类重要指令卡显示在会话顶部（标题栏下方、对齐聊天列、按卡高留白），不随会话流/折叠/滚动移动；终态立即隐藏并保留历史，`error`（退出失败）作为终态例外保留显示直到手动重启/刷新。旧服务端/旧客户端自动回落会话流旧形态。
+- 类型注册表消费（0.13.0）：色板/徽章/图标/渲染器来自 `dsh-banner-kit` 类型注册表（`want.types` 下发）；`install` 卡为 `restart` 家族的 kind 变体（`family:"restart"`，仅「优雅安装」徽章与 `InstallPanel` 渲染器不同，与 restart 同色同图标）。
 - 入口开关：插件页配置段与左栏「横幅卡片渲染」入口，入口开关默认关闭，关闭时收进「更多」菜单。
 
 ## 配置

@@ -185,3 +185,21 @@ export function installPhaseText(phase) {
 	default: return "空闲";
 	}
 }
+
+/** 安装相位 → 置顶卡标题（2026-12-22 方案 B：优雅安装 pinned 卡）。 */
+export function installTitleOf(phase) {
+	switch (phase) {
+	case INSTALL_PHASE.PREFLIGHT: return "优雅安装 · 施工前检查";
+	case INSTALL_PHASE.DRAINING: return "优雅安装 · 等待步骤收口";
+	case INSTALL_PHASE.QUIESCING: return "优雅安装 · 等待辅助请求收口";
+	case INSTALL_PHASE.QUIESCED: return "优雅安装 · 已静默";
+	case INSTALL_PHASE.APPLYING: return "优雅安装 · 安装中";
+	case INSTALL_PHASE.VERIFYING: return "优雅安装 · 验证中";
+	case INSTALL_PHASE.ROLLING_BACK: return "优雅安装 · 回滚中";
+	case INSTALL_PHASE.RELEASING: return "优雅安装 · 放行中";
+	case INSTALL_PHASE.DONE: return "优雅安装 · 已完成";
+	case INSTALL_PHASE.FAILED: return "优雅安装 · 已失败";
+	case INSTALL_PHASE.CANCELLED: return "优雅安装 · 已取消";
+	default: return "优雅安装";
+	}
+}

@@ -38,6 +38,7 @@
 
 import { appendFileSync, mkdirSync } from "node:fs";
 import { isRegisteredKey, statusOfKey } from "./fields.js";
+import { BANNER_SURFACE, BANNER_LIFECYCLE, BANNER_FAMILIES, listBannerTypes, getBannerType, registerBannerType, isBannerFamily, normalizeBannerType } from "./types.js";
 import { homedir } from "node:os";
 import { join as joinPath } from "node:path";
 
@@ -70,6 +71,15 @@ const reportErr = makeReportErr();
 
 /** 本库负责注册的两个自定义会话事件类型（契约 §4.5；§8 横幅由 dsh-notice-banner 客户端渲染） */
 export const TYPES = ["notice/banner", "notice/banner-replace"];
+
+/* 2026-12-22 方案 B（遗留 307）：条幅类型注册面。内置族也是注册项；新类型经
+ * `registerBannerType(def)` 注册，`emit` 按注册表校验 family；`listBannerTypes()` 经
+ * notice/list 的 `want.types` 回传客户端渲染（图标/徽章/浅深色板/surface/lifecycle/renderer）。
+ * 旧常量（CARD_FAMILY / CARD_FAMILIES）保留为内置族清单，不删不改。 */
+export {
+	BANNER_SURFACE, BANNER_LIFECYCLE, BANNER_FAMILIES,
+	listBannerTypes, getBannerType, registerBannerType, isBannerFamily, normalizeBannerType
+};
 
 /* ------------------------------------------------------------------ host-compat/seams 动态加载 */
 
@@ -242,7 +252,9 @@ export async function emit(payload, opts = {}) {
 		if (!CARD_PRIORITIES.includes(entry.priority)) return { ok: false, reason: `bad-entry:bad-enum:priority:${String(entry.priority)}` };
 		if (typeof entry.foldable !== "boolean") return { ok: false, reason: "bad-entry:bad-type:foldable" };
 		if (entry.family === undefined || entry.family === null) return { ok: false, reason: "bad-entry:missing-key:family" };
-		if (!CARD_FAMILIES.includes(entry.family)) return { ok: false, reason: `bad-entry:bad-enum:family:${String(entry.family)}` };
+		// 2026-12-22 方案 B：family 校验改按注册表（内置 10 族 + 运行时 registerBannerType 注册项）；
+		// 未注册仍按旧原因串 `bad-entry:bad-enum:family:<值>` 拒收（不静默）。
+		if (!isBannerFamily(entry.family)) return { ok: false, reason: `bad-entry:bad-enum:family:${String(entry.family)}` };
 		if (entry.form === CARD_FORM.BUBBLE && entry.foldable !== false) return { ok: false, reason: "bad-state:foldable-bubble" };
 		if (typeof entry.commandId === "string" && entry.commandId && entry.foldable !== false) return { ok: false, reason: "bad-state:foldable-command" };
 		if (entry.anchorLevel === ANCHOR_LEVEL.ROW) {

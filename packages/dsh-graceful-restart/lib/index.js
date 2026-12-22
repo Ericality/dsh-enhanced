@@ -5,12 +5,21 @@ import { createUserMessage, isAgentLoopRequest } from "@deepseek-ai/dsh-llm";
 /** ★批7 `T15`（`#A342`）：**稳定身份** `cardId` —— **同一次排程的 `scheduleId` 恒定**（排程卡与 `phase="invalid"` 自扫卡**共用同一身份** ⇒ 相位更新原地继承，不跳位）；缺 `scheduleId` ⇒ 显式 `null`。 */
 const _cardIdOfSchedule = (scheduleId) => ((scheduleId === null || scheduleId === undefined || scheduleId === "") ? null
 	: createHash("sha256").update("dsh-graceful-restart|restart|" + String(scheduleId)).digest("hex").slice(0, 32));
+/** ★2026-12-22 方案 B：install 卡身份（与 restart 前缀区分；operationId 稳定 ⇒ 同卡原地更新）。 */
+const _cardIdOfInstall = (operationId) => ((operationId === null || operationId === undefined || operationId === "") ? null
+	: createHash("sha256").update("dsh-graceful-restart|install|" + String(operationId)).digest("hex").slice(0, 32));
+/** install 卡 start/replace 记账（模块级；emit 成功才记，失败下次仍 replace:false 重试）。 */
+const installCardStarted = new Set();
+const installCardLastPhase = new Map();
+/** install 卡逐 operationId 串行队列（防止相邻相位并发 emit 时都按 replace:false 发成 start）。 */
+const installCardQueue = new Map();
+const INSTALL_CARD_STATE_MAX = 256;
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { SETTINGS_DEFAULTS, SETTINGS_NUMBERS, SETTINGS_BOOLS, SETTINGS_STRINGS, SETTINGS_UI_DEFAULT, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND, cleanSettings, validateSettings } from "./settings.js";
 import { countRestartRows, restartStatsValues } from "./counts.js";
 import { pickAnchorFromIndex } from "./anchor.js";
-import { PHASE, CONFIRM_NOTE, INSTALL_PHASE, titleOf, actionAuth, compatView, phaseText, phaseDesc, installPhaseText } from "./phases.js";
+import { PHASE, CONFIRM_NOTE, INSTALL_PHASE, titleOf, actionAuth, compatView, phaseText, phaseDesc, installPhaseText, installTitleOf } from "./phases.js";
 import {
 	DEFAULT_INSTALL_TIMEOUTS, QUIESCE_AUX_GRACE_MS, INSTALL_USAGE,
 	canonicalJson, compareFingerprints, fingerprintParts, fingerprintSummary, normalizeModelSelection,
@@ -2296,9 +2305,137 @@ export const apply = (ctx) => {
 		j.pendingOperation = op.pendingOperation ?? null;
 		j.timeout = op.timeout ?? null;
 	}
+	/** 2026-12-22 方案 B：install 卡门控 —— 新 notice-banner（capabilities.pinned）且本会话客户端请求过 types
+	 *  （clientSupportsPinned(sid)）才发 install 卡；旧服务端/旧客户端 ⇒ 不发（保持仅文本命令旧行为）。
+	 *  restart 卡不走此门控（旧客户端能按 flow 显示 + 服务端兼容别名照旧）。 */
+	function pinnedAvailableFor(sid) {
+		try {
+			const ns = ctx.get?.("noticeState");
+			if (!ns || ns.capabilities?.pinned !== true) return false;
+			if (typeof ns.clientSupportsPinned !== "function") return false;
+			return ns.clientSupportsPinned(String(sid ?? "")) === true;
+		} catch { return false; }
+	}
+
+	function installCardTargetOf(op) {
+		return op?.target ?? op?.plan?.targetName ?? op?.request?.target ?? null;
+	}
+
+	/** 安装卡 statusNote：成功摘要 / 失败 error.message / 其它相位简短进度说明（纯展示，不改安装结果）。 */
+	function installCardStatusNote(op, phase) {
+		const target = installCardTargetOf(op);
+		if (phase === INSTALL_PHASE.DONE) {
+			const affected = Array.isArray(op?.affectedWarmSessions) ? op.affectedWarmSessions.length : 0;
+			const tsc = op?.fingerprint && typeof op.fingerprint.toolSetChanged === "boolean" ? (op.fingerprint.toolSetChanged ? "是" : "否") : "未知";
+			return `${op?.kind === "upgrade" ? "已升级" : "已安装"} ${target ?? "安装事务"}：${op?.from ?? "-"} → ${op?.to ?? "-"}；影响热会话 ${affected}；工具表变化 ${tsc}`;
+		}
+		if (phase === INSTALL_PHASE.FAILED || phase === INSTALL_PHASE.CANCELLED) {
+			return String(op?.error?.message ?? (phase === INSTALL_PHASE.CANCELLED ? "安装已取消" : "安装失败"));
+		}
+		switch (phase) {
+		case INSTALL_PHASE.PREFLIGHT: return "施工前检查：解析目标与版本、校验回滚包与热会话指纹";
+		case INSTALL_PHASE.DRAINING: return "等待进行中的模型步骤收口（不取消回合、不杀后台作业）";
+		case INSTALL_PHASE.QUIESCING: return "已挂起新请求；等待辅助请求（压缩/摘要等）收口";
+		case INSTALL_PHASE.QUIESCED: return "会话与辅助请求均已停在请求边界";
+		case INSTALL_PHASE.APPLYING: return "正在安装/升级目标包；失败将自动回滚";
+		case INSTALL_PHASE.VERIFYING: return "正在验证目标版本、启用与加载状态";
+		case INSTALL_PHASE.ROLLING_BACK: return "安装失败，正在回滚旧版本";
+		case INSTALL_PHASE.RELEASING: return "正在放行被挂起的请求";
+		default: return installPhaseText(phase);
+		}
+	}
+
+	/** 发一张优雅安装置顶卡（kind=install / family=restart；新客户端按 install 变体/与 restart 同色同图标/InstallPanel 渲染）。
+	 *  fire-and-forget（调用方 void）：失败只 debug，不阻塞、不改变安装结果。
+	 *  首次 start、后续 replace:true（模块级 installCardStarted）；emit 失败不记 ⇒ 下次仍 replace:false 重试；
+	 *  同 op 同相位已成功发过则跳过，终态（done/failed/cancelled）必须发。
+	 *  逐 operationId 串行（installCardQueue）：相邻相位同时 flush 时，后一张必须等前一张落定后再判
+	 *  `installCardStarted`，避免都按 `replace:false` 发成 start（2026-12-22 首张 preflight 延后到版本解析后的配套修正）。 */
+	function emitInstallCard(op, extraPhase = null) {
+		const key = String(op?.operationId ?? "");
+		if (!key) return Promise.resolve(false);
+		// 调用当刻锁定相位（排队期间 op.phase 会继续推进；否则 releasing 可能被读成 done）。
+		const phaseAtCall = String(extraPhase ?? op?.phase ?? "");
+		const prev = installCardQueue.get(key);
+		const task = (async () => {
+			if (prev) { try { await prev; } catch { /* 前一张失败不挡后一张 */ } }
+			return await emitInstallCardNow(op, phaseAtCall || null);
+		})();
+		installCardQueue.set(key, task);
+		return task.finally(() => {
+			if (installCardQueue.get(key) === task) installCardQueue.delete(key);
+		});
+	}
+
+	async function emitInstallCardNow(op, extraPhase = null) {
+		try {
+			const phase = String(extraPhase ?? op?.phase ?? "");
+			const sid = String(op?.request?.invokedBySessionId ?? "");
+			if (!sid || !op?.operationId) return false;
+			if (!pinnedAvailableFor(sid)) return false;
+			const operationId = String(op.operationId);
+			const terminal = INSTALL_FINAL_PHASES.has(phase);
+			if (!terminal && installCardLastPhase.get(operationId) === phase) return true;
+			// 同步快照：异步 loadBannerKit/emit 期间 op 仍会继续变化，卡面必须锁定本次相位的数据。
+			const target = installCardTargetOf(op);
+			const from = op.from ?? "-";
+			const to = op.to ?? "-";
+			const now = Date.now();
+			const elapsedSec = Math.max(0, Math.round(((op.finishedAt ?? now) - (op.startedAt ?? now)) / 1000));
+			const statusNote = installCardStatusNote(op, phase);
+			const stats = [
+				{ label: "目标", value: target ?? "安装事务" },
+				{ label: "版本", value: `${from} → ${to}` },
+				{ label: "阶段", value: installPhaseText(phase) },
+				{ label: "耗时", value: `${elapsedSec}s` }
+			];
+			const lines = [
+				`目标：${target ?? "安装事务"}`,
+				`版本：${from} → ${to}`,
+				`阶段：${installPhaseText(phase)}（已用 ${elapsedSec}s）`
+			];
+			const cardId = _cardIdOfInstall(operationId);
+			const scheduleId = operationId;
+			const reason = op.request?.reason ?? "";
+			const replace = installCardStarted.has(operationId);
+			const bk = await loadBannerKit();
+			if (!bk || typeof bk.emit !== "function") { debug(`install card skip: banner-kit unavailable op=${operationId} phase=${phase}`); return false; }
+			try { await bk.ensureRegistered?.(); } catch { /* ignore */ }
+			const r = await bk.emit({
+				kind: "install", family: "restart",
+				cardId, scheduleId,
+				phase, panelPhase: phase,
+				title: installTitleOf(phase),
+				subtitle: target ?? "安装事务",
+				statusNote, lines, stats,
+				reason, at: now,
+				priority: 3, foldable: true,
+				anchorLevel: bk.ANCHOR_LEVEL.SESSION, form: bk.CARD_FORM.CARD,
+				ctxKey: null, anchorSeq: null, turn: null, commandId: null,
+				sessionId: sid,
+				source: "dsh-graceful-restart"
+			}, { replace, source: "dsh-graceful-restart" });
+			if (r?.ok === true) {
+				installCardStarted.add(operationId);
+				installCardLastPhase.set(operationId, phase);
+				while (installCardStarted.size > INSTALL_CARD_STATE_MAX) installCardStarted.delete(installCardStarted.values().next().value);
+				while (installCardLastPhase.size > INSTALL_CARD_STATE_MAX) installCardLastPhase.delete(installCardLastPhase.keys().next().value);
+				debug(`install card ${phase} op=${operationId} sid=${sid.slice(0, 12)} replace=${replace} ok=true`);
+				return true;
+			}
+			debug(`install card fail op=${operationId} phase=${phase} reason=${r?.reason ?? "unknown"}`);
+			return false;
+		} catch (err) {
+			debug(`install card error op=${op?.operationId ?? "?"}: ${String(err?.message ?? err)}`);
+			return false;
+		}
+	}
+
 	function flushInstallJournal(op) {
 		syncInstallJournal(op);
 		writeInstallJournal(op.journal);
+		// 2026-12-22 方案 B：每个相位写入后发/更新 pinned 卡（fire-and-forget；去重与终态必须发在 emitInstallCard 内）。
+		void emitInstallCard(op);
 	}
 
 	function buildInstallResult(op) {
@@ -2362,6 +2499,8 @@ export const apply = (ctx) => {
 		writeInstallJournal(op.journal);
 		if (installOp === op) installOp = null;
 		lastInstallResult = result;
+		// 2026-12-22 方案 B：终态卡（done/failed/cancelled）必须发一次；失败只 debug，不阻塞/不改变安装结果。
+		void emitInstallCard(op, finalPhase);
 		op.pendingOperation = null;
 		debug(`install: finished op=${op.operationId} ok=${result.ok} applied=${result.applied} rolledBack=${result.rolledBack} rollbackFailed=${result.rollbackFailed} phase=${op.phase} held=${op.heldSummary?.total ?? 0}`);
 		return result;
@@ -2559,7 +2698,12 @@ export const apply = (ctx) => {
 			onAbort = () => { if (installOp === op) { op.cancelRequested = true; debug(`install: request signal aborted op=${op.operationId}`); } };
 			if (req.signal?.aborted) op.cancelRequested = true;
 			else req.signal?.addEventListener?.("abort", onAbort, { once: true });
-			flushInstallJournal(op);
+			// 2026-12-22 方案 B：此处只落 journal、不发卡 —— 此刻 op.from/op.to 尚未解析，
+			// 首张 preflight 卡若在此发出会显示「- → -」；让首个 preflight 卡在 runInstallBody 的
+			// `resolveInstallPlan` 之后（flushInstallJournal(op)）发出，版本/目标才是真值。
+			// 若 preflight 在解析前失败，handlePreApplyFailure 的 flush 仍会补发 preflight 卡（不丢卡）。
+			syncInstallJournal(op);
+			writeInstallJournal(op.journal);
 			return await runInstallBody(op, pm);
 		} catch (err) {
 			if (op.releasedAt || INSTALL_FINAL_PHASES.has(op.phase)) return lastInstallResult ?? buildInstallResult(op);
@@ -2905,13 +3049,39 @@ export const apply = (ctx) => {
 
 	// ★`#A57`：0.2.2 起 `rpc.handle` 必抛 ⇒ 先走官方 Fetch 面 `/api/graceful-restart/<ep>`，失败回落旧通道；
 	//   apply 不得抛崩（旧实现把 throw 冒到 apply ⇒ fiber failed，命令与横幅全失效）。
+	// ---------- /graceful-install RPC 通道（InstallPanel 取消/查询；零 token） ----------
+	// 端点: status {} → installStatusSnapshot()；cancel {} → 置 cancelRequested（无 active ⇒ not-found）。
+	// 与 /graceful-restart 同错误信封 { ok:false, error:{ code, message } }。
+	const _installHandler = async (endpoint, payload) => {
+		try {
+			switch (endpoint) {
+			case "status":
+				return { ok: true, value: installStatusSnapshot() };
+			case "cancel": {
+				if (!isInstallActive()) return { ok: false, error: { code: "not-found", message: "没有进行中的优雅安装" } };
+				installOp.cancelRequested = true;
+				debug(`install: cancel requested by RPC op=${installOp.operationId} phase=${installOp.phase}`);
+				return { ok: true, value: { phase: installOp.phase, operationId: installOp.operationId, cancelRequested: true } };
+			}
+			default:
+				return { ok: false, error: { code: "bad-request", message: `未知端点 ${endpoint}` } };
+			}
+		} catch (err) {
+			ctx.logger?.warn?.(`dsh-graceful-restart: /graceful-install RPC ${endpoint} 失败: ${String(err?.message ?? err)}`);
+			return { ok: false, error: { code: "internal", message: String(err?.message ?? err) } };
+		}
+	};
 	const _grEps = ["status", "confirm", "wait", "force", "cancel"];
+	const _installEps = ["status", "cancel"];
 	const _grLegacy = () => { try { ctx.get?.("connection")?.rpc?.handle?.("/graceful-restart", _grHandler); } catch (err) { ctx.logger?.warn?.(`dsh-graceful-restart: 旧通道注册失败（预期，0.2.2）${String(err?.message ?? err)}`); } };
+	const _installLegacy = () => { try { ctx.get?.("connection")?.rpc?.handle?.("/graceful-install", _installHandler); } catch (err) { ctx.logger?.warn?.(`dsh-graceful-restart: /graceful-install 旧通道注册失败（预期，0.2.2）${String(err?.message ?? err)}`); } };
 	import("@ericality/dsh-host-compat/seams").then((seams) => {
-		if (typeof seams?.channelFace !== "function") { _grLegacy(); return; }
+		if (typeof seams?.channelFace !== "function") { _grLegacy(); _installLegacy(); return; }
 		const face = seams.channelFace(ctx, "/graceful-restart", _grEps, _grHandler);
 		if (!face?.ok) { ctx.logger?.warn?.(`dsh-graceful-restart: Fetch 通道注册失败 ${JSON.stringify(face?.results ?? [])}`); _grLegacy(); }
-	}).catch(() => _grLegacy());
+		const installFace = seams.channelFace(ctx, "/graceful-install", _installEps, _installHandler);
+		if (!installFace?.ok) { ctx.logger?.warn?.(`dsh-graceful-restart: /graceful-install Fetch 通道注册失败 ${JSON.stringify(installFace?.results ?? [])}`); _installLegacy(); }
+	}).catch(() => { _grLegacy(); _installLegacy(); });
 
 	// ---------- 件B：血缘订阅 + llm/stream 请求边界闸门 ----------
 	// 血缘：本进程内记录 child→parent，用于「立即重启」判断父子等待关系（跨重启由 journal 的 depth/rootId 承载）。
@@ -3020,12 +3190,40 @@ export const apply = (ctx) => {
 				if (cardOk) ok++;
 			} catch (err) { debug(`resumed card fail ${row.sessionId}: ${String(err?.message ?? err)}`); }
 		}
+		// 2026-12-22 方案 B（核心 bug）：rows 非空但 notify 会话不在 rows（3d66 停稳影响的是别的会话）⇒
+		// 额外给 notify 会话补一张 resumed 终态卡（同 cardId/scheduleId，replace 原地收口），否则它会停在 draining。
+		// rows 为空保留既有「全部会话空闲」补发分支（fireImmediate/recoverImmediate 各自处理），不在此重复。
+		const notifySid = journal.notifySessionId ? String(journal.notifySessionId) : "";
+		const notifyInRows = rows.some((r) => String(r?.sessionId ?? "") === notifySid);
+		if (rows.length > 0 && notifySid && !notifyInRows) {
+			attempted++;
+			try {
+				const cardOk = await emitImmediateCard(notifySid, "resumed", {
+					scheduleId: journal.scheduleId,
+					title: "优雅重启 · 已重启",
+					statusNote: `已重启：重启时本会话未受停稳影响（续跑 ${stats.continued} 个会话、静默 ${stats.silent} 个父会话）`,
+					reason: journal.reason ?? "",
+					stats: [
+						{ label: "已继续", value: `${stats.continued} 个会话`, strong: true },
+						{ label: "静默等待", value: `${stats.silent} 个父会话` }
+					],
+					anchorSeq: journal.anchorSeq ?? null,
+					commandId: journal.commandId ?? null,
+					replace: true
+				});
+				if (cardOk) ok++;
+			} catch (err) { debug(`resumed card fail ${notifySid}: ${String(err?.message ?? err)}`); }
+		}
 		return { attempted, ok };
 	}
 	/** 恢复有失败项时的开机更正卡（唯一必要的开机写入；重试由调用方做）。 */
 	async function emitFailureCards(journal, rows, stats, results) {
 		const fail = results.filter((r) => !r.ok).length;
-		const targets = rows.length > 0 ? rows : (journal.notifySessionId ? [{ sessionId: journal.notifySessionId, action: "continue" }] : []);
+		// 2026-12-22 方案 B：rows 非空也补 notify 会话（去重）；rows 空保持原 notify 兜底。
+		const targets = rows.slice();
+		if (journal.notifySessionId && !targets.some((r) => String(r?.sessionId ?? "") === String(journal.notifySessionId))) {
+			targets.push({ sessionId: journal.notifySessionId, action: "continue" });
+		}
 		let ok = 0;
 		for (const row of targets) {
 			try {
@@ -3124,8 +3322,10 @@ export const apply = (ctx) => {
 			results.push({ sessionId: sid, depth: row.depth, action: row.action, via: "subagent-send", ok, messageId: messageId == null ? null : String(messageId), error: ok ? undefined : err });
 		}
 		const stats = countRestartRows(rows);
+		let bootNotify = { attempted: 0, ok: 0 };
 		if (rows.length === 0 && journal.notifySessionId && journal.cardPlanned !== true) {
 			// 全空闲立即重启且退出前未写最终卡（旧清单/发卡失败）：开机补发（stats 全 0；重试到 sink 就绪）
+			bootNotify.attempted = 1;
 			for (let attempt = 0; attempt < 6; attempt++) {
 				const doneOk = await emitImmediateCard(journal.notifySessionId, "resumed", {
 					scheduleId: journal.scheduleId, title: "优雅重启 · 已重启",
@@ -3134,7 +3334,7 @@ export const apply = (ctx) => {
 					stats: [{ label: "已继续", value: "0 个会话" }, { label: "静默等待", value: "0 个父会话" }],
 					anchorSeq: journal.anchorSeq ?? null, commandId: journal.commandId ?? null, replace: true
 				});
-				if (doneOk) break;
+				if (doneOk) { bootNotify.ok = 1; break; }
 				await wait(3000);
 			}
 		}
@@ -3144,11 +3344,18 @@ export const apply = (ctx) => {
 		const failCount = results.filter((r) => !r.ok).length;
 		let cardResult = { attempted: 0, ok: 0, mode: journal.cardPlanned === true ? "none" : "boot" };
 		const needBootCard = journal.cardPlanned !== true || failCount > 0;
-		if (needBootCard) {
+		if (rows.length === 0) {
+			// rows 为空：补发只有上面 notify 那一张（含重试）⇒ 用 bootNotify 如实记账；
+			// 原 `rows.length || 1` + 空 emitResumedCards 会把已补发的 notify 误算成失败并空转重试。
+			if (journal.cardPlanned !== true) cardResult = { attempted: bootNotify.attempted, ok: bootNotify.ok, mode: "boot" };
+		} else if (needBootCard) {
 			for (let attempt = 0; attempt < 6; attempt++) {
-				cardResult = failCount > 0
-					? await emitFailureCards(journal, rows, stats, results)
-					: { attempted: rows.length || 1, ok: (await emitResumedCards(journal, rows, stats, false)).ok, mode: "boot" };
+				if (failCount > 0) cardResult = await emitFailureCards(journal, rows, stats, results);
+				else {
+					// 函数返回值含 rows 之外的 notify 额外卡（attempted/ok 如实）。
+					const r = await emitResumedCards(journal, rows, stats, false);
+					cardResult = { attempted: r.attempted, ok: r.ok, mode: "boot" };
+				}
 				if (cardResult.ok >= cardResult.attempted) break;
 				await wait(3000);
 			}

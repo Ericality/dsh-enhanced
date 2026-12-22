@@ -108,8 +108,20 @@ window.__ModuleLoader__.load({
 		   （flex column gap8），不再多个独立 sibling；护栏 marginTop 持久化（重渲染不丢）；queue 卡根 border-box；
 		   缓存命中诊断无条件写（no-cache/sid-mismatch/expired）。
 		   0.11.37（P3u）：版本标记改绝对定位（不占流高度 ⇒ 整卡首帧=就绪=419±4）；缓存命中诊断
-		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。 */
-		var NB_CLIENT_VER = "0.12.6";
+		   __DSH_NOTICE_QUEUE_CACHE_HIT__（sid 不匹配/过期/空）；护栏全量按 top 排序邻卡 ±2 扫描、CHECK 返 enforce 前快照。
+		   ★0.13.0（2026-12-22，方案 B · 遗留 307）：**条幅类型注册消费 + pinned 置顶表面** ——
+		   · 类型表由服务端 `notice/list` 的 `want.types` 回包下发（`res.types`）；客户端在 applyStoreEntries 之前
+		     `nbSetTypes` 存入模块态；卡片配色/图标/徽章/浅色底/`data-notice-palette` 改由 descriptor 派生。
+		   · `restart` 族（含 `kind=install` 变体）`surface:"pinned"`，`lifecycle.mode:"active"`：
+		     活跃卡脱离会话流由 `PinnedLayer`（`shell.overlay`）置顶渲染；终态（resumed/cancelled/timedout/invalid/
+		     done/failed）立即隐藏；`error` 按用户裁定例外保留（RestartPanel pinned 下核对服务端 last 自洁）。
+		   · 路由剔除：`applyStoreEntries` 把 pinned 条目从 `storeState.keys` 折出到 `pinnedKeys`（`byKey`/`entries`
+		     仍全量），锚点对齐/回合桶/历史尾锚都不再渲染它们 ⇒ 不双卡；`odDeclaredRebuild` 只吃 flow 条目。
+		   · 兼容回落：`NB_TYPES === null`（旧服务端 / 回退位 `dsh-notice-legacy-render=1` 不请求 types）⇒
+		     全部旧行为（旧硬编码 PALETTE/ICONS/BADGES、无 pinned、无 `data-notice-palette`、浅色降级用 inline bg）；
+		     旧卡无 `family` ⇒ 按 `kind` 找族回落；`dsh-notice-legacy-render=1` 回退位**保持旧请求形状**（不带 want）。
+		   · `install` 按用户裁定不新增色板/图标变体：variant 仅 label+renderer，palette/icon 继承认 `restart` 族。 */
+		var NB_CLIENT_VER = "0.13.0";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 		/** 2026-12-08（重启卡选项线）：服务端版本（`notice/list` 的 `want.version` 回包 `serverVersion`）。
 		 *  与 NB_CLIENT_VER 不一致 ⇒ 页面跑的是旧客户端 bundle（浏览器缓存/未刷新）⇒ 重启卡面板内提示刷新。
@@ -306,6 +318,196 @@ window.__ModuleLoader__.load({
 		/** 家族徽章文字; balance 按 mode 细分 (overview=余额 / detail=余额明细 / session=会话费用 / stats=参数统计 / test=计算验证); status=状态 (迷你行不显示徽章); restart=优雅重启; compat=适配状态 (两档同徽标, 用户 D5 裁定) */
 		var BADGES = { cost: "费用提醒", notify: "任务完成", queue: "任务队列", balance: "余额", error: "错误", ledger: "会话账本", costs: "多会话费用", status: "状态", restart: "优雅重启", compat: "适配状态" };
 
+		/* ═══ ★0.13.0（2026-12-22，方案 B · 遗留 307）：**条幅类型注册表消费** ═══════════════════════════════
+		 *  真源 = banner-kit `listBannerTypes()`，由服务端 `notice/list` 的 `want.types` 回包下发为 `res.types`；
+		 *  客户端在 `applyStoreEntries` 之前 `nbSetTypes(v.types)` 存入 `NB_TYPES`。
+		 *  · `NB_TYPES === null`（旧服务端 / 回退位不请求 types）⇒ 所有 descriptor 路径返回 null，
+		 *    渲染回落到本文件既有的 `PALETTE`/`ICONS`/`BADGES` 旧表与旧行为（flow、无 pinned、无 palette 属性、浅色 inline bg）。
+		 *  · 有注册表时：`nbTypeOfEntry(entry)` 返回 `{type,variant,palette,paletteKey,label,icon,renderer,surface,lifecycle}`；
+		 *    variant 覆盖 label/icon/renderer/palette/surface/lifecycle；palette = variant.palette || type.palette；
+		 *    paletteKey = `<family>:<kind>`（variant）/ `compat:<degraded|blocked>` / `<family>`。
+		 *    按用户 2026-12-22 裁定：install 不新增色板/图标变体（variant 只给 label+renderer）⇒ palette/icon 继承 restart 族。
+		 *  · `nbTypesCss` 按 descriptor 生成浅色主题 `data-notice-palette` 规则（替代 INJECTED_CSS 里逐族 data-family 硬编码，
+		 *    后者已删）；`syncTypesCss()` 幂等维护 `<style id="dsh-notice-banner-types-css">`；NB_TYPES null 时移除该 style。
+		 *  · pinned：`nbPinnedEntry(e)` = descriptor 存在且 surface==="pinned"；`nbPinnedActive(e)` = pinned 且
+		 *    lifecycle.mode!=="active" 或 相位（panelPhase||phase）不在 terminalPhases。终态过滤同时适用于 flow 渲染器
+		 *    （pinned 条目已从 keys 折出，仅 PinnedLayer 消费）。 */
+		var NB_TYPES = null;
+		var NB_TYPES_STYLE_ID = "dsh-notice-banner-types-css";
+		/** 浅色底值最小转义（值来自注册表 palette.lightBg；只防破坏规则块的分号/花括号/换行/双引号）。 */
+		function nbCssVal(v) {
+			return String(v == null ? "" : v).replace(/[;{}\r\n]/g, "").replace(/"/g, "'");
+		}
+		/** 按注册表生成浅色主题规则（`data-notice-palette`）；NB_TYPES 为 null ⇒ 返回 ""（旧服务端不生成）。 */
+		function nbTypesCss(list) {
+			try {
+				if (!Array.isArray(NB_TYPES)) return "";
+				var arr = Array.isArray(list) ? list : NB_TYPES;
+				if (!arr.length) return "";
+				var out = [], seen = {};
+				var addRule = function (key, lightBg) {
+					if (!key || typeof lightBg !== "string" || !lightBg || lightBg === "transparent") return;
+					if (seen[key]) return;
+					seen[key] = 1;
+					out.push("body:not([data-ds-dark-theme]) .dsh-banner[data-notice-palette=\"" + String(key).replace(/["\\]/g, "") + "\"]{background:" + nbCssVal(lightBg) + " !important}");
+				};
+				for (var i = 0; i < arr.length; i++) {
+					var def = arr[i];
+					if (!def || typeof def !== "object") continue;
+					var family = String(def.family || "");
+					if (!family) continue;
+					var basePal = def.palette && typeof def.palette === "object" ? def.palette : {};
+					addRule(family, basePal.lightBg);
+					// compat 两档 severity：paletteKey = family:degraded|blocked（与 nbTypeOfEntry 同源口径）
+					if (def.severityPalettes && typeof def.severityPalettes === "object") {
+						var sevKeys = Object.keys(def.severityPalettes).sort();
+						for (var si = 0; si < sevKeys.length; si++) {
+							var sp = def.severityPalettes[sevKeys[si]];
+							if (sp && typeof sp === "object") addRule(family + ":" + sevKeys[si], sp.lightBg);
+						}
+					}
+					// variants（如 restart:install）：有自有 palette 用自有 lightBg，否则继承 type.palette
+					if (def.variants && typeof def.variants === "object") {
+						var vk = Object.keys(def.variants).sort();
+						for (var vi = 0; vi < vk.length; vi++) {
+							var vd = def.variants[vk[vi]];
+							if (!vd || typeof vd !== "object") continue;
+							var vp = vd.palette && typeof vd.palette === "object" ? vd.palette : basePal;
+							addRule(family + ":" + vk[vi], vp.lightBg);
+						}
+					}
+				}
+				return out.join("");
+			} catch (e) { return ""; }
+		}
+		/** 幂等同步 `<style id="dsh-notice-banner-types-css">`（NB_TYPES null ⇒ 移除；失败不抛）。 */
+		function syncTypesCss() {
+			try {
+				if (typeof document === "undefined") return false;
+				var old = typeof document.getElementById === "function" ? document.getElementById(NB_TYPES_STYLE_ID) : null;
+				var css = nbTypesCss();
+				if (!css) {
+					if (old && old.parentNode) old.parentNode.removeChild(old);
+					else if (old && typeof old.remove === "function") old.remove();
+					return false;
+				}
+				if (old) {
+					if (old.textContent !== css) old.textContent = css;
+					return true;
+				}
+				var st = document.createElement("style");
+				st.id = NB_TYPES_STYLE_ID;
+				st.textContent = css;
+				(document.head || document.documentElement).appendChild(st);
+				return true;
+			} catch (e) { return false; }
+		}
+		/** 收取类型注册表（仅接受数组；null/undefined ⇒ 清空回落旧表；其它值忽略；收到即存并同步 CSS）。 */
+		function nbSetTypes(list) {
+			if (Array.isArray(list)) NB_TYPES = list;
+			else if (list === null || list === undefined) NB_TYPES = null;
+			else return NB_TYPES;
+			try { syncTypesCss(); } catch (e) { /* 样式同步失败不影响数据面 */ }
+			return NB_TYPES;
+		}
+		/** 条目 ⇒ descriptor（NB_TYPES null 或无匹配族 ⇒ null，调用方回落旧表）。 */
+		function nbTypeOfEntry(entry) {
+			try {
+				if (!Array.isArray(NB_TYPES) || !entry || typeof entry !== "object") return null;
+				var kind = String(entry.kind || "");
+				var fam = String(entry.family || entry.kind || "");
+				if (!fam) return null;
+				var type = null, i;
+				for (i = 0; i < NB_TYPES.length; i++) {
+					var d = NB_TYPES[i];
+					if (d && String(d.family || "") === fam) { type = d; break; }
+				}
+				// 旧卡无 family / install 变体缺 family：按 kind 找带该 variant 的族（不猜未知 kind）
+				if (!type && !entry.family && kind) {
+					for (i = 0; i < NB_TYPES.length; i++) {
+						var d2 = NB_TYPES[i];
+						if (d2 && d2.variants && typeof d2.variants === "object" && Object.prototype.hasOwnProperty.call(d2.variants, kind)) { type = d2; fam = String(d2.family || fam); break; }
+					}
+				}
+				if (!type) return null;
+				var variant = (type.variants && kind && Object.prototype.hasOwnProperty.call(type.variants, kind)) ? type.variants[kind] : null;
+				var sev = String(entry.severity || "");
+				var compatSev = sev === "blocked" ? "blocked" : "degraded";
+				var paletteKey;
+				if (variant) paletteKey = fam + ":" + kind;
+				else if (fam === "compat") paletteKey = "compat:" + compatSev;
+				else paletteKey = fam;
+				var palette = null;
+				if (variant && variant.palette && typeof variant.palette === "object") palette = variant.palette;
+				else if (fam === "compat" && type.severityPalettes && type.severityPalettes[compatSev]) palette = type.severityPalettes[compatSev];
+				else palette = type.palette || null;
+				if (!palette && type.severityPalettes) palette = type.severityPalettes.degraded || null;
+				if (!palette) palette = {};
+				var icon = (variant && variant.icon) || null;
+				if (!icon && fam === "compat" && type.severityIcons && type.severityIcons[compatSev]) icon = type.severityIcons[compatSev];
+				if (!icon) icon = type.icon || "";
+				var label = (variant && variant.label) || type.label || kind || fam;
+				var renderer = (variant && variant.renderer) || type.renderer || kind || fam;
+				var surface = (variant && variant.surface) || type.surface || "flow";
+				var lifecycle = (variant && variant.lifecycle) || type.lifecycle || { mode: "normal" };
+				return { type: type, variant: variant, family: fam, kind: kind, palette: palette, paletteKey: paletteKey, label: label, icon: icon, renderer: renderer, surface: surface, lifecycle: lifecycle };
+			} catch (e) { return null; }
+		}
+		function nbPinnedEntry(e) {
+			try { var d = nbTypeOfEntry(e); return !!(d && d.surface === "pinned"); } catch (err) { return false; }
+		}
+		/** pinned 生命周期：lifecycle.mode!=="active" ⇒ 恒挂；否则相位（panelPhase||phase）命中 terminalPhases 即不挂。 */
+		function nbPinnedActive(e) {
+			try {
+				if (!nbPinnedEntry(e)) return false;
+				var d = nbTypeOfEntry(e);
+				var lc = d && d.lifecycle ? d.lifecycle : null;
+				if (!lc || lc.mode !== "active") return true;
+				var ph = String((e && (e.panelPhase || e.phase)) || "");
+				var tp = Array.isArray(lc.terminalPhases) ? lc.terminalPhases : [];
+				return tp.indexOf(ph) < 0;
+			} catch (err) { return false; }
+		}
+		/** 路由剔除（纯函数，不改入参）：keys 拆为 flowKeys / pinnedKeys；byKey 保留全量。 */
+		function nbFilterFlowKeys(byKey, keys) {
+			var flowKeys = [], pinnedKeys = [];
+			try {
+				var arr = Array.isArray(keys) ? keys : [];
+				var map = byKey && typeof byKey === "object" ? byKey : {};
+				for (var i = 0; i < arr.length; i++) {
+					var k = arr[i];
+					var e = Object.prototype.hasOwnProperty.call(map, k) ? map[k] : null;
+					if (nbPinnedEntry(e)) pinnedKeys.push(k);
+					else flowKeys.push(k);
+				}
+			} catch (e) { return { flowKeys: Array.isArray(keys) ? keys.slice() : [], pinnedKeys: [] }; }
+			return { flowKeys: flowKeys, pinnedKeys: pinnedKeys };
+		}
+		/** pinned 失效隐藏面（key = cardId || scheduleId）：面板探测到 stale 写入 ⇒ PinnedLayer 过滤掉；
+		 *  切会话清空（`nbResetPinnedStale`），避免跨会话残留。 */
+		var NB_PINNED_STALE = {};
+		function nbPinnedMarkStale(key) {
+			var k = String(key == null ? "" : key);
+			if (!k) return false;
+			NB_PINNED_STALE[k] = 1;
+			try { notifyStore(); } catch (e) { /* 通知失败不影响写入 */ }
+			return true;
+		}
+		function nbPinnedIsStale(key) { return !!(key && Object.prototype.hasOwnProperty.call(NB_PINNED_STALE, String(key))); }
+		function nbResetPinnedStale() {
+			try { for (var k in NB_PINNED_STALE) { if (Object.prototype.hasOwnProperty.call(NB_PINNED_STALE, k)) delete NB_PINNED_STALE[k]; } } catch (e) { /* 忽略 */ }
+		}
+		/** 条目是否已标记失效（cardId / scheduleId / store key 任一命中）。 */
+		function nbPinnedEntryStale(entry, storeKey) {
+			try {
+				if (!entry || typeof entry !== "object") return false;
+				if (entry.cardId && nbPinnedIsStale(entry.cardId)) return true;
+				if (entry.scheduleId && nbPinnedIsStale(entry.scheduleId)) return true;
+				if (storeKey && nbPinnedIsStale(storeKey)) return true;
+			} catch (e) { /* 忽略 */ }
+			return false;
+		}
+
 		/**
 		 * ★ W10j 0.11.8：ledger 卡显示兼容映射（**display-only，不改 payload / 历史卡数据**）。
 		 *   背景：cost-ledger 0.3.4-0.3.7 把旧标签（合计预估/本回合/计算次数/含子 agent）改成
@@ -441,19 +643,9 @@ window.__ModuleLoader__.load({
 			/* 浅色主题: 白色渐变 + 家族顶部着色 (压内联深色渐变) */
 			"body:not([data-ds-dark-theme]) .dsh-banner{background:linear-gradient(180deg,rgba(255,255,255,.95) 0%,rgba(255,255,255,.05) 100%) !important;box-shadow:0 8px 32px rgba(0,0,0,.12);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}",
 			"body:not([data-ds-dark-theme]) .dsh-banner:hover{box-shadow:0 12px 40px rgba(0,0,0,.14)}",
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"cost\"]{background:linear-gradient(180deg,rgba(245,158,11,.18) 0%,rgba(255,255,255,.05) 100%) !important}",
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"notify\"]{background:linear-gradient(180deg,rgba(34,197,94,.16) 0%,rgba(255,255,255,.05) 100%) !important}",
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"queue\"]{background:linear-gradient(180deg,rgba(65,118,230,.16) 0%,rgba(255,255,255,.05) 100%) !important}",
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"balance\"]{background:linear-gradient(180deg,rgba(167,139,250,.18) 0%,rgba(255,255,255,.05) 100%) !important}",
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"error\"]{background:linear-gradient(180deg,rgba(239,68,68,.16) 0%,rgba(255,255,255,.05) 100%) !important}",
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"ledger\"]{background:linear-gradient(180deg,rgba(20,184,166,.18) 0%,rgba(255,255,255,.05) 100%) !important}",
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"costs\"]{background:linear-gradient(180deg,rgba(14,165,233,.18) 0%,rgba(255,255,255,.05) 100%) !important}",
-			// v0.9.6: 优雅重启家族补浅色主题顶部着色 (此前遗漏 → 浅色下与其他家族不一致)
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"restart\"]{background:linear-gradient(180deg,rgba(129,140,248,.18) 0%,rgba(255,255,255,.05) 100%) !important}",
-			// v0.11.4 (2026-09-13, 阶段 1 · B1): 适配状态家族 (kind=compat) 浅色主题顶部着色 ——
-			//   两档 severity 同 data-family="compat", 用已有 data-severity 区分; 色值 = 复用 cost(琥珀)/error(红) 家族同值
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"compat\"][data-severity=\"degraded\"]{background:linear-gradient(180deg,rgba(245,158,11,.18) 0%,rgba(255,255,255,.05) 100%) !important}",
-			"body:not([data-ds-dark-theme]) .dsh-banner[data-family=\"compat\"][data-severity=\"blocked\"]{background:linear-gradient(180deg,rgba(239,68,68,.16) 0%,rgba(255,255,255,.05) 100%) !important}",
+			/* ★0.13.0（方案 B）：原 10 条逐族 `data-family=...` 浅色硬编码规则**已删** —— 改由 `nbTypesCss()` 按服务端下发的
+			   类型注册表生成 `data-notice-palette` 规则并注入独立 types style（见 `syncTypesCss`）。
+			   旧服务端（NB_TYPES null）不生成该 style ⇒ 浅色降级为 inline bg（如实降级；深色/内联不受影响）。 */
 			/* 小组件 hover */
 			".dsh-arr:hover,.dsh-qbtn:hover,.dsh-lbtn:hover{background:rgba(255,255,255,.12)}",
 			".dsh-hbtn:hover,.dsh-sbtn:hover{transform:scale(1.02)}",
@@ -868,6 +1060,9 @@ window.__ModuleLoader__.load({
 		var pluginCtx = null;
 		/** 冒烟专用: /queue RPC 覆盖 (仅 __DSH_SMOKE__ 下由 __test 注入; 生产恒为 null) */
 		var __smokeQueueRpc = null;
+		/** 冒烟专用: 重启/安装 RPC 覆盖（仅 __DSH_SMOKE__ 下由 __test 注入；生产恒为 null） */
+		var __smokeRestartRpc = null;
+		var __smokeInstallRpc = null;
 
 		/** ★`#A70`：**通道面双路**（本文件内的队列/重启面板此前直连旧通道 `/queue`、`/graceful-restart`，
 		 *  而 0.2.2 起这两条已迁官方 Fetch 面（`/api/<ch>/<ep>`）⇒ 旧路 **HTTP 405**
@@ -902,12 +1097,24 @@ window.__ModuleLoader__.load({
 
 		/** 调用服务端 /graceful-restart RPC 通道 (dsh-graceful-restart v0.1.0), 失败归一为 { ok:false, error } */
 		function restartRpc(endpoint, payload) {
+			if (__smokeRestartRpc) return __smokeRestartRpc(endpoint, payload);
 			var conn = pluginCtx && pluginCtx.get ? pluginCtx.get("connection") : null;
 			var rpc = conn && conn.rpc;
 			if (!rpc || typeof rpc.call !== "function") {
 				return Promise.resolve({ ok: false, error: { code: "unavailable", message: "connection 服务不可用" } });
 			}
 			return channelRpc("graceful-restart", endpoint, payload || {}).then(function (result) {
+				return result && typeof result === "object" ? result : { ok: false, error: { code: "bad-response", message: "响应格式异常" } };
+			}).catch(function (err) {
+				return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } };
+			});
+		}
+
+		/** ★0.13.0（方案 B）：调用服务端 `/api/graceful-install/<ep>`（优雅安装 RPC；失败归一为 { ok:false, error }）
+		 *  与 `restartRpc` 同法走 `channelRpc`（先 `/api`，失败回落旧通道并缓存）；冒烟下可被 `setInstallRpcForTest` 覆盖。 */
+		function installRpc(endpoint, payload) {
+			if (__smokeInstallRpc) return __smokeInstallRpc(endpoint, payload);
+			return channelRpc("graceful-install", endpoint, payload || {}).then(function (result) {
 				return result && typeof result === "object" ? result : { ok: false, error: { code: "bad-response", message: "响应格式异常" } };
 			}).catch(function (err) {
 				return { ok: false, error: { code: "transport", message: String((err && err.message) || err) } };
@@ -1426,9 +1633,12 @@ window.__ModuleLoader__.load({
 			var b = e.data && typeof e.data === "object" ? e.data : {};
 			var kind = String(b.kind || "");
 			var fam = nsFamOf(b);
-			var pal = histPalOf(fam, b.severity) || PALETTE.notify;
-			var icon = kind === "compat" ? (String(b.severity || "") === "blocked" ? "⛔" : "🧩") : (ICONS[fam] || "");
-			var badge = BADGES[fam] || "通知";
+			// ★0.13.0（方案 B）：有类型注册表时历史卡同样走 descriptor（install/restart 历史归档拿到正确配色/徽章/图标）；
+			//   NB_TYPES null（旧服务端）⇒ 逐字回落旧表与 `histPalOf`；历史卡**不参与 pinned 过滤**（归档保留）。
+			var hdesc = nbTypeOfEntry(b);
+			var pal = hdesc ? (hdesc.palette || histPalOf(fam, b.severity) || PALETTE.notify) : (histPalOf(fam, b.severity) || PALETTE.notify);
+			var icon = hdesc ? (hdesc.icon || "") : (kind === "compat" ? (String(b.severity || "") === "blocked" ? "⛔" : "🧩") : (ICONS[fam] || ""));
+			var badge = hdesc ? (hdesc.label || "通知") : (BADGES[fam] || "通知");
 			var title = String(b.title || b.metaText || b.text || "");
 			var subtitle = String(b.subtitle || "");
 			// ★★ `#A34` 步1（G1；用户逐字「他不应该渲染成横幅 应该是气泡形式……类似于图二的风格」）：
@@ -1500,7 +1710,8 @@ window.__ModuleLoader__.load({
 				"data-nb-hist-kind": kind || "unknown",
 				"data-nb-hist-type": String(e.type || ""),
 				"data-nb-hist-clock": clock || undefined,
-				"data-family": kind || "unknown",
+				"data-family": fam || kind || "unknown",
+				"data-notice-palette": hdesc ? hdesc.paletteKey : undefined,
 				"data-nb-hist-anchor": rung ? rung.rung : "tail",
 				"data-nb-hist-anchor-seq": (rung && typeof rung.seq === "number") ? String(rung.seq) : undefined,
 				"data-nb-hist-merged": mergedN ? String(mergedN) : undefined,
@@ -2189,6 +2400,9 @@ React.useEffect(function () {
 			//   否则切会话后旧会话的锚点/旧卡继续参与渲染（实测：切会话后面板数到两套叠加 16 张）。
 			anchorSession: null,
 			entries: [], byKey: {}, keys: [],
+			// ★0.13.0（方案 B）：pinned 条目键（从 `keys` 折出；`byKey`/`entries` 仍全量）—— 供 PinnedLayer 消费，
+			//   flow 对齐/回合桶/历史尾锚只吃 `keys`（保住「不双卡」）。
+			pinnedKeys: [],
 			dropped: null, localDropped: { missing: {}, badSchema: 0, oversized: 0 },
 			degraded: false, reason: "", failures: 0, lastFetch: 0, inFlight: null,
 			anchored: {}, anchorList: [], lastSeq: -1,
@@ -2574,7 +2788,6 @@ React.useEffect(function () {
 			 *   命中同一 rev 的**陈旧缓存** ⇒ 本轮新增的 `turn=null` 卡（restart/queue）永远进不了 `"?"` 桶
 			 *   ⇒ 只走 node 槽、落在宿主折叠容器里，界面「折叠/展开都不显示」（`#A65` 现读实测：in18/out18
 			 *   但桶里只有 12 条、`"?"` 只剩 compat）。⇒ 版本号后移（见下 `storeRev += 1`）。 */
-			odDeclaredRebuild(entries, sessionId);   // ★ (丙-lite) ②：卡声明面（`anchorSeq` 集）随条目集合重算
 			var byKey = {};
 			for (var i = 0; i < entries.length; i++) {
 				var v = validateStoreEntry(entries[i]);
@@ -2594,11 +2807,21 @@ React.useEffect(function () {
 				var sb = ((eb && eb.source) || "") + "|" + ((eb && eb.kind) || "");
 				return sa < sb ? -1 : sa > sb ? 1 : 0;
 			});
+			/* ★0.13.0（方案 B）：**路由剔除** —— pinned 条目从 flow `keys` 折出到 `pinnedKeys`（`byKey`/`entries` 仍全量）；
+			   锚点对齐/回合桶/历史尾锚只吃 `keys` ⇒ 不再渲染 pinned 条目（防双卡）；PinnedLayer 只吃 `pinnedKeys`。
+			   ★R2：`odDeclaredRebuild` 改用 **flow 条目**（pinned 不申报 `anchorSeq`、不建空锚点行）。 */
+			var __allN = keys.length;
+			var __split = nbFilterFlowKeys(byKey, keys);
+			keys = __split.flowKeys;
+			var pinnedKeys = __split.pinnedKeys;
+			var __flowEntries = [];
+			for (var __fi = 0; __fi < keys.length; __fi++) { var __fe = byKey[keys[__fi]]; if (__fe) __flowEntries.push(__fe); }
+			odDeclaredRebuild(__flowEntries, sessionId);
 			try {
 				/* ★`#A65` 诊断面（只读）：本趟落库的 kind 分布 ＋ 本地丢弃计数（定位 restart/queue 消失在哪一步）。 */
 				var __kinds = {};
 				for (var __i2 = 0; __i2 < keys.length; __i2++) { var __ee = byKey[keys[__i2]]; if (!__ee) continue; __kinds[String(__ee.kind || "?")] = (__kinds[String(__ee.kind || "?")] || 0) + 1; }
-				window.__DSH_NOTICE_APPLY__ = { rev: storeRev, inN: (entries && entries.length) || 0, outN: keys.length, kinds: __kinds, localDropped: JSON.parse(JSON.stringify(storeState.localDropped || {})) };
+				window.__DSH_NOTICE_APPLY__ = { rev: storeRev, inN: (entries && entries.length) || 0, outN: keys.length, allN: __allN, pinnedN: pinnedKeys.length, kinds: __kinds, localDropped: JSON.parse(JSON.stringify(storeState.localDropped || {})) };
 			} catch (eA) { /* 忽略 */ }
 			notifyStore(); // 条目集合变化 ⇒ 已挂载的锚点节点重算归属
 			if (storeState.sessionId !== sessionId) seqTurnCache = {};   /* ★`#A66`：换会话 ⇒ 反查缓存作废 */
@@ -2606,6 +2829,7 @@ React.useEffect(function () {
 			storeState.entries = entries;
 			storeState.byKey = byKey;
 			storeState.keys = keys;
+			storeState.pinnedKeys = pinnedKeys;
 			storeState.degraded = false;
 			storeState.reason = "";
 			storeRev += 1;   /* ★`#A42`/`#A65`：**落库之后**再 +1 ⇒ 回合级映射缓存只在数据就绪时失效重算 */
@@ -2620,15 +2844,17 @@ React.useEffect(function () {
 		}
 		/** 取数（经既有 `/host-compat` → `notice/list`；失败 ⇒ 计数 + 静默，旧快照保留） */
 		function storeRefresh(sessionId) {
-			if (!sessionId) { storeState.sessionId = null; storeState.byKey = {}; storeState.keys = []; return Promise.resolve(); }
+			if (!sessionId) { storeState.sessionId = null; storeState.byKey = {}; storeState.keys = []; storeState.pinnedKeys = []; return Promise.resolve(); }
 			if (storeState.inFlight) return storeState.inFlight;
 			try { storeLastDispatchAt = Date.now(); } catch (eDts) { /* 忽略 */ }   /* ★0.11.29：100ms 内活动合并判据 */
 			// obs3S7 段W-2a T2-b 件D（设计稿 §5.2）：**只增字段** —— 带 `want` 时端点**追加** 5 键
 			//   （`slots/unplaced/counters/orderHash/indexDegraded`）；**回退位 ON ⇒ 不带 `want`**
 			//   ⇒ 端点逐字返回旧四键（= 装前请求形状，`L-a` 判据的另一半）。
+			// ★0.13.0（方案 B；用户裁定 R1）：`want.types:true` **只并入默认（spatialOn）路径**；回退位
+			//   `dsh-notice-legacy-render=1` **保持旧请求形状（不带 want/types）** ⇒ 逐字旧行为。
 			var spatialOn = storeSpatialOn();
 			var req = { sessionId: sessionId };
-			if (spatialOn) req.want = { slots: true, unplaced: true, counters: true, stateCards: true, version: true };
+			if (spatialOn) req.want = { slots: true, unplaced: true, counters: true, stateCards: true, version: true, types: true };
 			storeState.inFlight = compatRpc("notice/list", req).then(function (raw) {
 				storeState.inFlight = null;
 				// ★A24-2（2026-11-14，**同件第二断点**）：**拆包** —— 0.2.2 的 `/host-compat` 返回**双层信封**
@@ -2655,6 +2881,9 @@ React.useEffect(function () {
 				storeState.dropped = v.dropped || null;
 				storeState.lastFetch = Date.now();
 				applyStoreSpatial(v, spatialOn);
+				// ★0.13.0（方案 B）：`res.types` 必须在 `applyStoreEntries` **之前**入库（同趟 entries 的 pinned 判定
+				//   与 `data-notice-palette` 立即生效）；旧服务端无 `types` 键 ⇒ 显式清空回落旧表（不保留上轮残留）。
+				try { nbSetTypes(Object.prototype.hasOwnProperty.call(v, "types") ? v.types : null); } catch (eT0) { /* 类型表失败 ⇒ 回落旧表 */ }
 				applyStoreEntries(Array.isArray(v.entries) ? v.entries : [], sessionId);
 				nbHealthFromList(v);   // ★#391：取数成功 ⇒ 健康态回 true（含服务端 capability 降级判定）
 			}).catch(function () { storeState.inFlight = null; storeState.failures += 1; nbHealthFail("fetch-failed"); });
@@ -2854,6 +3083,8 @@ React.useEffect(function () {
 				storeState.entries = [];
 				storeState.byKey = {};
 				storeState.keys = [];
+				storeState.pinnedKeys = [];
+				nbResetPinnedStale();   // 切会话清 pinned stale 标记（避免跨会话残留；与 storeRefresh 空会话早退一致）
 				storeRev += 1;   /* ★`#A42`：切会话 ⇒ 回合级映射立即失效（不沿用上一会话结果） */
 				// S3（obs#3，根因位）：**清空锚点表** —— 锚点以 seq 登记（client.js storeAddAnchor），
 				//   原先唯一重置条件是"seq 回退（窗口重放）"，与会话无关 ⇒ 切会话不重置 ⇒ 旧锚点+旧卡残留。
@@ -4090,6 +4321,7 @@ React.useEffect(function () {
 		var RestartPanel = React.memo(function RestartPanel(props) {
 			var p = props.p;
 			var banner = props.banner || {};
+			var pinned = props.pinned === true;   // ★0.13.0（方案 B）：pinned 表面渲染（终态当前隐藏、stale 直接隐藏）
 			// 2026-12-08（重启卡选项线）：服务端为旧客户端写兼容别名到 `phase`，真实相位在 `panelPhase`。
 			// 新客户端一律按 panelPhase 渲染（缺省回退 phase ⇒ 兼容旧服务端）。
 			var phase = banner.panelPhase || banner.phase || "none";
@@ -4136,8 +4368,19 @@ React.useEffect(function () {
 			var staleState = React.useState(false);
 			var stale = staleState[0];
 			var setStale = staleState[1];
+			// ★0.13.0（方案 B；用户裁定 R6 + error 保留口径）：
+			//   · **flow（非 pinned）保持旧相位集合**（scheduled/ready/observing/confirm/confirm-force/draining）——
+			//     既有判据「exiting 不发起 status 核对」逐字保留；
+			//   · **pinned 卡扩展**到 exiting / awaiting-restart（僵尸自愈：终态卡若服务端排程已不存在/换了 scheduleId ⇒ 隐藏）；
+			//   · **pinned error 卡**（用户裁定 error 保留显示直到手动重启/刷新）：也核对一次 status ——
+			//       `v.phase === "none"` 且 `v.last.phase === "error"` 且（任一方无 sessionId 或二者相等）⇒ 仍在本次失败语义内 ⇒ 保持显示；
+			//       否则（last 过期/非 error/无 last）⇒ 判定 stale（手动重启/刷新后自动消失，不留永久僵尸 error 卡）。
+			//   · stale 且 pinned ⇒ `nbPinnedMarkStale(cardId||scheduleId)`（PinnedLayer 过滤隐藏）；非 pinned 保持旧「已失效」文案。
+			var STALE_CHECK_PHASES = ["scheduled", "ready", "observing", "confirm", "confirm-force", "draining"];
+			var PINNED_STALE_EXTRA_PHASES = ["exiting", "awaiting-restart"];
+			var stalePhases = pinned ? STALE_CHECK_PHASES.concat(PINNED_STALE_EXTRA_PHASES, ["error"]) : STALE_CHECK_PHASES;
 			React.useEffect(function () {
-				if (!(phase === "scheduled" || phase === "ready" || phase === "observing" || phase === "confirm" || phase === "confirm-force" || phase === "draining")) {
+				if (stalePhases.indexOf(phase) < 0) {
 					setStale(false);
 					return undefined;
 				}
@@ -4151,10 +4394,22 @@ React.useEffect(function () {
 					//   服务端有排程 + 任一方无 scheduleId  → 无法区分, 视为有效   → 不动 (绝不误判)
 					var hasPhase = !!v.phase && v.phase !== "none";
 					var idMismatch = !!v.scheduleId && !!banner.scheduleId && v.scheduleId !== banner.scheduleId;
-					setStale(!hasPhase || idMismatch);
+					var nextStale;
+					if (pinned && phase === "error") {
+						var last = v.last && typeof v.last === "object" ? v.last : null;
+						var lastErr = !!(last && last.phase === "error" &&
+							(!last.sessionId || !banner.sessionId || last.sessionId === banner.sessionId));
+						nextStale = idMismatch || (!hasPhase && !lastErr);
+					} else {
+						nextStale = !hasPhase || idMismatch;
+					}
+					setStale(nextStale);
+					if (nextStale && pinned) {
+						try { nbPinnedMarkStale(String(banner.cardId || banner.scheduleId || "")); } catch (eMS) { /* 忽略 */ }
+					}
 				});
 				return function () { alive = false; };
-			}, [phase, banner.scheduleId]);
+			}, [phase, banner.scheduleId, banner.cardId, banner.sessionId, pinned]);
 			function act(endpoint, okText) {
 				if (busy) return;
 				setBusy(true);
@@ -4296,11 +4551,139 @@ React.useEffect(function () {
 			);
 		});
 
+		/* ═══ ★0.13.0（2026-12-22，方案 B）：**优雅安装面板**（kind=install, family=restart） ═══════════════════════
+		 *   · 相位文案表 = GR phases.js#installPhaseText 同款 11 项（客户端内置；零新通道/零新 payload 键）；
+		 *   · 取消：`graceful-install/cancel`（非终态可点；成功后禁用并提示「已请求取消…」）；
+		 *   · stale 探测：`graceful-install/status`；`value.active !== true` 且（无 last 或 `last.operationId !== scheduleId`）
+		 *     ⇒ stale；查询失败/缺键 ⇒ 不判；pinned stale ⇒ `nbPinnedMarkStale`（PinnedLayer 过滤隐藏）；
+		 *     非 pinned stale ⇒ 显示「已失效」并隐藏按钮；终态（done/failed/cancelled）不显示按钮。 */
+		var INSTALL_PHASE_TEXT = {
+			preflight: "施工前检查", draining: "等待步骤收口", quiescing: "等待辅助请求收口", quiesced: "已静默",
+			applying: "安装中", verifying: "验证中", "rolling-back": "回滚中", releasing: "放行中",
+			done: "已完成", failed: "已失败", cancelled: "已取消"
+		};
+		var INSTALL_TERMINAL_PHASES = { done: 1, failed: 1, cancelled: 1 };
+		var INSTALL_PHASE_DESC = {
+			preflight: "施工前检查：核对目标与当前版本，确认可安装。",
+			draining: "等待步骤收口：正在执行的步骤结束后再继续安装。",
+			quiescing: "等待辅助请求收口：等待在途的辅助请求结束。",
+			quiesced: "已静默：所有会话已停稳，开始安装。",
+			applying: "安装中：正在写入新版本；结束后会自动验证。",
+			verifying: "验证中：核对新版本与工具表；失败会回滚。",
+			"rolling-back": "回滚中：安装失败或收到取消请求，正在回滚到旧版本。",
+			releasing: "放行中：安装/回滚已完成，正在恢复会话与请求。",
+			done: "已完成：新版本已安装并验证通过。",
+			failed: "已失败：安装未完成；请查看错误信息。",
+			cancelled: "已取消：安装事务已按请求取消。"
+		};
+		/** 从 stats 取 label 对应的 value（取不到 ⇒ ""）。 */
+		function installStatOf(stats, label) {
+			try {
+				for (var i = 0; i < stats.length; i++) {
+					var s = stats[i];
+					if (s && typeof s === "object" && s.label === label && s.value != null) return String(s.value);
+				}
+			} catch (e) { /* 忽略 */ }
+			return "";
+		}
+		var InstallPanel = React.memo(function InstallPanel(props) {
+			var p = (props && props.p) || {};
+			var banner = (props && props.banner) || {};
+			var pinned = !!(props && props.pinned === true);
+			var phase = banner.panelPhase || banner.phase || "none";
+			var isTerminal = !!INSTALL_TERMINAL_PHASES[phase];
+			var busyState = React.useState(false);
+			var busy = busyState[0], setBusy = busyState[1];
+			var sentState = React.useState(false);
+			var cancelSent = sentState[0], setCancelSent = sentState[1];
+			var msgState = React.useState("");
+			var msg = msgState[0], setMsg = msgState[1];
+			var errState = React.useState("");
+			var err = errState[0], setErr = errState[1];
+			var staleState = React.useState(false);
+			var stale = staleState[0], setStale = staleState[1];
+			// stale 探测（仅非终态；查询失败/缺键 ⇒ 不判）
+			React.useEffect(function () {
+				if (isTerminal) { setStale(false); return undefined; }
+				var alive = true;
+				installRpc("status", {}).then(function (res) {
+					if (!alive || !res || res.ok !== true) return;
+					var v = res.value;
+					if (!v || typeof v !== "object") return;
+					// 缺键（无 `active`）不判 stale（R7：形状由 GR 0.7.0 定；旧/异常回包不误隐藏）
+					if (!Object.prototype.hasOwnProperty.call(v, "active")) return;
+					var active = v.active === true;
+					var last = v.last && typeof v.last === "object" ? v.last : null;
+					var opId = last && typeof last.operationId === "string" ? last.operationId : "";
+					var schId = String(banner.scheduleId || "");
+					var nextStale = !active && (!last || opId !== schId);
+					setStale(nextStale);
+					if (nextStale && pinned) {
+						try { nbPinnedMarkStale(String(banner.cardId || banner.scheduleId || "")); } catch (eMS) { /* 忽略 */ }
+					}
+				});
+				return function () { alive = false; };
+			}, [phase, banner.scheduleId, banner.cardId, banner.sessionId, pinned, isTerminal]);
+			function requestCancel() {
+				if (busy || cancelSent || isTerminal || stale) return;
+				setBusy(true);
+				setErr("");
+				setMsg("");
+				installRpc("cancel", {}).then(function (res) {
+					setBusy(false);
+					if (res && res.ok === true) {
+						setCancelSent(true);
+						setMsg("已请求取消，将在安全点停止/回滚");
+					} else {
+						setErr((res && res.error && res.error.message) || "取消安装失败");
+					}
+				}, function (e) {
+					setBusy(false);
+					setErr(String((e && e.message) || e || "取消安装失败"));
+				});
+			}
+			var stats = Array.isArray(banner.stats) ? banner.stats : [];
+			var target = installStatOf(stats, "目标") || (typeof banner.target === "string" ? banner.target : "") || (typeof banner.subtitle === "string" ? banner.subtitle : "");
+			var version = installStatOf(stats, "版本");
+			var elapsed = installStatOf(stats, "耗时") || (typeof banner.elapsedMs === "number" ? fmtElapsed(banner.elapsedMs) : "");
+			var statusText = stale ? "已失效（容器已重启，安装事务作废）" : (INSTALL_PHASE_TEXT[phase] || (phase === "none" ? "空闲" : String(phase)));
+			var statusNote = typeof banner.statusNote === "string" && banner.statusNote ? banner.statusNote : "";
+			var desc = !stale && INSTALL_PHASE_DESC[phase] ? INSTALL_PHASE_DESC[phase] : "";
+			var icon = phase === "done" ? "✅" : phase === "failed" ? "⚠️" : phase === "cancelled" ? "🛑" : phase === "rolling-back" ? "↩" : "⟳";
+			var showCancel = !isTerminal && !stale;
+			var rows = [];
+			if (target) rows.push(React.createElement("div", { key: "tg", style: { color: p.meta, fontSize: 12, marginTop: 4 } }, "目标: " + target));
+			if (version) rows.push(React.createElement("div", { key: "vr", style: { color: p.meta, fontSize: 12, marginTop: 2 } }, "版本: " + version));
+			if (elapsed) rows.push(React.createElement("div", { key: "el", style: { color: p.meta, fontSize: 12, marginTop: 2 } }, "耗时: " + elapsed));
+			if (statusNote && !stale) rows.push(React.createElement("div", { key: "nt", style: { color: p.body, fontSize: 12, marginTop: 4 }, "data-install-note": "1" }, statusNote));
+			if (desc) rows.push(React.createElement("div", { key: "ds", style: { color: p.meta, fontSize: 12, marginTop: 4 }, "data-install-desc": phase }, desc));
+			if (err) rows.push(React.createElement("div", { key: "er", style: { color: "#ef4444", fontSize: 12, marginTop: 4 } }, "✗ " + err));
+			if (msg) rows.push(React.createElement("div", { key: "ms", style: { color: "var(--dsw-alias-state-success-primary, #22c55e)", fontSize: 12, marginTop: 4 } }, msg));
+			return React.createElement(
+				"div",
+				{ "data-install-panel": "1", "data-install-phase": String(phase), style: { marginTop: 8, padding: "8px 10px", border: "1px solid " + (p.border || "rgba(255,255,255,0.08)"), borderRadius: 8, background: "var(--dsh-rp-bg)" } },
+				React.createElement(
+					"div",
+					{ style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 } },
+					React.createElement("span", { style: { flex: "none", fontSize: 13, lineHeight: 1, animation: !isTerminal && !stale ? "1.2s linear infinite dsh-status-spin" : undefined, display: "inline-block" } }, stale ? "🛑" : icon),
+					React.createElement("span", { style: { color: p.body, flex: "1 1 auto", minWidth: 0 }, "data-install-status": "1" }, statusText)
+				),
+				rows,
+				showCancel
+					? React.createElement(
+							"div",
+							{ style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" } },
+							btn(cancelSent ? "取消已请求" : "取消安装", requestCancel, busy || cancelSent, "default", { "data-install-act": "cancel" })
+						)
+					: null
+			);
+		});
+
 		/** 任务队列可编辑面板 (kind=queue 横幅内嵌, v0.4.0): 实时拉 /queue/list,
 		 *  每个排队任务可 编辑(textarea)/保存/取消/立即派发, 操作后自动刷新并给行内反馈;
 		 *  已派发/已取消只读展示 —— "派发前可编辑, 下发了一切方休"。零 token (不走模型回合)。
 		 *  v0.8.0: variant=primary(蓝)/success(绿)/danger(红)/默认(玻璃底)。 */
-		function btn(label, onClick, disabled, variant) {
+		function btn(label, onClick, disabled, variant, extraAttrs) {
 			var v = variant === "primary"
 				? { bg: "var(--dsh-btn-primary-bg)", bd: "var(--dsh-btn-primary-bd)", tx: "var(--dsh-btn-primary-tx)" }
 				: variant === "success"
@@ -4308,9 +4691,7 @@ React.useEffect(function () {
 					: variant === "danger"
 						? { bg: "var(--dsh-btn-danger-bg)", bd: "var(--dsh-btn-danger-bd)", tx: "var(--dsh-btn-danger-tx)" }
 						: { bg: "var(--dsh-btn-bg)", bd: "var(--dsh-glass-bd)", tx: "var(--dsw-alias-label-primary, #eceff4)" };
-			return React.createElement(
-				"button",
-				{
+			var btnProps = {
 					type: "button",
 					className: "dsh-gbtn",
 					"data-variant": variant || "default",
@@ -4336,9 +4717,11 @@ React.useEffect(function () {
 						WebkitBackdropFilter: "blur(4px)",
 						transition: "all .2s ease"
 					}
-				},
-				label
-			);
+				};
+			if (extraAttrs && typeof extraAttrs === "object") {
+				for (var ek in extraAttrs) { if (Object.prototype.hasOwnProperty.call(extraAttrs, ek)) btnProps[ek] = extraAttrs[ek]; }
+			}
+			return React.createElement("button", btnProps, label);
 		}
 
 				/** 任务状态标签样式 (v0.5.0 手风琴卡片; v0.8.0 液态玻璃: 排队中=蓝 / 已派发=绿 /
@@ -7042,6 +7425,7 @@ React.useEffect(function () {
 		var NoticeBannerView = React.memo(function NoticeBannerView(props) {
 			var node = props.node;
 			var banner = node && node.data;
+			var pinned = props.pinned === true;   // ★0.13.0（方案 B）：由 PinnedLayer 置顶渲染（跳过流内挂载逻辑、根属性带标记）
 			// P1-2: store 锚点节点（`data.__storeKeys`）—— 单节点渲染该锚点上的 store 条目栈
 			//   （每条复用同一卡片组件 ⇒ 单卡外观零变化）；订阅 store 快照 ⇒ 条目更新/到达即重渲染。
 			var isStoreAnchor = !!(banner && banner.__storeWatch != null);
@@ -7053,8 +7437,11 @@ React.useEffect(function () {
 			   本插件不再自建 mount/RO 复检与阈值；`dsh-notice-bottom-reveal="0"` 可关；诊断 window.__DSH_NOTICE_BOTTOM__。 */
 			React.useEffect(function () {
 				try {
+					/* ★0.13.0（方案 B）：pinned 卡脱离会话流（PinnedLayer 置顶渲染）⇒ 不参与挂载补滚/RO/留白，
+					   也不做 queuePrefetch；避免 pinned 卡把会话流滚动位置/room 搞乱。 */
+					if (props.pinned === true) return undefined;
 					var kd = banner && banner.kind;
-					if (!(kd === "restart" || kd === "queue")) return undefined;
+					if (!(kd === "restart" || kd === "queue" || kd === "install")) return undefined;
 					if (kd === "queue") queuePrefetch();   /* ★0.11.35（P3s）：queue 卡挂载 ⇒ 并行立即取数并缓存（5s 复用） */
 					var key = String((node && node.key) || (banner && banner.cardId) || kd);
 					var el = cardDomRef.current;
@@ -7392,7 +7779,7 @@ React.useEffect(function () {
 				try { if (v) NB_Q_COLLAPSED[__qKey] = 1; else delete NB_Q_COLLAPSED[__qKey]; } catch (eQS) { /* 忽略 */ }
 				try { setTick(function (x) { return x + 1; }); } catch (eQT) { /* 忽略 */ }
 			};
-			var kind = banner.kind === "cost" ? "cost" : banner.kind === "queue" ? "queue" : banner.kind === "balance" ? "balance" : banner.kind === "error" ? "error" : banner.kind === "ledger" ? "ledger" : banner.kind === "costs" ? "costs" : banner.kind === "status" ? "status" : banner.kind === "restart" ? "restart" : banner.kind === "compat" ? "compat" : "notify";
+			var kind = banner.kind === "cost" ? "cost" : banner.kind === "queue" ? "queue" : banner.kind === "balance" ? "balance" : banner.kind === "error" ? "error" : banner.kind === "ledger" ? "ledger" : banner.kind === "costs" ? "costs" : banner.kind === "status" ? "status" : banner.kind === "restart" ? "restart" : banner.kind === "install" ? "install" : banner.kind === "compat" ? "compat" : "notify";
 			// ★ obs3S7 段 2b-G1-a 件2②（T15；仲裁 `#A15` 已批）：**逐卡身份暴露到 DOM** —— **纯属性、零外观/位置改动**。
 			//   值 = 发射侧给的 `banner.cardId`（`banner-kit` 已声明的可选契约键，32 hex / 小写；**不新增契约键**）；
 			//   发射侧未给（现网仅 `dsh-cost-guard` 一家在写）⇒ **空串** —— 属性**仍在位**，故探针可机械判别
@@ -7400,7 +7787,7 @@ React.useEffect(function () {
 			var noticeCardIdAttr = (typeof banner.cardId === "string" && banner.cardId) ? banner.cardId : "";
 			/* ★0.11.47（P4f）：卡首渲染时刻（queue/restart 交互卡）—— LAT 诊断 lastDelta = 渲染 − banner 事件。 */
 			try {
-				if (banner && (banner.kind === "queue" || banner.kind === "restart")) {
+				if (banner && (banner.kind === "queue" || banner.kind === "restart" || banner.kind === "install")) {
 					NOTICE_LAT_DIAG.cardRenderedAt = Date.now();
 					if (NOTICE_LAT_DIAG.bannerEventAt > 0) NOTICE_LAT_DIAG.lastDelta = Math.round(NOTICE_LAT_DIAG.cardRenderedAt - NOTICE_LAT_DIAG.bannerEventAt);
 				}
@@ -7487,13 +7874,16 @@ React.useEffect(function () {
 			var panelOpen = panelState[0];
 			var setPanelOpen = panelState[1];
 			var fam = nsFamOf(banner);
-			var p = PALETTE[kind === "compat" ? (compatSeverity === "blocked" ? "compatBlocked" : "compatDegraded") : fam];
-			var badge = BADGES[fam] || "通知";
+			// ★0.13.0（方案 B）：**有注册表 ⇒ descriptor 取 palette/label/icon**；NB_TYPES null（旧服务端）⇒ 逐字旧表。
+			//   `data-family` 用 `fam`（= entry.family||kind；install ⇒ restart）；`data-notice-palette` = descriptor.paletteKey。
+			var desc = nbTypeOfEntry(banner);
+			var p = desc ? (desc.palette || PALETTE.notify) : (PALETTE[kind === "compat" ? (compatSeverity === "blocked" ? "compatBlocked" : "compatDegraded") : fam] || PALETTE.notify);
+			var badge = desc ? (desc.label || "通知") : (BADGES[fam] || "通知");
 			if (kind === "balance") {
 				var _vv = banner.variant || banner.mode; badge = _vv === "detail" ? "余额明细" : _vv === "session" ? "会话费用" : _vv === "stats" ? "参数统计" : _vv === "test" ? "计算验证" : "余额";
 			}
 			// compat 两档不同图标 (degraded 🧩 / blocked ⛔, 用户 D5 裁定); 其余家族照旧
-			var icon = kind === "compat" ? (compatSeverity === "blocked" ? "⛔" : "🧩") : (ICONS[fam] || "");
+			var icon = desc ? (desc.icon || "") : (kind === "compat" ? (compatSeverity === "blocked" ? "⛔" : "🧩") : (ICONS[fam] || ""));
 			var meta = metaOf(banner);
 			// v0.11.4: compat 的正文在 payload.body (契约 §8, 非 lines) ⇒ 归一为单行, 复用既有 lines 渲染路径
 			var lines = kind === "compat"
@@ -7502,7 +7892,7 @@ React.useEffect(function () {
 			var stats = Array.isArray(banner.stats) ? banner.stats : [];
 			// 2026-12-08（重启卡选项线，计划 e 节）：历史卡面兜底 —— 0.3.1 生成的 restart 卡 stats 值可能含
 			// "undefined"（0.3.2 已从写入侧修掉）；客户端渲染不把 undefined/NaN/[object Object] 直接上屏，标「—」。
-			if (kind === "restart" && stats.length > 0) {
+			if ((kind === "restart" || kind === "install") && stats.length > 0) {
 				stats = stats.map(function (s) {
 					if (!s || typeof s !== "object") return s;
 					var sv = s.value == null ? "" : String(s.value);
@@ -7692,6 +8082,16 @@ React.useEffect(function () {
 				if (phaseView) pushFact("阶段", phaseMap[phaseView] || phaseView);
 				if (typeof banner.remainSec === "number") pushFact("剩余", banner.remainSec + "s");
 				pushFact("时刻", foldClock);
+			} else if (kind === "install") {
+				// ★0.13.0（方案 B）：优雅安装卡事实行 —— 目标/阶段/耗时/时刻（stats 优先；缺省 subtitle/lines）
+				var insPhaseRaw = banner.panelPhase || banner.phase || "";
+				var insPhaseMap = { preflight: "施工前检查", draining: "等待步骤收口", quiescing: "等待辅助请求收口", quiesced: "已静默", applying: "安装中", verifying: "验证中", "rolling-back": "回滚中", releasing: "放行中", done: "已完成", failed: "已失败", cancelled: "已取消" };
+				var insTarget = installStatOf(stats, "目标") || (typeof banner.subtitle === "string" ? banner.subtitle : "");
+				var insElapsed = installStatOf(stats, "耗时");
+				pushFact("目标", insTarget);
+				pushFact("阶段", insPhaseMap[insPhaseRaw] || insPhaseRaw);
+				pushFact("耗时", insElapsed);
+				pushFact("时刻", foldClock);
 			} else if (kind === "notify") {
 				if (typeof banner.elapsedMs === "number") pushFact("用时", Math.max(1, Math.round(banner.elapsedMs / 1000)) + "s");
 				var reasonMap = { completed: "完成", interrupted: "中断", failed: "失败", canceled: "取消" };
@@ -7861,7 +8261,8 @@ React.useEffect(function () {
 				// ★任务 #400 批（2026-12-07 用户现场「一折叠就被裁」）：折叠/展开改变卡高后申报一次补滚，
 				//   否则卡底会被底部快捷条/输入框覆盖（0.11.65 只在卡挂载/卡高增长时申报，收缩不申报）。
 				//   是否真滚由中间件按"读者是否在底"判定（不在底 ⇒ 不打扰）。
-				nbRequestFollow("fold-toggle");
+				// ★0.13.0（方案 B）：pinned 卡脱离会话流 ⇒ 折叠/展开不申报流内补滚（避免置顶卡操作把会话拉到底）。
+				if (!pinned) nbRequestFollow("fold-toggle");
 			};
 			// v0.8.1: 状态迷你行 (kind=status, cost-guard "费用计算中…" 气泡) — 仿 think/bash 灰色小字,
 			// running 态 ⟳ 旋转 + 扫光; ok 态 ✓; 无卡片样式/不可折叠, 仅一行小字。
@@ -7908,11 +8309,14 @@ React.useEffect(function () {
 				"div",
 				{
 					"data-notice-banner": kind,
-					"data-family": kind,
+					"data-family": fam,
 					ref: cardDomRef,
 					// ★`#A40`：**路由面**（只读）：`turntail`＝由 `conversation.chat.turnTail` 槽渲染（首次加载即可见）；
 					//   `node`＝由 `conversation.chat.node` 锚点行渲染（命令级/过程级，允许随步骤折叠）
-					"data-notice-routed": String((banner && banner.__routed) || "node"),
+					"data-notice-routed": pinned ? "pinned" : String((banner && banner.__routed) || "node"),
+					// ★0.13.0（方案 B）：pinned 标记（PinnedLayer 渲染的卡）与类型色板键（有 descriptor 才有；旧服务端缺省）
+					"data-notice-pinned": pinned ? "1" : undefined,
+					"data-notice-palette": desc ? desc.paletteKey : undefined,
 					"data-notice-card-id": noticeCardIdAttr,
 					// ★`#A67`：**落点退化标记**（可诊断，禁静默）——
 					//   `seq`＝按自身锚点 seq（`commandId`/`anchorSeq`/`ctxKey` 内嵌 seq）落位；
@@ -7922,7 +8326,8 @@ React.useEffect(function () {
 					"data-severity": kind === "compat" ? compatSeverity : undefined,
 					// 2026-12-08（重启卡选项线）：活跃重启卡标记（真实相位按 panelPhase；缺省回退 phase）。
 					//   供常驻 CSS 在「回合折叠」时保活 ⇒ 卡上的取消/确认/立即重启按钮始终可点。
-					"data-restart-active": (kind === "restart" && NOTICE_RESTART_ACTIVE_PHASES.indexOf(String((banner && (banner.panelPhase || banner.phase)) || "")) >= 0) ? "1" : undefined,
+					// ★0.13.0（方案 B）：`data-restart-active` 只给**非 pinned 的 flow restart 卡**（折叠保活）；pinned 不靠它保活
+					"data-restart-active": (kind === "restart" && !pinned && NOTICE_RESTART_ACTIVE_PHASES.indexOf(String((banner && (banner.panelPhase || banner.phase)) || "")) >= 0) ? "1" : undefined,
 					"data-collapsed": collapsed ? "true" : undefined,
 					// v0.11.11 段1/1.5：折叠壳统一高度标记（CSS 契约 docs/UI改动流程.md 第五节）
 					"data-notice-fold": collapsed ? "1" : undefined,
@@ -8173,11 +8578,14 @@ React.useEffect(function () {
 					? React.createElement(QueuePanel, { p: p, openPanel: panelOpen === true })
 					: null,
 				!collapsed && kind === "restart"
-					? React.createElement(RestartPanel, { p: p, banner: banner })
+					? React.createElement(RestartPanel, { p: p, banner: banner, pinned: pinned })
+					: null,
+				!collapsed && kind === "install"
+					? React.createElement(InstallPanel, { p: p, banner: banner, pinned: pinned })
 					: null,
 				/* ★0.11.26（P3k）：**交互卡（restart/queue，含其子面板）底部右侧极小版本标记** —— 只读、
 				   不抢视觉（9.5px / 低对比）；机械锚点 `data-nb-ver`（换码确认与 VM 侧判读用）。 */
-				(kind === "restart" || kind === "queue")
+				(kind === "restart" || kind === "queue" || kind === "install")
 					? React.createElement("div", {
 						"data-nb-ver": NB_CLIENT_VER,
 						"aria-hidden": "true",
@@ -8193,6 +8601,204 @@ React.useEffect(function () {
 					}, "nb " + NB_CLIENT_VER)
 					: null
 			);
+		});
+
+		/* ═══ ★0.13.0（2026-12-22，方案 B）：**pinned 置顶层**（shell.overlay；标题栏下方、对齐聊天列、按卡高留白）═══
+		 *   · 订阅 store（`subscribeStore`）＋ 几何轮询（800ms + resize；仿 GR 0.6.0 `fbSessionGeo`）：
+		 *     会话根 `[data-conversation-session]`、对齐 `[data-composer-card]` 聊天列、宽 `min(860,max(240,alignWidth))` 居中、
+		 *     `top = geo.top + 8`；无几何/无会话 ⇒ 返回 null（不写 padding、不乱飞）。
+		 *   · 取 `storeState.pinnedKeys` → 过滤 `nbPinnedActive` 且非 stale（`NB_PINNED_STALE`）→ 按 at 升序栈式渲染（gap 8）；
+		 *     每卡 `NoticeBannerView` 传 `pinned:true`，node `{key:"pinned:"+key, kind:"notice-banner", data:e}`。
+		 *   · 顶部留白：给 `[data-conversation-scroll]`（el.querySelector 或全局兜底）设 `paddingTop = max(64, 栈高+8)` +
+		 *     `data-notice-pinned-pad="1"`；ResizeObserver 跟随；卸载/隐藏恢复原值（且恢复原属性）。
+		 *   · 诊断面 `window.__DSH_NOTICE_PINNED__ = {types,typeNames,rendered,stale,hiddenTerminal,geo}`（每次渲染写）。
+		 *   · 失败绝不抛：无 document / 无几何 / 无滚动容器均安全降级。 */
+		function pinnedSessionGeo() {
+			try {
+				if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return null;
+				var list = document.querySelectorAll("[data-conversation-session]");
+				if (!list) return null;
+				for (var i = 0; i < list.length; i++) {
+					var el = list[i];
+					if (!el || typeof el.getBoundingClientRect !== "function") continue;
+					var r = el.getBoundingClientRect();
+					if (!r || !(r.width > 0 && r.height > 0)) continue;
+					var sid = "";
+					try { sid = typeof el.getAttribute === "function" ? (el.getAttribute("data-conversation-session") || "") : ""; } catch (eS) { sid = ""; }
+					if (!sid) continue;
+					var scrollEl = null;
+					try { scrollEl = typeof el.querySelector === "function" ? el.querySelector("[data-conversation-scroll]") : null; } catch (e1) { scrollEl = null; }
+					// 全局兜底只在「确属本会话根」时采纳（防多会话/遗留根 ⇒ 给别的会话设 padding）
+					if (!scrollEl) {
+						try {
+							var gs = document.querySelector("[data-conversation-scroll]");
+							if (gs && (typeof el.contains !== "function" || el.contains(gs))) scrollEl = gs;
+						} catch (e1b) { scrollEl = null; }
+					}
+					var alignLeft = r.left, alignWidth = r.width;
+					try {
+						var comp = typeof el.querySelector === "function" ? el.querySelector("[data-composer-card]") : null;
+						if (!comp && typeof document.querySelector === "function") {
+							var gc = document.querySelector("[data-composer-card]");
+							if (gc && (typeof el.contains !== "function" || el.contains(gc))) comp = gc;
+						}
+						var cr = comp && typeof comp.getBoundingClientRect === "function" ? comp.getBoundingClientRect() : null;
+						if (cr && cr.width > 0) { alignLeft = cr.left; alignWidth = cr.width; }
+					} catch (e2) { /* 取不到 composer ⇒ 回退会话根 */ }
+					var width = Math.min(860, Math.max(240, alignWidth));
+					var left = Math.round(alignLeft + Math.max(0, (alignWidth - width) / 2));
+					return { sid: sid, top: Math.round(r.top), left: left, width: Math.round(width), scrollEl: scrollEl || null };
+				}
+			} catch (e0) { /* 忽略：无 DOM ⇒ 不渲染 */ }
+			return null;
+		}
+		function pinnedSameGeo(a, b) {
+			if (!a && !b) return true;
+			if (!a || !b) return false;
+			return a.sid === b.sid && a.top === b.top && a.left === b.left && a.width === b.width && a.scrollEl === b.scrollEl;
+		}
+		/** 诊断面（每次渲染/几何更新写；geo 取整避免抖动）。 */
+		function nbPinnedDiag(renderedKeys, staleKeys, hiddenKeys, geo) {
+			try {
+				var typeNames = [];
+				if (Array.isArray(NB_TYPES)) {
+					for (var i = 0; i < NB_TYPES.length; i++) { var d = NB_TYPES[i]; if (d && d.family) typeNames.push(String(d.family)); }
+				}
+				if (typeof window !== "undefined") {
+					window.__DSH_NOTICE_PINNED__ = {
+						types: Array.isArray(NB_TYPES) ? NB_TYPES.length : 0,
+						typeNames: typeNames,
+						rendered: renderedKeys.slice(),
+						stale: staleKeys.slice(),
+						hiddenTerminal: hiddenKeys.slice(),
+						geo: geo ? { top: Math.round(geo.top), left: Math.round(geo.left), width: Math.round(geo.width) } : null
+					};
+				}
+			} catch (e) { /* 诊断失败绝不影响渲染 */ }
+		}
+		var PinnedLayer = React.memo(function PinnedLayer(props) {
+			var tickState = React.useState(0);
+			var setTick = tickState[1];
+			var geoState = React.useState(function () { return pinnedSessionGeo(); });
+			var geo = geoState[0], setGeo = geoState[1];
+			var stackRef = React.useRef(null);
+			React.useEffect(function () {
+				var alive = true;
+				var un = null;
+				try { un = subscribeStore(function () { setTick(function (n) { return (n + 1) % 1000000; }); }); } catch (eSub) { un = null; }
+				// 挂载时 store 为空 / 会话不一致 ⇒ 主动取一次（单飞 `inFlight` 去重；失败由既有退避兜底）
+				try {
+					var cur = currentSessionId();
+					if (cur && (cur !== storeState.sessionId || !storeState.entries || !storeState.entries.length)) storeRefreshCurrent();
+				} catch (eR) { /* 忽略 */ }
+				function syncGeo() {
+					if (!alive) return;
+					var next = pinnedSessionGeo();
+					try { setGeo(function (prev) { return pinnedSameGeo(prev, next) ? prev : next; }); } catch (eG) { /* 忽略 */ }
+				}
+				syncGeo();
+				var timer = null;
+				try { if (typeof window !== "undefined" && typeof window.setInterval === "function") timer = window.setInterval(syncGeo, 800); } catch (eT) { timer = null; }
+				var onResize = function () { syncGeo(); };
+				try { if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("resize", onResize); } catch (eA) { /* 忽略 */ }
+				return function () {
+					alive = false;
+					try { if (timer !== null && typeof window !== "undefined" && typeof window.clearInterval === "function") window.clearInterval(timer); } catch (e1) { /* 忽略 */ }
+					try { if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("resize", onResize); } catch (e2) { /* 忽略 */ }
+					try { if (un) un(); } catch (e3) { /* 忽略 */ }
+				};
+			}, []);
+			// 取 pinned 条目：active 且非 stale；终态归 hiddenTerminal、stale 归 stale（诊断如实）
+			var pKeys = Array.isArray(storeState.pinnedKeys) ? storeState.pinnedKeys : [];
+			var active = [], staleKeys = [], hiddenKeys = [];
+			for (var pi = 0; pi < pKeys.length; pi++) {
+				var pk = pKeys[pi];
+				var pe = storeState.byKey && Object.prototype.hasOwnProperty.call(storeState.byKey, pk) ? storeState.byKey[pk] : null;
+				if (!pe) continue;
+				var dk = String(pe.cardId || pe.scheduleId || pk);
+				if (!nbPinnedActive(pe)) { hiddenKeys.push(dk); continue; }
+				if (nbPinnedEntryStale(pe, pk)) { staleKeys.push(dk); continue; }
+				active.push({ key: pk, entry: pe });
+			}
+			active.sort(function (a, b) {
+				var da = Number(a.entry.at != null ? a.entry.at : (a.entry.time || 0));
+				var db = Number(b.entry.at != null ? b.entry.at : (b.entry.time || 0));
+				if (!isFinite(da)) da = 0;
+				if (!isFinite(db)) db = 0;
+				if (da !== db) return da - db;
+				return String(a.key) < String(b.key) ? -1 : String(a.key) > String(b.key) ? 1 : 0;
+			});
+			var renderedKeys = active.map(function (it) { return String(it.entry.cardId || it.entry.scheduleId || it.key); });
+			nbPinnedDiag(renderedKeys, staleKeys, hiddenKeys, geo);
+			var visible = active.length > 0 && !!geo && geo.width > 0;
+			var stackSig = renderedKeys.join(",");
+			// 顶部留白（max(64, 栈高+8)）+ 恢复原值（卸载/隐藏/无滚动容器不动）
+			React.useEffect(function () {
+				if (!visible || !geo || !geo.scrollEl) return undefined;
+				var el = geo.scrollEl;
+				var prevPad = el.style ? el.style.paddingTop : "";
+				var prevAttr = typeof el.getAttribute === "function" ? el.getAttribute("data-notice-pinned-pad") : null;
+				function applyPad() {
+					var h = 0;
+					try {
+						if (stackRef.current && typeof stackRef.current.getBoundingClientRect === "function") {
+							var r = stackRef.current.getBoundingClientRect();
+							h = Math.round((r && r.height) || 0);
+						}
+					} catch (eM) { h = 0; }
+					var pad = Math.max(64, h + 8);
+					try { if (el.style) el.style.paddingTop = pad + "px"; } catch (eS) { /* 忽略 */ }
+					try { if (typeof el.setAttribute === "function") el.setAttribute("data-notice-pinned-pad", "1"); } catch (eA2) { /* 忽略 */ }
+				}
+				applyPad();
+				var ro = null;
+				try {
+					if (typeof window !== "undefined" && typeof window.ResizeObserver === "function" && stackRef.current) {
+						ro = new window.ResizeObserver(applyPad);
+						ro.observe(stackRef.current);
+					}
+				} catch (eRO) { ro = null; }
+				var raf = null;
+				try { if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(applyPad); } catch (eF) { raf = null; }
+				return function () {
+					try { if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf); } catch (e1) { /* 忽略 */ }
+					try { if (ro) ro.disconnect(); } catch (e2) { /* 忽略 */ }
+					try { if (el.style) el.style.paddingTop = prevPad; } catch (e3) { /* 忽略 */ }
+					try {
+						if (typeof el.removeAttribute === "function") {
+							if (prevAttr === null) el.removeAttribute("data-notice-pinned-pad");
+							else el.setAttribute("data-notice-pinned-pad", prevAttr);
+						}
+					} catch (e4) { /* 忽略 */ }
+				};
+			}, [visible, geo && geo.scrollEl, stackSig]);
+			if (!visible) return null;
+			return React.createElement("div", {
+				"data-notice-pinned-layer": "1",
+				ref: stackRef,
+				style: {
+					position: "fixed",
+					top: (geo.top + 8) + "px",
+					left: geo.left + "px",
+					width: geo.width + "px",
+					zIndex: 60,
+					display: "flex",
+					flexDirection: "column",
+					gap: 8,
+					pointerEvents: "none",
+					boxSizing: "border-box"
+				}
+			}, active.map(function (it) {
+				return React.createElement("div", {
+					key: "pinned-item:" + it.key,
+					"data-notice-pinned-item": it.key,
+					style: { pointerEvents: "auto", minWidth: 0 }
+				}, React.createElement(NoticeBannerView, {
+					node: { key: "pinned:" + it.key, kind: "notice-banner", data: it.entry },
+					pinned: true,
+					t: props && props.t
+				}));
+			}));
 		});
 
 		/** conversation node 定义: 匹配 notice/banner 事件, 产出 kind="notice-banner" 的 chat 节点 */
@@ -9128,6 +9734,7 @@ React.useEffect(function () {
 			} catch (eNHApply) { /* 无定时器环境（测试）⇒ 只靠消费方按需复探 */ }
 			injectGlassCss(); // v0.8.0 液态玻璃 v2 样式 (幂等)
 			syncFoldKeepCss(); // ★批4 `T29`：按开关决定是否注入"折叠保留"两条 CSS（甲-0；默认关 ⇒ 不注入）
+			syncTypesCss(); // ★0.13.0（方案 B）：类型注册表浅色规则（NB_TYPES null ⇒ 移除；apply 时幂等同步）
 			syncRowCss(); // ★0.11.40（P3x）：我们的 flow 行高度/可见性兜底（仅 notice-banner 行；默认开，dsh-notice-row-css="0" 可关）
 			startGapHeal(); // ★0.11.81（2026-12-08）：会话行「假空白」自愈（宿主折叠动效残留 + 本插件空壳行；dsh-notice-gap-heal="0" 可关）
 			ctx.uiConversation.events.register(noticeBannerDefinition); // 2026-09-09 移植: 0.1.2-rc.1 新引擎注册(原 conversationEvents.register)
@@ -9183,6 +9790,17 @@ React.useEffect(function () {
 					key: "notice-banner"
 				}, NoticeBannerView);
 			});
+			// ★0.13.0（方案 B）：pinned 置顶层（`shell.overlay`）—— 会话根下方、对齐聊天列、按卡高留白；
+			//   注册失败只告警（流程照常；pinned 卡不显示但旧 flow 路径不受影响）。
+			try {
+				if (ctx.slots && typeof ctx.slots.inject === "function") {
+					ctx.slots.inject("shell.overlay", function () {
+						return ctx.slots.register({ name: "shell.overlay", id: "notice-banner.pinned" }, PinnedLayer);
+					});
+				}
+			} catch (ePinnedReg) {
+				try { console.warn("[dsh-notice-banner] pinned 置顶层注册失败: " + String((ePinnedReg && ePinnedReg.message) || ePinnedReg)); } catch (e2) { /* 忽略 */ }
+			}
 			// ── 左栏常驻入口与统一页壳（2026-11-27 插件统一优化 d.3；本包 inject 面含 uiConversation 不含 locale ⇒ 文案兜底） ──
 			injectPageCss();
 			injectSettingsCss(); // P4：设置面共享内核（98 条）＋ owner 差异，独立 style id 幂等注入
@@ -9234,6 +9852,38 @@ React.useEffect(function () {
 			exports.__test = {
 				NoticeBannerView: NoticeBannerView,
 				RestartPanel: RestartPanel, // v0.9.7: 优雅重启面板 (僵尸横幅自愈逻辑专测 scripts/gr-banner-stale-test.mjs)
+				InstallPanel: InstallPanel, // ★0.13.0（方案 B）：优雅安装面板
+				PinnedLayer: PinnedLayer,   // ★0.13.0（方案 B）：pinned 置顶层
+				HistoryCard: HistoryCard,   // ★0.13.0（方案 B）：历史归档卡（descriptor 消费判据用）
+				NB_CLIENT_VER: NB_CLIENT_VER,
+				// ★0.13.0（方案 B）：类型注册表 / pinned 判定 / 路由剔除 / 浅色 CSS 生成（离线判据 probes/pinned-client-test.mjs）
+				get NB_TYPES() { return NB_TYPES; },
+				nbSetTypes: nbSetTypes,
+				nbTypeOfEntry: nbTypeOfEntry,
+				nbPinnedEntry: nbPinnedEntry,
+				nbPinnedActive: nbPinnedActive,
+				nbPinnedEntryStale: nbPinnedEntryStale,
+				nbFilterFlowKeys: nbFilterFlowKeys,
+				nbTypesCss: nbTypesCss,
+				syncTypesCss: syncTypesCss,
+				NB_PINNED_STALE: NB_PINNED_STALE,
+				nbPinnedMarkStale: nbPinnedMarkStale,
+				nbPinnedIsStale: nbPinnedIsStale,
+				nbResetPinnedStale: nbResetPinnedStale,
+				pinnedSessionGeo: pinnedSessionGeo,
+				INSTALL_PHASE_TEXT: INSTALL_PHASE_TEXT,
+				// ★0.13.0（方案 B）：store 集成判据口（仅 __DSH_SMOKE__ 下存在；生产不置位）
+				storeRefreshForTest: storeRefresh,
+				storeRefreshCurrentForTest: storeRefreshCurrent,
+				storeSnapshotForTest: function () {
+					return {
+						sessionId: storeState.sessionId,
+						keys: storeState.keys.slice(),
+						pinnedKeys: Array.isArray(storeState.pinnedKeys) ? storeState.pinnedKeys.slice() : [],
+						allKeys: Object.keys(storeState.byKey || {}),
+						entries: storeState.entries
+					};
+				},
 				PALETTE: PALETTE,
 				LedgerTree: LedgerTree,
 				SessionCostList: SessionCostList,
@@ -9250,6 +9900,8 @@ React.useEffect(function () {
 				oneLine: oneLine,
 				// 冒烟专用: 覆盖 /queue RPC (仅 __DSH_SMOKE__ 下存在的测试注入口, 生产永不置位)
 				setQueueRpcForTest: function (fn) { __smokeQueueRpc = fn; },
+				setInstallRpcForTest: function (fn) { __smokeInstallRpc = fn; },
+				setRestartRpcForTest: function (fn) { __smokeRestartRpc = fn; },
 				// 段 2 修复③: 渲染开关与锚点策略的可观测面（只读 + 手动关闭）
 				storeRender: {
 					on: function () { return storeRenderOn(); },
