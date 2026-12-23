@@ -8,7 +8,7 @@ Per-session cost ledger for DSH sessions.
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-cost-ledger@0.7.1
+dsh plugin --profile web add @ericality/dsh-cost-ledger@0.7.2
 ```
 
 依赖自动安装：本包依赖的共享库与运行期库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例。横幅卡片由 `@ericality/dsh-notice-banner` 渲染。
@@ -17,7 +17,7 @@ dsh plugin --profile web add @ericality/dsh-cost-ledger@0.7.1
 
 - 账本、设置、UI 偏好与额度状态写入宿主数据目录的 SQLite 库：`<DSH_HOME>/plugin-data/cost-ledger/cost-ledger.db`（WAL、`synchronous=FULL`、文件 0600、`application_id=CLED`、schema 1）。
 - 表：`ledger_sessions(session_id, team_alert_state)`、`ledger_entries(session_id, seq, turn, at, total, tier, payload)`；KV 表保存 `settings` / `ui` / `quota-state`。会话与账本条目按会话/回合写入，并发写入走 `BEGIN IMMEDIATE` 事务。
-- **首次启动自动迁移**：检测到旧 JSON（`cost-ledger.json`、`settings.json`、`ui.json`、`quota-state.json`）时先备份到 `<数据根>/backup-sqlite-migration-<UTC>/`、导入并全量对撞，再把旧 JSON 移入 `<数据根>/legacy-json/`（只读留档）。迁移失败则不切库、旧 JSON 原样保留。
+- **首次启动自动迁移**：检测到旧 JSON（`cost-ledger.json`、`settings.json`、`ui.json`、`quota-state.json`）时先备份到 `<数据根>/backup-sqlite-migration-<UTC>/`、导入并全量对撞，再把旧 JSON 移入 `<数据根>/legacy-json/`（只读留档）。迁移失败则不切库、旧 JSON 原样保留。旧文件取文件名统一走 `node:path` 的 `basename`（0.7.2 起，Windows 原生 `\` 路径不再拼出非法备份/留档目标）。
 - **降级（DEGRADED）**：库损坏/不可打开、helper 缺失或自动迁移失败时一律降级：旧 JSON（若仍在）仅只读应急，**运行时唯一写面是 SQLite、绝不写回旧 JSON**；状态面板显示 `DEGRADED` 与原因，写操作明确报错。
 - **导出与回滚**：`node packages/dsh-cost-ledger/probes/sqlite-migrate.mjs status|convert|verify|export|rollback|auto-check --plugin-data <数据根>`；回滚支持从导出目录（保留迁移后数据）或迁移备份目录恢复旧 JSON，并把 DB 三件旁置不删。
 
@@ -53,7 +53,7 @@ dsh plugin --profile web add @ericality/dsh-cost-ledger@0.7.1
 - `@ericality/dsh-host-compat`：`>=0.1.1 <0.2.0`。
 - Node.js：`>=24.9.0`。
 - 含 Web 客户端 bundle；模型工具注册需宿主提供 `@deepseek-ai/dsh-tools`。
-- 存储平台矩阵：Linux/Docker 已验证（Node 24 内置 `node:sqlite`）；macOS / Windows 未实测，依赖 Node 24 的 `node:sqlite` 可用性。
+- 存储平台矩阵：Linux/Docker 已验证（Node 24 内置 `node:sqlite`）；macOS / Windows 未实测，依赖 Node 24 的 `node:sqlite` 可用性。0.7.2 已离线修复 Windows 旧 JSON 迁移的路径取文件名缺陷（探针 43/43，含静态守卫与旧码负控），Windows 真机迁移/重启复验待回执。
 
 ## 许可
 

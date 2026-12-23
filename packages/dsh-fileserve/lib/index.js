@@ -1,7 +1,7 @@
 import { readFile, stat, realpath, lstat, mkdir, readdir, writeFile, rename } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { once } from "node:events";
-import { resolve, sep, extname, join, relative, basename, dirname } from "node:path";
+import { resolve, sep, extname, join, relative, basename, dirname, isAbsolute } from "node:path";
 import { homedir } from "node:os";
 
 /**
@@ -21,7 +21,7 @@ import { homedir } from "node:os";
 export const name = "fileserve";
 export const inject = ["webServer", "connection"];
 
-const VERSION = "0.7.27"; // 0.7.6: 常量对齐 package.json（2026-12-08 修复：0.7.4 未随包升版，导致版本一致性自检失败报 DEGRADED；versionCheck 需相等）
+const VERSION = "0.7.28"; // 0.7.6: 常量对齐 package.json（2026-12-08 修复：0.7.4 未随包升版，导致版本一致性自检失败报 DEGRADED；versionCheck 需相等）
 const COMPAT_ID = "dsh-fileserve";
 const COMPAT_REQUIRES = ["tools", "rpcHandle", "webServerRoute", "webServerPrefix"];
 const COMPAT_BASE_NOTE = "只读文件服务：路由/工具/API 缺失时按功能降级（页面显示未注册）";
@@ -259,6 +259,23 @@ function toUrlPath(rel) {
 	return String(rel).split(sep).join("/");
 }
 
+/**
+ * Windows 文件系统路径比较大小写不敏感；POSIX 敏感。caseInsensitive 可显式注入供离线测试模拟 Windows。
+ * 仅用于已 resolve/normalize 后的包含与相等比较；越界判定仍先 resolve/realpath（见 resolveReal）。
+ */
+function foldPath(p, caseInsensitive) {
+	return caseInsensitive ? String(p).toLowerCase() : String(p);
+}
+export function pathEquals(a, b, { caseInsensitive = process.platform === "win32" } = {}) {
+	return foldPath(a, caseInsensitive) === foldPath(b, caseInsensitive);
+}
+export function pathContains(root, candidate, { caseInsensitive = process.platform === "win32" } = {}) {
+	const r = foldPath(root, caseInsensitive);
+	const c = foldPath(candidate, caseInsensitive);
+	const prefix = r.endsWith(sep) ? r : r + sep;
+	return c === r || c.startsWith(prefix);
+}
+
 function encodePath(rel) {
 	return String(rel)
 		.split("/")
@@ -274,10 +291,10 @@ function encodePath(rel) {
  *   3) realpath 后的真实相对路径再过一遍敏感黑名单（修 v0.2.0 的软链绕过）
  * 返回 { real, realRel } 或 { code, message }。
  */
-async function resolveReal(root, rel) {
+export async function resolveReal(root, rel) {
 	if (rel.includes("\0")) return { code: "bad-path", message: "invalid path" };
 	const target = resolve(root, rel);
-	if (target !== root && !target.startsWith(root + sep)) {
+	if (!pathContains(root, target)) {
 		return { code: "outside", message: "outside served root" };
 	}
 	let real;
@@ -287,7 +304,7 @@ async function resolveReal(root, rel) {
 		if (error?.code === "ENOENT") return { code: "missing", message: "not found" };
 		throw error;
 	}
-	if (real !== root && !real.startsWith(root + sep)) {
+	if (!pathContains(root, real)) {
 		return { code: "outside", message: "outside served root" };
 	}
 	const realRel = toUrlPath(relative(root, real));
@@ -301,11 +318,12 @@ async function resolveReal(root, rel) {
  * /public 的严格校验：在 resolveReal 之上，拒绝任何软链与硬链。
  * 软链判定用 realpath === resolve(root, rel)；任一中间目录或末级是软链都会不相等。
  */
-async function strictPublicTarget(publicRoot, rel) {
+export async function strictPublicTarget(publicRoot, rel) {
 	const resolved = await resolveReal(publicRoot, rel);
 	if (resolved.code) return resolved;
 	const target = resolve(publicRoot, rel);
-	if (resolved.real !== target) {
+	// 软链判定保留：realpath 必须与 resolve 后的原路径相等（Windows 下仅大小写差异不算软链）。
+	if (!pathEquals(resolved.real, target)) {
 		return { code: "symlink", message: "symbolic links are not served from the public area" };
 	}
 	const info = await lstat(resolved.real);
@@ -711,7 +729,7 @@ async function scanPublic(publicRoot, strict) {
  * @param {{root:string, publicRoot:string, strictPublic:boolean}} cfg
  * @param {{path?:unknown, public?:unknown}} input
  */
-async function resolveLink(cfg, input) {
+export async function resolveLink(cfg, input) {
 	const raw = String(input?.path ?? "").trim();
 	if (raw === "") throw new LinkError("bad-request", "请输入文件路径");
 	if (raw.split(/[\\/]/).some((seg) => seg === "..")) {
@@ -720,8 +738,8 @@ async function resolveLink(cfg, input) {
 	if (raw.includes("\0")) throw new LinkError("bad-request", "路径非法");
 	const wantPublic = input?.public === true;
 	const servedRoot = wantPublic ? cfg.publicRoot : cfg.root;
-	const abs = resolve(raw.startsWith(sep) ? raw : join(cfg.root, raw));
-	if (abs !== cfg.root && !abs.startsWith(cfg.root + sep)) {
+	const abs = resolve(isAbsolute(raw) ? raw : join(cfg.root, raw));
+	if (!pathContains(cfg.root, abs)) {
 		throw new LinkError("outside", "路径不在服务工作区内");
 	}
 	const rel = toUrlPath(relative(cfg.root, abs));
@@ -729,7 +747,7 @@ async function resolveLink(cfg, input) {
 
 	let resolved;
 	if (wantPublic) {
-		if (abs !== cfg.publicRoot && !abs.startsWith(cfg.publicRoot + sep)) {
+		if (!pathContains(cfg.publicRoot, abs)) {
 			throw new LinkError("public-only", "公链只服务工作区根目录 public/ 下的文件；先把文件放到 public/ 或改用私链");
 		}
 		const relPublic = toUrlPath(relative(cfg.publicRoot, abs));
@@ -800,18 +818,18 @@ async function resolveLink(cfg, input) {
  * 私链根 = 服务根；公链根 = public 根。路径一律返回 workspace 相对路径，
  * 这样页面直接把它填进取链器即可（公链路径形如 public/xxx）。
  */
-async function listDirectory(cfg, input) {
+export async function listDirectory(cfg, input) {
 	const wantPublic = input?.public === true;
 	const baseRoot = wantPublic ? cfg.publicRoot : cfg.root;
 	const raw = String(input?.path ?? "").trim();
 	if (raw.split(/[\\/]/).some((seg) => seg === "..")) {
 		throw new LinkError("bad-request", "路径不能包含 ..");
 	}
-	const abs = raw === "" ? baseRoot : resolve(raw.startsWith(sep) ? raw : join(cfg.root, raw));
-	if (abs !== cfg.root && !abs.startsWith(cfg.root + sep)) {
+	const abs = raw === "" ? baseRoot : resolve(isAbsolute(raw) ? raw : join(cfg.root, raw));
+	if (!pathContains(cfg.root, abs)) {
 		throw new LinkError("outside", "路径不在服务工作区内");
 	}
-	if (wantPublic && abs !== cfg.publicRoot && !abs.startsWith(cfg.publicRoot + sep)) {
+	if (wantPublic && !pathContains(cfg.publicRoot, abs)) {
 		throw new LinkError("public-only", "公链只服务 public/ 下的目录");
 	}
 	const relBase = toUrlPath(relative(baseRoot, abs));
@@ -1174,10 +1192,13 @@ const routes = { files: false, public: false };
 
 export async function apply(ctx) {
 	root = resolve(process.env.DSH_FILESERVE_ROOT || process.cwd());
+	// root 先 realpath，与 resolveReal/strictPublicTarget 的 realpath 结果同口径（Windows 大小写/软链/8.3 短名）。
+	try { root = await realpath(root); } catch { /* 保持 resolve 结果，后续按原路径报错 */ }
 	publicRoot = resolve(root, PUBLIC_DIR_NAME);
 	try {
 		await mkdir(publicRoot, { recursive: true });
 	} catch { /* 目录缺失时 /public 自然 404 */ }
+	try { publicRoot = await realpath(publicRoot); } catch { /* 同上 */ }
 	await loadState();
 	await checkVersionConsistency(ctx);
 	if (originNote) {

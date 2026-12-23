@@ -98,6 +98,15 @@ export function normRelPath(p) {
 	return s;
 }
 
+/**
+ * 把 `path.relative` 等产出的相对路径统一成 POSIX `/`（列表/黑名单/收藏夹/自定义列表与
+ * folderCache.name 的口径）。Windows 上 path.sep 为 `\`，不归一会与存 `/` 的列表失配。
+ * sep 可注入供离线测试模拟 Windows；不改变 POSIX 平台语义。
+ */
+export function toPosixRel(rel, sep = path.sep) {
+	return String(rel ?? "").split(sep).join("/");
+}
+
 /** 去重 + 规范化 + 截断 (容量上限), 非字符串/非法路径直接丢。 */
 function uniqPaths(arr) {
 	const out = [];
@@ -167,11 +176,15 @@ function currentLists() {
  * 导出供单测。
  */
 export function selectPool(files, lists, source) {
-	const set = new Set(files);
+	// 两侧统一成 POSIX `/` 再比较：即使调用方传入 Windows 原生相对路径或反斜杠列表项也能命中。
+	const canon = (p) => toPosixRel(String(p ?? ""), "\\");
+	const list = (Array.isArray(files) ? files : []).map(canon);
+	const set = new Set(list);
 	const uniq = (arr) => {
 		const out = [];
 		const seen = new Set();
-		for (const p of Array.isArray(arr) ? arr : []) {
+		for (const raw of Array.isArray(arr) ? arr : []) {
+			const p = canon(raw);
 			if (set.has(p) && !seen.has(p)) {
 				seen.add(p);
 				out.push(p);
@@ -185,8 +198,8 @@ export function selectPool(files, lists, source) {
 		const l = (lists.lists || []).find((x) => x.id === src.slice(5));
 		return l ? uniq(l.items) : [];
 	}
-	const black = new Set(lists.blacklist || []);
-	return files.filter((f) => !black.has(f));
+	const black = new Set((lists.blacklist || []).map(canon));
+	return list.filter((f) => !black.has(f));
 }
 
 /** 清理配置相关缓存 (改配置后立即生效: 每日图缓存 + 文件夹随机缓存 + 登录页锁定)。 */
@@ -423,7 +436,7 @@ function collectImages(dir, base, exts, depth, out) {
 		if (name[0] === ".") continue; // .DS_Store / ._xxx
 		const lower = name.toLowerCase();
 		if (!exts.some((e) => lower.endsWith(e))) continue;
-		out.push(path.relative(base, path.join(dir, name)));
+		out.push(toPosixRel(path.relative(base, path.join(dir, name))));
 	}
 }
 
@@ -670,7 +683,7 @@ export async function getFolderWallpaper(config, query, listsOverride) {
 	let baseDirReal;
 	try { baseDirReal = realpathSync(config.baseDir); } catch { baseDirReal = config.baseDir; }
 	const files = listImages(dir, config.allowedExts, config.recursive !== false)
-		.map((p) => path.relative(baseDirReal, path.join(dir, p)))
+		.map((p) => toPosixRel(path.relative(baseDirReal, path.join(dir, p))))
 		.filter(Boolean);
 	if (files.length === 0) throw new Error(`no images in folder: ${relPath || "/"}`);
 
@@ -1050,7 +1063,7 @@ export async function mountWallpaper(ctx, readConfig) {
 				try { baseDirReal = realpathSync(cfg.baseDir); } catch { baseDirReal = cfg.baseDir; }
 				// 口径同 /wallpaper-folder: 一律返回"相对 baseDir"的路径 (列表里存的就是这个)
 				const files = listImages(dir, cfg.allowedExts, recursive)
-					.map((p) => path.relative(baseDirReal, path.join(dir, p)))
+					.map((p) => toPosixRel(path.relative(baseDirReal, path.join(dir, p))))
 					.filter(Boolean);
 				// 上限兜底 (超大壁纸库不至于一次吐几十万条)
 				const items = files.slice(0, 20000).map((p) => {

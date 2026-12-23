@@ -9,7 +9,7 @@ DSH 宿主插件的只读文件服务：为工作区文件提供浏览入口，�
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-fileserve@0.7.27
+dsh plugin --profile web add @ericality/dsh-fileserve@0.7.28
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。本包是单包 bundle，包内自带插件补丁文件，安装后在插件页启用，插件页在 bundle 详情页渲染。安装或升级后若宿主提示需要重载，请按提示重载一次。
@@ -21,7 +21,7 @@ dsh plugin --profile web add @ericality/dsh-fileserve@0.7.27
 - 范围请求：支持单段字节范围（206 与 416 响应）与流式下发，视频等大文件可直接拖动播放。
 - agent 文件引用工具：把工作区文件转成可直接放进回复的引用；浏览器可解码且不超过上限的图片内联显示，其余形式给文件卡。
 - 插件页：查看服务状态、用文件浏览器生成链接、查看公开区最近文件，并设置外链基址与正文内联图片上限。
-- 安全边界：只读请求；路径归一与真实路径双重校验；敏感文件黑名单；响应带 no-store 与 nosniff。
+- 安全边界：只读请求；路径归一与真实路径双重校验；敏感文件黑名单；响应带 no-store 与 nosniff；包含与相等比较按平台大小写口径（Windows 不敏感、POSIX 敏感，0.7.28 起启动时 root 先 realpath，软链/硬链/越界校验不削弱）。
 - 外链基址全局唯一：配置后所有链接与卡片按当前基址解析，历史会话同样跟随；本机回环地址不会被自动采纳为基址。
 
 ## 配置

@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-graceful-restart",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "优雅重启：默认正常重启（等全空闲+静默窗口）；用户发起先出确认卡（取消 / 确认（等待重启）/ 立即重启），agent 发起为取消/立即重启；直接发起强制重启需确认；立即重启把所有会话停在请求边界，重启后按清单从断点续跑；未装或不可用 dsh-notice-banner 时提供会话内 56px 简版回退横幅（回合进行中可见可操作）。优雅安装（P1，0.5.0 起）：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具。0.7.0 起 restart/install 卡走 notice-banner pinned 置顶表面（需新服务端 capabilities.pinned + 新客户端；旧客户端/旧服务端自动降级，install 卡仅在新客户端发，restart 卡照旧 flow）。",
   "type": "module",
   "main": "lib/index.js",

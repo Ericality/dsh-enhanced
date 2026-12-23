@@ -16,9 +16,10 @@
  *   · 缺 tools 服务 / 读不到 preset.json ⇒ 如实记诊断并空转，不阻断 preset；
  *   · 只读预设数据，只写自有诊断文件（plugin-data/preset-studio/tool-guard/<presetId>.json，0600）。
  */
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { presetFile, studioRoot } from "./paths.js";
+import { readJsonFile } from "./json-read.js";
 import { computeDeny, normalizeToolPolicy, tagOfTool } from "./tool-tags.js";
 
 export const name = "preset-studio-tool-guard";
@@ -43,7 +44,7 @@ function guardFile(presetId) {
 
 function readJsonSafe(file) {
 	try {
-		return JSON.parse(readFileSync(file, "utf8"));
+		return readJsonFile(file);
 	} catch {
 		return null;
 	}

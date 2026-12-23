@@ -24,10 +24,15 @@ export function canonicalize(value) {
 export function sha256Text(text) { return createHash("sha256").update(text).digest("hex"); }
 export function computePlanHash(spec) { return sha256Text(canonicalize({ ...spec, planHash: undefined })); }
 
+// 写面路径口径（2026-12-23）：入口把 Windows 反斜杠归一为 `/`；校验与重叠比较同口径。
+function normalizeScope(p) { return String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, ""); }
 function isPosixRel(p) {
-  return typeof p === "string" && p.length > 0 && !p.startsWith("/") && !p.split("/").includes("..");
+  if (typeof p !== "string") return false;
+  const s = normalizeScope(p);
+  if (!s || s.startsWith("/") || /^[A-Za-z]:/.test(s)) return false;
+  const segs = s.split("/");
+  return !segs.includes("..") && !segs.includes(".");
 }
-function normalizeScope(p) { return String(p).replace(/\/+$/, ""); }
 
 /** 写面重叠: 前缀相同即视为重叠 (目录前缀); 空列表 = 不声明写面, 不参与互斥。 */
 export function writeScopeOverlap(a, b) {
@@ -63,7 +68,7 @@ export function validatePlanSpec(spec, { gateIds = new Set() } = {}) {
     else if (gateIds.size > 0 && !gateIds.has(gate.id)) errors.push(`${tag}: 判据未登记 (${gate.id})`);
     const gateArgs = Array.isArray(gate?.args) ? gate.args.filter((x) => typeof x === "string") : [];
     const manifestPaths = Array.isArray(gate?.manifestPaths) ? gate.manifestPaths.filter((x) => typeof x === "string") : [];
-    const writeScopes = Array.isArray(st.writeScopes) ? st.writeScopes.filter((x) => typeof x === "string") : [];
+    const writeScopes = Array.isArray(st.writeScopes) ? st.writeScopes.filter((x) => typeof x === "string").map(normalizeScope) : [];
     for (const w of writeScopes) if (!isPosixRel(w)) errors.push(`${tag}: writeScopes 需为相对路径 (${w})`);
     const dependsOn = Array.isArray(st.dependsOn) ? st.dependsOn.filter((x) => Number.isInteger(x)) : (n > 1 ? [n - 1] : []);
     for (const d of dependsOn) {

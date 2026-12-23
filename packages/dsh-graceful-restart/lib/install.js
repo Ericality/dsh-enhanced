@@ -239,18 +239,26 @@ export function parseRegistrySpec(spec) {
 	return { name: s, version: null };
 }
 
-/** 本地路径解析（支持 file:/abs、file:///abs、file:./rel、~/x、相对路径）。 */
+/** 本地路径解析（支持 file:/abs、file:///abs、file:./rel、~/x、~\x、相对路径与 Windows 盘符路径）。 */
 export function resolveLocalPath(spec, cwd = process.cwd()) {
-	let s = String(spec ?? "").trim();
-	if (s.startsWith("file:")) s = s.slice(5);
-	if (s.startsWith("///")) s = s.slice(2);
-	else if (s.startsWith("//")) {
-		try { return fileURLToPath(`file:${s}`); } catch { /* fallthrough */ }
+	const raw = String(spec ?? "").trim();
+	// file:./rel 与 file:.\rel 是相对 cwd 的旧写法（标准 file URL 会把它解析到根），先保留原语义。
+	if (/^file:\.{1,2}[\\/]/.test(raw)) return resolve(cwd, raw.slice(5));
+	if (raw.startsWith("file:")) {
+		// 标准 file URL 交给 fileURLToPath（Windows 下 file:///C:/... 还原为盘符路径）。
+		try { return fileURLToPath(new URL(raw)); } catch { /* 保留非常规 file: 写法 fallthrough */ }
+		let s = raw.slice(5);
+		if (s.startsWith("///")) s = s.slice(2);
+		else if (s.startsWith("//")) {
+			try { return fileURLToPath(`file:${s}`); } catch { /* fallthrough */ }
+		}
+		if (isAbsolute(s)) return s;
+		return resolve(cwd, s);
 	}
-	if (s === "~") return homedir();
-	if (s.startsWith("~/")) return join(homedir(), s.slice(2));
-	if (isAbsolute(s)) return s;
-	return resolve(cwd, s);
+	if (raw === "~") return homedir();
+	if (raw.startsWith("~/") || raw.startsWith("~\\")) return join(homedir(), raw.slice(2));
+	if (isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw)) return raw;
+	return resolve(cwd, raw);
 }
 
 function statKind(path) {
@@ -281,8 +289,11 @@ export function classifySpec(spec, cwd = process.cwd()) {
 		if (k === "file") return { kind: "local-tarball", path, spec: s };
 		return { kind: "local-missing", path, spec: s };
 	}
-	const pathLike = s.startsWith("./") || s.startsWith("../") || s.startsWith("/") || s.startsWith("~/")
-		|| /\.(tgz|tar\.gz)$/i.test(s) || (s.includes("/") && !s.startsWith("@"));
+	// Windows 原生路径（盘符、UNC、反斜杠相对/家目录）与 POSIX 前缀一视同仁走本地分支，不落 registry。
+	const pathLike = isAbsolute(s) || /^[A-Za-z]:[\\/]/.test(s) || /^\.{1,2}[\\/]/.test(s)
+		|| s === "~" || s.startsWith("~/") || s.startsWith("~\\")
+		|| /\.(tgz|tar\.gz)$/i.test(s) || (s.includes("/") && !s.startsWith("@"))
+		|| (s.includes("\\") && !s.startsWith("@"));
 	if (pathLike) {
 		const path = resolveLocalPath(s, cwd);
 		const k = statKind(path);

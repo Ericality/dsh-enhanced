@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { presetDir, presetFile, rulesJsonFile } from "./paths.js";
+import { readJsonFile } from "./json-read.js";
 
 export const DEFAULT_BUDGET = Object.freeze({ mode: "advisory", searchMax: 3, fetchMax: 6 });
 const PLACEHOLDER_RE = /\{\{\s*budget\.(searchMax|fetchMax|mode)\s*\}\}/g;
@@ -26,9 +27,9 @@ export function resolveRulePath(presetId, path) {
 
 /** 组装提示词：文字规则原样注入，文件规则读文件，最后附「规则文件清单」。 */
 export function buildRulesPrompt(presetId) {
-	const preset = JSON.parse(readFileSync(presetFile(presetId), "utf8"));
+	const preset = readJsonFile(presetFile(presetId));
 	const budget = { ...DEFAULT_BUDGET, ...(preset && typeof preset.budget === "object" ? preset.budget : {}) };
-	const rules = JSON.parse(readFileSync(rulesJsonFile(presetId), "utf8"));
+	const rules = readJsonFile(rulesJsonFile(presetId));
 	if (!Array.isArray(rules) || rules.length === 0) throw new Error(`规则列表为空: ${rulesJsonFile(presetId)}`);
 
 	const parts = [];

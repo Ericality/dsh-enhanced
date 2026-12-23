@@ -11,10 +11,11 @@
  *   - budget.mode === "advisory" 时不拦截（只由规则文案提示）；
  *   - 读取失败沿用上次成功值，再失败用默认值并记日志。
  */
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import z from "@deepseek-ai/schemastery";
 import { DEFAULT_BUDGET, normalizeBudget } from "./definition.js";
 import { presetFile } from "./paths.js";
+import { readJsonFile } from "./json-read.js";
 
 export const name = "budget-guard";
 export const inject = ["tools"];
@@ -35,7 +36,7 @@ export function apply(ctx, config) {
 		try {
 			const info = statSync(presetFile(presetId));
 			if (info.mtimeMs !== lastMtime) {
-				const preset = JSON.parse(readFileSync(presetFile(presetId), "utf8"));
+				const preset = readJsonFile(presetFile(presetId));
 				lastGood = normalizeBudget(preset?.budget);
 				lastMtime = info.mtimeMs;
 			}

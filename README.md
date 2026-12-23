@@ -9,7 +9,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 每个插件独立安装即可：包内声明的共享库会随安装自动带入（范围依赖），无需先手动预装。需要会话横幅展示时再装渲染器 `@ericality/dsh-notice-banner`（可选；未装只少横幅提示）：
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.3
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.4
 dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0   # 可选：横幅渲染器
 ```
 
@@ -37,6 +37,12 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0   # 可选：�
 - 2026-12-23 补丁：`dsh-taskqueue` 0.24.2：0.24.1 的 Windows 自动迁移路径修复改用 Node 标准库 `node:path` 的 `basename`（去掉自定义分隔符封装；不手写分隔符、不做逐平台分支），行为不变；探针 F 段改静态守卫（旧码必红）。
 - 2026-12-23 补丁：`dsh-taskqueue` 0.24.3：公开发布文档脱敏清理（移除包内文档中的内部部署路径）；仅文档与版本变更，代码、RPC、配置键与 UI 不变。
 - 2026-12-23 补丁：`dsh-sqlite-store` 0.1.1：README 配置示例改用 `${process.env.DSH_HOME}`（文档脱敏）；代码与 API 同 0.1.0。
+- 2026-12-23 补丁：`dsh-cost-ledger` 0.7.2：旧 JSON 自动迁移的备份/留档文件名改用 Node 标准库 `node:path` 的 `basename`（修 Windows 反斜杠路径下备份/留档失败、迁移不生成 `cost-ledger.db`，与 taskqueue 0.24.1/0.24.2 同型）；SQLite 口径、RPC、配置键与 UI 不变；探针增静态守卫。
+- 2026-12-23 补丁：`dsh-graceful-restart` 0.7.1：`/graceful-install` 本地安装 spec 改用标准库 `fileURLToPath` 解析 `file:` URL，并补齐 Windows 盘符/反斜杠相对/UNC/家目录路径判定，不再误归 `local-missing` 或 registry 包名。
+- 2026-12-23 补丁：`dsh-bg-image` 8.1.27：子目录壁纸的相对路径产出与列表/黑名单/收藏夹/自定义列表统一为 POSIX `/` 口径（修 Windows 下黑名单失效、收藏夹/自定义列表池为空回落全库随机）；不改列表文件格式与配置键。
+- 2026-12-23 补丁：`dsh-taskqueue` 0.24.4：计划规格 `writeScopes` 入口统一把反斜杠归一为 `/`，拒绝盘符/UNC/绝对路径与 `.`/`..` 段，写面校验与 `writeScopeOverlap` 同口径；不改计划哈希、派发门、RPC 与 UI。
+- 2026-12-23 补丁：`dsh-fileserve` 0.7.28：启动时对 `root`/`publicRoot` 先 `realpath`，路径包含/相等比较按平台大小写口径（`pathEquals`/`pathContains`），绝对路径判定改标准库 `isAbsolute`；防穿越/防软链/硬链语义不变。
+- 2026-12-23 补丁：`dsh-preset-studio` 0.1.30：可编辑 JSON 读取统一去 UTF-8 BOM（`preset.json`/`rules.json` 等经 Windows 记事本保存不再解析失败），`file.import` 去重比较前统一换行（CRLF/CR→LF，不改写落盘）；不改数据结构/配置键/RPC/UI。
 - 2026-12-22 新增：`dsh-graceful-restart` 0.7.0：立即重启收尾补发 notify 会话卡（修错会话与 stale 残留）；新增 graceful-install 卡（仅新客户端+新服务端发，与回退条互斥）；`/graceful-install` 新增 `status`/`cancel` RPC。
 
 ## 可安装插件
@@ -44,20 +50,20 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0   # 可选：�
 | 包 | 主要功能 | 版本 |
 |---|---|---|
 | `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.31 |
-| `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.26 |
+| `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片 | 8.1.27 |
 | `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.14 |
-| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏；持久化迁 SQLite（自动迁移旧 JSON、legacy-json 只读、导出/回滚） | 0.7.1 |
-| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.27 |
-| `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。未装或不可用横幅插件时提供会话内 56px 简版回退横幅（回合进行中可见可操作、与 notice-banner 互斥）。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块。0.7.0 起 restart/install 卡走 notice-banner pinned 置顶表面（标题栏下方、终态立即隐藏；error 退出失败保留），旧客户端/旧服务端回落会话内 flow；立即重启收尾补发 notify 会话卡 | 0.7.0 |
+| `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏；持久化迁 SQLite（自动迁移旧 JSON、legacy-json 只读、导出/回滚） | 0.7.2 |
+| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.28 |
+| `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。未装或不可用横幅插件时提供会话内 56px 简版回退横幅（回合进行中可见可操作、与 notice-banner 互斥）。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块。0.7.0 起 restart/install 卡走 notice-banner pinned 置顶表面（标题栏下方、终态立即隐藏；error 退出失败保留），旧客户端/旧服务端回落会话内 flow；立即重启收尾补发 notify 会话卡 | 0.7.1 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像） | 0.1.53 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化 | 0.7.3 |
-| `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.29 |
+| `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.30 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡；0.13.0 起消费条幅类型注册表并新增 pinned 置顶表面（restart/graceful-install） | 0.13.0 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.24 |
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.28 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.33 |
 | `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价 | 0.3.31 |
-| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复；持久化迁 SQLite（自动迁移旧 JSON、坏库降级禁派发、导出/回滚；Windows 路径迁移修复）；时间选择器文案与 RPC 错误可读性修复；高峰期前置提示（可配置文本，错峰开启+高峰用户消息前注入）；公共强停/续跑控制面 `taskqueueControl`（供 line-guard 等插件接入，不新建会话；不含 UI） | 0.24.3 |
+| `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复；持久化迁 SQLite（自动迁移旧 JSON、坏库降级禁派发、导出/回滚；Windows 路径迁移修复）；时间选择器文案与 RPC 错误可读性修复；高峰期前置提示（可配置文本，错峰开启+高峰用户消息前注入）；公共强停/续跑控制面 `taskqueueControl`（供 line-guard 等插件接入，不新建会话；不含 UI） | 0.24.4 |
 
 ## 共享库
 

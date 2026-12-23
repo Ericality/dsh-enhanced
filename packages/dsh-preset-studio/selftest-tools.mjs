@@ -15,7 +15,7 @@
 // 用法: node packages/dsh-preset-studio/selftest-tools.mjs
 // 环境: 只写 /tmp；不碰生产数据目录、不重启、零 token。
 // =============================================================================
-import { cpSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -283,6 +283,37 @@ symlinkSync(join(PKG_SRC, '..', 'dsh-host-compat'), join(NM, '@ericality', 'dsh-
 	const assistantRow = stateBody?.result?.value?.presets?.find((row) => row.id === 'assistant');
 	check('P9f state 载荷含 tools 策略与 toolsGuard 字段', assistantRow?.tools?.mode === 'allow' && 'toolsGuard' in assistantRow, JSON.stringify(assistantRow?.tools?.mode));
 }
+
+// ---------------------------------------------------------------- P10 BOM / CRLF（可编辑 JSON 与 file.import 去重）
+console.log('\n=== P10 BOM/CRLF 可编辑 JSON 与 file.import 去重 ===');
+let jsonRead = {};
+try { jsonRead = await import(pathToFileURL(join(PKG, 'lib', 'json-read.js')).href); } catch { /* 旧码无 helper */ }
+check('P10a stripBom/parseJsonText 去首 BOM', typeof jsonRead.stripBom === 'function' && jsonRead.stripBom('\uFEFF{"a":1}') === '{"a":1}' && jsonRead.parseJsonText('\uFEFF{"a":1}').a === 1);
+const rulesCore = await import(pathToFileURL(join(PKG, 'lib', 'rules-core.js')).href);
+const budgetMod = await import(pathToFileURL(join(PKG, 'lib', 'budget-guard.js')).href);
+const asstDir = join(STUDIO, 'presets', 'assistant');
+writeFileSync(join(asstDir, 'preset.json'), '\uFEFF' + JSON.stringify({ schema: 2, id: 'assistant', name: '问答助手', order: 5, budget: { mode: 'hard', searchMax: 1, fetchMax: 6 }, tools: { mode: 'deny', enabled: true, denyTools: ['web_search'] }, plugins: [] }, null, 2));
+writeFileSync(join(asstDir, 'rules.json'), '\uFEFF' + JSON.stringify([{ id: 'r1', kind: 'text', title: '规则', text: '预算上限 {{budget.searchMax}}' }], null, 2));
+let promptBom = '';
+try { promptBom = rulesCore.buildRulesPrompt('assistant'); } catch (err) { promptBom = `ERR:${err?.message ?? err}`; }
+check('P10b rules-core 读取带 BOM preset/rules 正常', promptBom.includes('预算上限 1'), promptBom.slice(0, 120));
+const polBom = guardMod.readPresetPolicy('assistant');
+check('P10c tool-guard 读取带 BOM preset 策略正常', polBom?.mode === 'deny' && polBom.denyTools?.includes('web_search'), JSON.stringify(polBom));
+const bgListeners = new Map();
+budgetMod.apply({ logger: { warn: () => {} }, on: (ev, fn) => { bgListeners.set(ev, fn); return () => {}; } }, { presetId: 'assistant' });
+const preExec = bgListeners.get('tools/pre-execute');
+let bg1, bg2;
+const bgAgent = {};
+if (preExec) { bg1 = await preExec({ name: 'web_search', agent: bgAgent }, async () => 'next'); bg2 = await preExec({ name: 'web_search', agent: bgAgent }, async () => 'next'); }
+check('P10d budget-guard 带 BOM preset 的 hard 预算生效（第 2 次拒绝）', bg1 === 'next' && bg2?.kind === 'deny', JSON.stringify(bg2));
+const bomCtx = { logger: { info: () => {}, warn: () => {}, error: () => {} }, agentPresets: { defaultId: 'standard', list: async () => [] }, tools: { definitions: () => KNOWN.map((name) => ({ name })) } };
+const stateBom = await studio.__test.handle(bomCtx, 'state', {});
+const rowBom = stateBom?.value?.presets?.find((r) => r.id === 'assistant');
+check('P10e index state 读取带 BOM preset/rules 不报错', rowBom && !rowBom.error && !rowBom.rulesError && rowBom.budget?.mode === 'hard' && rowBom.tools?.mode === 'deny' && rowBom.rules?.length === 1, JSON.stringify({ error: rowBom?.error, rulesError: rowBom?.rulesError, rules: rowBom?.rules?.length }));
+const impCtx = { logger: { info: () => {}, warn: () => {}, error: () => {} } };
+const imp1 = await studio.__test.handle(impCtx, 'file.import', { id: 'assistant', filename: 'crlf.md', text: 'line1\r\nline2\r\n' });
+const imp2 = await studio.__test.handle(impCtx, 'file.import', { id: 'assistant', filename: 'crlf.md', text: 'line1\nline2\n' });
+check('P10f file.import 去重前统一换行（CRLF↔LF 复用同一文件）', imp1?.ok === true && imp2?.ok === true && imp2.value?.reused === true && imp2.value?.path === 'rules/crlf.md' && !existsSync(join(asstDir, 'rules', 'crlf-2.md')), JSON.stringify({ imp1: imp1?.value, imp2: imp2?.value }));
 
 rmSync(TMP, { recursive: true, force: true });
 console.log(`\nRESULT pass=${pass} fail=${fail}`);

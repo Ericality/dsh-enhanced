@@ -6,7 +6,7 @@ import {
 	chmodSync, chownSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync,
 	readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 // S3 独立性审计：helper 只允许动态 import（静态 import 记 RED）；TLA 在模块求值完成前就绪。
 const { openStore } = await import("@ericality/dsh-sqlite-store");
 
@@ -373,7 +373,7 @@ export function backupLegacyFiles({ legacy, dbFile, backupDir } = {}) {
 		for (const [key, p] of Object.entries(legacy || {})) {
 			if (!p || !existsSync(p)) continue;
 			const st = statSync(p);
-			const dest = join(dir, `${key}-${p.split("/").pop()}`.replace(/^([a-z]+)-/, ""));
+			const dest = join(dir, `${key}-${basename(p)}`.replace(/^([a-z]+)-/, ""));
 			copyFileSync(p, dest);
 			try { chmodSync(dest, 0o600); } catch { /* ignore */ }
 			entries.push({
@@ -401,7 +401,7 @@ export function archiveLegacyFiles({ legacy, dbFile, migration, backupDir } = {}
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		for (const [key, p] of Object.entries(legacy || {})) {
 			if (!p || !existsSync(p)) continue;
-			const dest = join(dir, p.split("/").pop());
+			const dest = join(dir, basename(p));
 			const hash = sha256File(p);
 			if (existsSync(dest)) {
 				if (sha256File(dest) === hash) {

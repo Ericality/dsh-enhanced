@@ -1,4 +1,6 @@
 # 更新日志
+## 0.1.30 可编辑 JSON 去 BOM 与导入换行归一（2026-12-23）：修复用户手改 JSON 带 UTF-8 BOM（Windows 记事本等保存）时 `preset.json`/`rules.json` 解析失败导致预设不可读、tool-guard 静默不施策略、budget-guard 回落默认预算的问题（taskqueue #509 同型审计疑似项）——新增 `lib/json-read.js`（`stripBom`/`parseJsonText`/`readJsonFile`），`lib/index.js`、`lib/budget-guard.js`、`lib/rules-core.js`、`lib/tool-guard.js` 的 JSON 读取统一改走 `readJsonFile`；`file.import` 去重比较前双方统一换行（CRLF/CR → LF），不改写落盘内容。插件自写文件仍无 BOM；不改数据结构/配置键/RPC/UI。`selftest-tools.mjs` 增 P10 六项（helper、rules-core/tool-guard/budget-guard/index state 带 BOM 用例、file.import CRLF↔LF 复用）；旧码 0.1.29 负控 46/52（6 FAIL），本版正控 52/0。
+
 ## 0.1.29 发布修正：补齐公开仓/npm 漏带的 lib/seed.js（2026-12-16）：0.1.28 发 npm 时公开仓的 lib/seed.js 落后于私有仓 0.1.27 的问答助手日期上下文改动；本版随修复补齐（私有仓=公开仓=npm=生产一致）；同时含 0.1.28 的关闭整页强调色底内核段（--pp-l0 0%），功能与配置键不变。
 
 ## 0.1.28 关闭整页强调色底（2026-12-16）：内核 `--pp-l0` 深浅默认改为 0%（页面整块强调色遮罩关闭，透出壁纸/宿主底）；卡片/输入框描边、行底、界面透明度不变；功能、配置键、RPC 不变。

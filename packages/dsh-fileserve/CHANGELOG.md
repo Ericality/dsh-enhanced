@@ -1,4 +1,6 @@
 # 更新日志
+## 0.7.28 跨平台路径包含与大小写比较修复（2026-12-23）：修复 Windows 大小写不敏感盘上 root/realpath 大小写或软链前缀不一致时 /files、/public 被判 outside/symlink 的场景（taskqueue #509 同型审计疑似项）——`apply` 启动时先对 `root` 与 `publicRoot` 做 `realpath`，统一 realpath 口径；`resolveReal`/`strictPublicTarget`/`resolveLink`/`listDirectory` 的包含与相等比较改走 `pathEquals`/`pathContains`（Windows 下大小写不敏感，POSIX 敏感，可注入 `caseInsensitive` 供离线测试模拟）；`resolveLink`/`listDirectory` 的绝对路径判定由 `raw.startsWith(sep)` 改为标准库 `isAbsolute(raw)`。安全面不削弱：`resolveReal` 仍先 `resolve` 再 `realpath` 双重越界校验，`strictPublicTarget` 仍拒绝任何软链（`realpath !== resolve`，Windows 仅大小写差异不算软链）、硬链（nlink>1）与根外路径，`..`/NUL 检查与公链目录隐藏软链/硬链保持不变。探针 `probes/path-containment-test.mjs` 26 项（helper 注入大小写、真实软链/硬链桩、resolveLink/listDirectory 防穿越）；旧码 0.7.27 负控 0/26，本版正控 26/26；`node --check` 通过。Windows 真机大小写差异场景待 DeskTopSHA 复验；不改配置键/RPC/UI/路由。
+
 ## 0.7.27 关闭整页强调色底（2026-12-16）：内核 `--pp-l0` 深浅默认改为 0%（页面整块强调色遮罩关闭，透出壁纸/宿主底）；卡片/输入框描边、行底、界面透明度不变；功能、配置键、RPC 不变。
 
 ## 0.7.26 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；包内版本常量与 package.json 对齐；无功能、UI 与默认值变化。

@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { isAbsolute, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import z from "@deepseek-ai/schemastery";
+import { readJsonFile } from "./json-read.js";
 import {
 	legacyRulesFile,
 	presetDir,
@@ -70,7 +71,12 @@ const warn = (ctx, msg) => { try { ctx.logger?.warn?.(`dsh-preset-studio: ${msg}
 /* ---------------- 文件读写 ---------------- */
 
 function readJson(file) {
-	return JSON.parse(readFileSync(file, "utf8"));
+	return readJsonFile(file);
+}
+
+/** 比较用换行归一（CRLF/CR → LF）：只用于 file.import 去重比较，不改写落盘内容。 */
+function normalizeNewlines(text) {
+	return String(text ?? "").replace(/\r\n?/g, "\n");
 }
 
 function writeJsonAtomic(file, value) {
@@ -607,7 +613,7 @@ async function handle(ctx, endpoint, payload) {
 		let renamed = false;
 		for (let seq = 2; existsSync(join(rulesDir, candidate)); seq += 1) {
 			let same = false;
-			try { same = readFileSync(join(rulesDir, candidate), "utf8") === text; } catch { same = false; }
+			try { same = normalizeNewlines(readFileSync(join(rulesDir, candidate), "utf8")) === normalizeNewlines(text); } catch { same = false; }
 			if (same) return { ok: true, value: { path: `rules/${candidate}`, reused: true } };
 			if (seq > 20) throw new Error(`同名文件过多：${filename}`);
 			candidate = `${base}-${seq}${ext}`;

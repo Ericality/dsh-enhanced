@@ -1,4 +1,6 @@
 # 更新日志
+## 0.24.4 计划写面路径归一同口径（2026-12-23）：修复计划规格 `stages[].writeScopes` 只按 POSIX 口径校验/比较的问题——`lib/plan.js` 的 `isPosixRel` 原只拦 `/` 开头与按 `/` 切 `..`，`src\a`、`C:\proj\src`、`..\up` 会被接受，`writeScopeOverlap` 只按 `/` 前缀比较导致写面互斥漏判。现入口统一把 `\` 归一为 `/`（`src\a` 与 `src/a` 等价并落同一写面），拒绝 POSIX 绝对路径、Windows 盘符、UNC、`.`/`..` 段；`normalizeScope` 同时供校验与 `writeScopeOverlap` 使用，两者同口径。`probes/plan-dependency-test.mjs` 增 Windows 写法用例；旧码 0.24.3 负控 33/40（7 FAIL），本版正控 40/40；`node --check` 通过。不改计划哈希/派发门/写面互斥语义与 RPC、UI。
+
 ## 0.24.3 公开发布文档脱敏清理（2026-12-23）
 - 按用户 2026-12-23 裁定（发布包内四类串——内部部署路径、内部域名、内网 IP 等——一律 0 命中，含代码默认值、配置示例与 README/CHANGELOG 等公开文档）：清理本包公开文档中残留的内部部署路径（0.24.0 节边界句去掉路径字样）；`README.md` 安装版本同步为 0.24.3。
 - 仅文档与版本号变更；`lib/`、配置、RPC、UI、数据迁移与 0.24.2 完全一致，无行为变化。

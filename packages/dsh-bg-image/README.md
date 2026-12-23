@@ -9,7 +9,7 @@ Full-page wallpaper with daily, folder-shuffle and custom image modes plus frost
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-bg-image@8.1.26
+dsh plugin --profile web add @ericality/dsh-bg-image@8.1.27
 ```
 
 需要先安装共享底座 @ericality/dsh-host-compat。
@@ -17,7 +17,7 @@ dsh plugin --profile web add @ericality/dsh-bg-image@8.1.26
 ## 功能
 
 - 三种壁纸模式：每日壁纸（默认可换源）、文件夹随机（每次、每天或固定间隔）、自定义图片直链。
-- 图片库管理：黑名单、收藏与自定义列表，配合缩略图缓存，所有浏览器共享同一份列表。
+- 图片库管理：黑名单、收藏与自定义列表，配合缩略图缓存，所有浏览器共享同一份列表；相对路径统一 POSIX `/`（8.1.27 起 Windows 子目录黑名单/收藏夹/自定义列表与列表对齐）。
 - 整屏遮罩：可调不透明度与色调（自动、深色、浅色、自定义色），另有暗角强度。
 - 磨砂效果：壁纸磨砂统一控制；左侧栏可单独设置磨砂与不透明度，设为 0 时跟随主遮罩。
 - 画面细节：亮度、饱和度与填充方式（铺满、适应、平铺、模糊填充）。
