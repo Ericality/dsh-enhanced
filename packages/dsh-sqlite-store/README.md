@@ -2,7 +2,7 @@
 
 SQLite 共享存储 helper（纯库，非插件）：统一打开、KV 与表两类面、迁移、备份/校验与降级回报。
 
-安装（随消费方自动带入，不单独 add）：`dsh plugin --profile web add @ericality/dsh-sqlite-store@0.1.0`
+安装（随消费方自动带入，不单独 add）：`dsh plugin --profile web add @ericality/dsh-sqlite-store@0.1.1`
 
 ## 用法
 
@@ -10,7 +10,7 @@ SQLite 共享存储 helper（纯库，非插件）：统一打开、KV 与表两
 import { openStore } from "@ericality/dsh-sqlite-store";
 
 const store = openStore({
-  file: "/data/dsh/plugin-data/<插件>/<插件>.db",
+  file: `${process.env.DSH_HOME}/plugin-data/<插件>/<插件>.db`, // DSH_HOME 由宿主提供
   appId: "CLED",              // 每插件固定 4 字符；写 PRAGMA application_id
   schemaVersion: 1,           // PRAGMA user_version
   migrations: [{ version: 1, up(tx) { tx.exec("CREATE TABLE ..."); } }],

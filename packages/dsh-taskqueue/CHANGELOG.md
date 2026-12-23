@@ -1,4 +1,8 @@
 # 更新日志
+## 0.24.3 公开发布文档脱敏清理（2026-12-23）
+- 按用户 2026-12-23 裁定（发布包内四类串——内部部署路径、内部域名、内网 IP 等——一律 0 命中，含代码默认值、配置示例与 README/CHANGELOG 等公开文档）：清理本包公开文档中残留的内部部署路径（0.24.0 节边界句去掉路径字样）；`README.md` 安装版本同步为 0.24.3。
+- 仅文档与版本号变更；`lib/`、配置、RPC、UI、数据迁移与 0.24.2 完全一致，无行为变化。
+
 ## 0.24.2 跨平台取文件名改用标准库（2026-12-23，#509 后续）
 - 按用户 2026-12-23「应该尽量用标准库，以防止跨平台兼容性」：去掉 0.24.1 的 `legacyBaseName` 自定义封装，`backupLegacyFiles` / `archiveLegacyFiles` 直接 `join(dir, basename(p))`（`node:path`，平台语义由标准库处理；不手写分隔符、不做逐平台分支）。行为与 0.24.1 等价：Windows 上 `basename` 识别 `\` 与 `/`，Linux 上识别 `/`。
 - 探针 `probes/sqlite-store-test.mjs` F 段改为静态守卫：备份/留档两函数须调用 `basename(` 且不得出现按 `/` 切分取末段的旧写法（旧码 0.24.0 41/43、2 FAIL；本版 43/43 PASS）；原生路径的备份、留档与整链迁移由既有 A/D 段覆盖，Windows 真机复验仍待 DeskTopSHA。
@@ -18,7 +22,7 @@
 - 查询/订阅/降级：`getStatus()`（apiVersion、原因与档位、内置机制状态、待处理续跑、degraded、journal 状态）；`getSessionState(sessionId)`（lastStop/activeClaims/continuation/lastContinuation/stopInFlight/pause/stepBudget）；`subscribe(listener)` 返回幂等退订；所有方法与句柄不抛错（`{ok:false,error:{code,message,details?}}`），缺 `agent.cancel`/`ctx.agents.resume`/journal 写入失败等逐项降级可见。
 - 持久化：新增 KV `control`（SQLite `taskqueue.db`；`DSH_TASKQUEUE_CONTROL_FILE` 仅测试/隔离场 JSON 读兜底）；存 stops/entries/requests（有上限）；重启可恢复待续跑与观测记录。版本/配置键/既有 RPC/UI 不改；`lib/control.js` 纯函数层可独立测试。
 - 判据：新增 `scripts/taskqueue-control-api-test.mjs` 101/0（纯函数 + 真 apply 集成：登记/冲突、pause/step-budget 让路、requestStop 幂等/在途/优先级/观测、continuation 全部拒绝码/offpeak/now/handoff/取消/替换/重试/不建会话、状态/订阅/降级）；回归 `taskqueue-step-budget-test` 151/0、`taskqueue-peak-notice-test` 44/0、`taskqueue-offpeak-pause-test` 171/0；`plugin-independence-audit --fast` red=0。
-- 边界：未改 line-guard（接入见遗留 322；X 步宽限/询问状态机两边语义不同，本轮不迁移）；未发布/未装生产（需用户确认写 `/data/dsh`）；无 UI；`error/max-tokens` 续跑仍属 step-budget 内部，不走公共重续；graceful-restart 仍持有 `restart-continuation` 并与宿主 `session-auto-resume` 互斥，公共重续只做跳过；`handoff` 只带调用方给的文本/清单，不代提取编辑文件；`userApproved` 为注册方自报（进程内插件互信，不是安全边界）。
+- 边界：未改 line-guard（接入见遗留 322；X 步宽限/询问状态机两边语义不同，本轮不迁移）；未发布/未装生产（写生产须用户确认）；无 UI；`error/max-tokens` 续跑仍属 step-budget 内部，不走公共重续；graceful-restart 仍持有 `restart-continuation` 并与宿主 `session-auto-resume` 互斥，公共重续只做跳过；`handoff` 只带调用方给的文本/清单，不代提取编辑文件；`userApproved` 为注册方自报（进程内插件互信，不是安全边界）。
 
 ## 0.23.0 高峰期前置提示（2026-12-21）
 - 新增可配置的「高峰期前置提示」：错峰出行开启 + 处于高峰期时，在用户消息进入模型前插入一条 `notice`（`source.form="notice"`，GUI 显示在用户气泡之前的上下文注入行，模型可见）；纯新增消息，不改写用户消息、不唤醒/不 steer/不 followup。默认空串 = 不发送；设置文本才发送。

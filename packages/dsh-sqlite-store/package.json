@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-sqlite-store",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "SQLite 共享存储 helper：统一打开、KV 与表两类面、迁移、备份/校验与降级回报。",
   "type": "module",
   "main": "lib/index.js",
