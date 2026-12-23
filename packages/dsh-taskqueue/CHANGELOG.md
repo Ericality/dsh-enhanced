@@ -1,4 +1,9 @@
 # 更新日志
+## 0.24.1 Windows 自动迁移备份/留档路径修复（2026-12-23，#509）
+- 修复 Windows 端旧数据自动迁移失败导致任务队列整体降级：`lib/sqlite-store.js` 的 `backupLegacyFiles` / `archiveLegacyFiles` 取备份/留档文件名时用 `p.split("/").pop()`，Windows 路径以 `\` 分隔，切分得到整条 `C:\Users\...\taskqueue.json`，`join(dir, 整条路径)` 拼出非法目标，`copyFileSync` 报 `ENOENT: no such file or directory, copyfile`；`migrateLegacy` 失败后存储以 `degraded` 启动并禁用自动派发，入队报「任务状态未落盘（存储降级/只读）：备份旧文件失败」，客户端回退普通发送。现新增跨平台 `legacyBaseName(p)`（同时识别 `\` 与 `/`），备份与留档目标统一落 basename。
+- 判据：`probes/sqlite-store-test.mjs` 新增 Windows 路径回归段（旧实现 41/43，2 FAIL；修复后 45/45 PASS）：`legacyBaseName` 双分隔符、Windows 路径备份落 basename、Windows 路径留档落 basename、Windows 路径下 `migrateLegacy` 整链（备份→建库→对撞→归档）成功。
+- 边界：仅改 `lib/sqlite-store.js` 与探针；SQLite 口径、RPC、配置键、UI、调度语义不变；Windows 真机迁移复验待 Windows 端（Docker 端无 Windows 宿主，不以 Linux 读数代替真机）。
+
 ## 0.24.0 公共强停/续跑控制面 taskqueueControl（2026-12-21）
 - 新增插件服务 `ctx.provide("taskqueueControl")`（`apiVersion=1`）：只暴露「强停/续跑控制面」，不暴露队列 CRUD/派发/建会话；进程内调用、无新增 RPC/HTTP/命令/UI。供 line-guard 等插件登记强停原因、声明优先级、统一强停与重续。
 - 强停原因登记：`registerStopCause({id, owner, hookReason, label, priority, continuation, claim?})`（内置 `taskqueue/step-budget`，优先级 200、auto）；返回绑定句柄（`requestStop` / `requestContinuation` / `cancelContinuation` / `unregister`）；`listStopCauses`；同 id 不同 owner 或同 hookReason 冲突报 `cause-conflict`；外部不可占 `dsh-taskqueue` owner 与 `taskqueue/` 前缀；登记可更新、句柄可注销（旧句柄 stale）。
