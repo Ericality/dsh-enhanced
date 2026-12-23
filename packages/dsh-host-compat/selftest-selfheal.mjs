@@ -18,7 +18,7 @@
 //   B8 同模块 re-apply（entry 级关再开，模块未被 HMR 替换）：fetchRouteSet 必须重置并补挂路由（0.1.26 真机缺陷正控）。
 //
 // 用法: node packages/dsh-host-compat/selftest-selfheal.mjs
-// 环境: 只写 /tmp；不碰 /data/dsh、不重启、零 token。
+// 环境: 只写 /tmp；不碰生产数据目录、不重启、零 token。
 // 退出码: 0 = 全过；1 = 有失败。
 // =============================================================================
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';

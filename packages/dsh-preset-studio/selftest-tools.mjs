@@ -13,7 +13,7 @@
 //   P8  tools.get 端点载荷：catalog（tools/tags）+ 各预设策略 + legacy 读数
 //
 // 用法: node packages/dsh-preset-studio/selftest-tools.mjs
-// 环境: 只写 /tmp；不碰 /data/dsh、不重启、零 token。
+// 环境: 只写 /tmp；不碰生产数据目录、不重启、零 token。
 // =============================================================================
 import { cpSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
