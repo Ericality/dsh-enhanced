@@ -7,7 +7,7 @@ import {
 	chmodSync, chownSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync,
 	readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 // S3 独立性审计：helper 只允许动态 import（静态 import 记 RED）；TLA 在模块求值完成前就绪。
 const { openStore } = await import("@ericality/dsh-sqlite-store");
 
@@ -425,18 +425,6 @@ function stampNow() {
 	return new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 }
 
-/**
- * 取旧数据文件名（跨平台）：Windows 路径用 `\` 分隔，POSIX 用 `/`。
- * 2026-12-23 #509：备份/留档曾用 `p.split("/").pop()`，Windows 上取到整条路径，
- * `join(dir, 整条路径)` 造出 `...\backup-xxx\C:\Users\...` 非法目标 ⇒ copyFileSync ENOENT
- * ⇒ 自动迁移失败并整体降级（入队报「备份旧文件失败」）；改为同时识别两种分隔符。
- */
-export function legacyBaseName(p) {
-	const s = String(p ?? "");
-	const parts = s.split(/[\\/]/);
-	return parts[parts.length - 1] || "";
-}
-
 export function backupLegacyFiles({ legacy, dbFile, backupDir } = {}) {
 	const stamp = stampNow();
 	const dir = backupDir || join(dirname(dbFile), `backup-sqlite-migration-${stamp}`);
@@ -445,10 +433,10 @@ export function backupLegacyFiles({ legacy, dbFile, backupDir } = {}) {
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		for (const [key, p] of Object.entries(legacy || {})) {
 			if (!p || !existsSync(p)) continue;
-			const base = legacyBaseName(p);
-			if (!base) continue;
+			// 2026-12-23 #509：文件名交 node:path 的 basename（平台语义由标准库处理，不手写分隔符、不做逐平台分支）。
+			// 旧实现按 `/` 切分取末段，在 Windows（`\` 路径）上得到整条路径，备份目标非法 → copyFileSync ENOENT → 迁移失败降级。
+			const dest = join(dir, basename(p));
 			const st = statSync(p);
-			const dest = join(dir, base);
 			copyFileSync(p, dest);
 			try { chmodSync(dest, 0o600); } catch { /* ignore */ }
 			entries.push({ key, source: p, backup: dest, sha256: sha256File(p), bytes: st.size, mode: st.mode & 0o777, uid: st.uid, gid: st.gid });
@@ -469,9 +457,7 @@ export function archiveLegacyFiles({ legacy, dbFile, migration, backupDir } = {}
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		for (const [key, p] of Object.entries(legacy || {})) {
 			if (!p || !existsSync(p)) continue;
-			const base = legacyBaseName(p);
-			if (!base) continue;
-			const dest = join(dir, base);
+			const dest = join(dir, basename(p));
 			const hash = sha256File(p);
 			if (existsSync(dest)) {
 				if (sha256File(dest) === hash) {

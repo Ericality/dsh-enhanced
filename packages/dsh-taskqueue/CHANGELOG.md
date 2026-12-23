@@ -1,4 +1,9 @@
 # 更新日志
+## 0.24.2 跨平台取文件名改用标准库（2026-12-23，#509 后续）
+- 按用户 2026-12-23「应该尽量用标准库，以防止跨平台兼容性」：去掉 0.24.1 的 `legacyBaseName` 自定义封装，`backupLegacyFiles` / `archiveLegacyFiles` 直接 `join(dir, basename(p))`（`node:path`，平台语义由标准库处理；不手写分隔符、不做逐平台分支）。行为与 0.24.1 等价：Windows 上 `basename` 识别 `\` 与 `/`，Linux 上识别 `/`。
+- 探针 `probes/sqlite-store-test.mjs` F 段改为静态守卫：备份/留档两函数须调用 `basename(` 且不得出现按 `/` 切分取末段的旧写法（旧码 0.24.0 41/43、2 FAIL；本版 43/43 PASS）；原生路径的备份、留档与整链迁移由既有 A/D 段覆盖，Windows 真机复验仍待 DeskTopSHA。
+- 边界：仅改 `lib/sqlite-store.js` 与探针；0.24.1 的 Windows 修复内容不变；SQLite 口径、RPC、配置键、UI、调度语义不变。
+
 ## 0.24.1 Windows 自动迁移备份/留档路径修复（2026-12-23，#509）
 - 修复 Windows 端旧数据自动迁移失败导致任务队列整体降级：`lib/sqlite-store.js` 的 `backupLegacyFiles` / `archiveLegacyFiles` 取备份/留档文件名时用 `p.split("/").pop()`，Windows 路径以 `\` 分隔，切分得到整条 `C:\Users\...\taskqueue.json`，`join(dir, 整条路径)` 拼出非法目标，`copyFileSync` 报 `ENOENT: no such file or directory, copyfile`；`migrateLegacy` 失败后存储以 `degraded` 启动并禁用自动派发，入队报「任务状态未落盘（存储降级/只读）：备份旧文件失败」，客户端回退普通发送。现新增跨平台 `legacyBaseName(p)`（同时识别 `\` 与 `/`），备份与留档目标统一落 basename。
 - 判据：`probes/sqlite-store-test.mjs` 新增 Windows 路径回归段（旧实现 41/43，2 FAIL；修复后 45/45 PASS）：`legacyBaseName` 双分隔符、Windows 路径备份落 basename、Windows 路径留档落 basename、Windows 路径下 `migrateLegacy` 整链（备份→建库→对撞→归档）成功。

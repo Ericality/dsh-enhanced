@@ -9,7 +9,7 @@ DSH 宿主插件的任务队列：把不急的提示词先存进队列，等到�
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.1
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.2
 ```
 
 依赖自动安装：本包依赖的共享库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例；横幅卡片由 `@ericality/dsh-notice-banner` 渲染。本包是单包 bundle，包内自带插件补丁文件，安装后在插件页启用，插件页在 bundle 详情页渲染。安装或升级后若宿主提示需要重载，请按提示重载一次。
@@ -19,7 +19,7 @@ dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.1
 - 任务、锁与配置写入宿主数据目录的 SQLite 库：`<DSH_HOME>/plugin-data/taskqueue/taskqueue.db`（WAL、`synchronous=FULL`、文件 0600、`application_id=TQUE`、schema 1）。
 - 表：`tasks(id, position, status, trigger, session_id, created_at, scheduled_at, dispatched_at, done_at, cancelled_at, payload)`（保留完整任务载荷与顺序，含负数待办草稿 id）与 `locks(task_id, payload)`；KV 表保存 `queue-meta` / `offpeak-mode` / `step-budget` / `dispatch-settings` / `ui` / `plans` / `away`。运行时按行 diff 写入，只写变化任务/锁与变化 KV。
 - **首次启动自动迁移**：检测到旧 JSON（`taskqueue.json`、`offpeak-mode.json`、`step-budget.json`、`taskqueue-settings.json`、`ui.json`、`plans.json`、`away.json`）时先备份到 `<数据根>/backup-sqlite-migration-<UTC>/`、导入并全量对撞（任务数/顺序/状态/锁/各配置逐项一致），再把旧 JSON 移入 `<数据根>/legacy-json/`（只读留档）。迁移失败不切库。
-- **Windows 路径兼容（0.24.1）**：旧 JSON 自动迁移的备份与留档按文件名（basename）落盘，同时识别 `\` 与 `/` 分隔符；修复 Windows 上迁移备份时报 `ENOENT: copyfile`、存储降级导致入队报「任务状态未落盘（备份旧文件失败）」的问题（0.22.0 至 0.24.0 受影响）。
+- **Windows 路径兼容（0.24.1 修，0.24.2 改用标准库）**：旧 JSON 自动迁移的备份与留档文件名改用 Node 标准库 `node:path` 的 `basename`（平台语义交标准库，不手写分隔符）；修复 Windows 上迁移备份时报 `ENOENT: copyfile`、存储降级导致入队报「任务状态未落盘（备份旧文件失败）」的问题（0.22.0 至 0.24.0 受影响）。
 - **降级（DEGRADED）**：库损坏/不可打开、helper 缺失或自动迁移失败时一律 `degraded` 并禁用自动派发；旧 JSON（若仍在）仅只读应急，**运行时唯一写面是 SQLite、绝不写回旧 JSON**；状态面板显示 `DEGRADED` 与原因，写操作/RPC 明确报错。
 - **导出与回滚**：`node packages/dsh-taskqueue/probes/sqlite-migrate.mjs status|convert|verify|export|rollback|auto-check --plugin-data <数据根>`；回滚支持从导出目录（保留迁移后数据）或迁移备份目录恢复旧 JSON，并把 DB 三件旁置不删。
 
