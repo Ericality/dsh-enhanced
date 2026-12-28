@@ -13,7 +13,7 @@ A shared compatibility base that probes host capabilities and reports capability
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-host-compat@0.1.53
+dsh plugin --profile web add @ericality/dsh-host-compat@0.1.54
 ```
 
 其余插件把本包列为普通依赖（安装时自动带入代码，无需先手动预装）；同一 profile 内共用同一份实装，保持单实例。也可先显式安装本包以钉版本。
@@ -57,7 +57,7 @@ const result = probe(["eventTypeRegistry"], "my-plugin", "0.1.0");
 
 ## 兼容性
 
-- DSH 宿主：^0.2.2-rc.1。
+- DSH 宿主：^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1（0.4.0-rc.1 为 0.1.54 新增声明：未在 0.4 实机运行，仅静态评估与现有离线测试）。
 - @ericality/dsh-host-compat：本包即共享底座；其他插件以 >=0.1.1 <0.2.0 的依赖范围引用（随装自动带入，顶层复用单实例）。
 - Node.js：>= 24.9.0。
 - 客户端 bundle：包含，平台为 web。

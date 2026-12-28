@@ -1,5 +1,16 @@
 # 更新日志
 
+## [0.1.54] - 2026-12-28
+
+### 兼容（官方 dsh 0.4.0-rc.1，仅兼容声明与版本匹配，无新功能、无数据面变化）
+
+- **真实门禁声明追加 `0.4.0-rc.1`**：`package.json` 的 `engines.dsh`、`peerDependencies["@deepseek-ai/dsh"]`、`dshCompat.host` 均追加 `|| ^0.4.0-rc.1`；`peerDependencies["@deepseek-ai/cordis"]` 追加 `|| ~4.3.0`（保留原范围）；其他依赖不变。0.1.53 的声明只覆盖 0.2/0.3，在 0.4.0-rc.1 宿主下会被整包跳过。
+- **`ADAPTED_HOSTS` 补 `0.4.0-rc.1`**：两个版本门控适配开关（旧内核弹层修复、新会话默认团队协作）默认值保持不变；升级后 `versionMatched=true`，面板不再显示未适配，用户可感知默认值不变。
+- 客户端两处开关说明（cfg-section-meta 与 anchorFix/teamDefault 说明）与服务端注释、团队默认日志文案同步为「0.2.2-rc.5 / 0.3.0-rc.1 / 0.3.0-rc.2 / 0.4.0-rc.1 默认开启」；`lib/index.js` VERSION 常量 0.1.54；README 安装版本与 DSH 支持范围同步。
+- 边界：无 0.4.0-rc.1 实机可测；本版未在 0.4 宿主运行，结论来自 0.4 静态评估（探测面静态仍成立）与本包现有离线测试。探测逻辑、能力键、seam、RPC 载荷、UI 结构与数据面均不改。
+- 验证读数（2026-12-28，本机离线）：node --check lib/index.js、lib/client.js、lib/seams.js、lib/state-store.js、lib/assistant-guard.js 全通过；host-compat-envelope-details-test PASS（正控 14/0 + 2 负控必红）；host-compat-state-sqlite-test 25 通过/0 失败；host-compat-selftest 开发树 63 通过/26 失败、publish 变体 77 通过/22 失败（其中「peerDependencies 宿主范围 = §9.2 枚举」与「dshCompat host 范围 = §9.2 枚举」两条因脚本硬编码旧 0.2/0.3 枚举而转红，其余为既有基线红；该脚本不在本线写面，待同批更新枚举期望）；host-compat-requires-smoke：默认扫描根 红 12 黄 14、发布仓 + 宿主 0.4.0-rc.1 红 16 黄 21（红项为其它插件 dshCompat.host 未含 0.4 或 preset-studio 既有债；本包被排除出对撞，无本包红项）；入包文件脱敏四类内部串命中 0。
+- 版本同步：`package.json`、`lib/index.js` VERSION 常量、README 安装版本、CHANGELOG；发布/装机读数待后续发布记录补充。
+
 ## [0.1.53] - 2026-12-21
 
 ### 修复（0.1.52 补丁：状态层 helper 加载竞态）

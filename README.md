@@ -44,6 +44,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0   # 可选：�
 - 2026-12-23 补丁：`dsh-fileserve` 0.7.28：启动时对 `root`/`publicRoot` 先 `realpath`，路径包含/相等比较按平台大小写口径（`pathEquals`/`pathContains`），绝对路径判定改标准库 `isAbsolute`；防穿越/防软链/硬链语义不变。
 - 2026-12-23 补丁：`dsh-preset-studio` 0.1.30：可编辑 JSON 读取统一去 UTF-8 BOM（`preset.json`/`rules.json` 等经 Windows 记事本保存不再解析失败），`file.import` 去重比较前统一换行（CRLF/CR→LF，不改写落盘）；不改数据结构/配置键/RPC/UI。
 - 2026-12-22 新增：`dsh-graceful-restart` 0.7.0：立即重启收尾补发 notify 会话卡（修错会话与 stale 残留）；新增 graceful-install 卡（仅新客户端+新服务端发，与回退条互斥）；`/graceful-install` 新增 `status`/`cancel` RPC。
+- 2026-12-28 新增：`dsh-mesh-panel` 0.7.4 设备标识与重复授权修复（独立设备标识 cookie，备注名按设备持久化不再按 UA 哈希共享；同一设备重新扫码替换旧会话；旧 UA 哈希会话首次访问迁移；门禁拒绝与扫码失败节流审计；保留真实 IP 绑定）并补 DSH 0.4.0-rc.1 兼容声明；`dsh-host-compat` 0.1.54 补 DSH 0.4.0-rc.1 兼容声明与 `ADAPTED_HOSTS`（仅兼容声明与版本匹配，无新功能、无数据面变化）；0.4 未实机，Windows 待用户升级后复测，两包需同批安装。
 
 ## 可安装插件
 
@@ -55,8 +56,8 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0   # 可选：�
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏；持久化迁 SQLite（自动迁移旧 JSON、legacy-json 只读、导出/回滚） | 0.7.2 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.28 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。未装或不可用横幅插件时提供会话内 56px 简版回退横幅（回合进行中可见可操作、与 notice-banner 互斥）。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具；设置卡保存按钮下方有安装说明块。0.7.0 起 restart/install 卡走 notice-banner pinned 置顶表面（标题栏下方、终态立即隐藏；error 退出失败保留），旧客户端/旧服务端回落会话内 flow；立即重启收尾补发 notify 会话卡 | 0.7.1 |
-| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像） | 0.1.53 |
-| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化 | 0.7.3 |
+| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像）；0.4.0-rc.1 兼容声明 | 0.1.54 |
+| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化；设备标识/重复授权修复；0.4.0-rc.1 兼容声明 | 0.7.4 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应 | 0.1.30 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡；0.13.0 起消费条幅类型注册表并新增 pinned 置顶表面（restart/graceful-install） | 0.13.0 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由 | 0.12.24 |

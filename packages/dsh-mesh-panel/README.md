@@ -9,10 +9,10 @@ A multi-device mesh panel that pairs DSH instances, exposes peers read-only, and
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-mesh-panel@0.7.3
+dsh plugin --profile web add @ericality/dsh-mesh-panel@0.7.4
 ```
 
-需要先安装共享底座 @ericality/dsh-host-compat。
+需要先安装共享底座 @ericality/dsh-host-compat（DSH 0.4 兼容需 >=0.1.54）。
 
 ## 功能
 
@@ -23,6 +23,7 @@ dsh plugin --profile web add @ericality/dsh-mesh-panel@0.7.3
 - 自监听服务：对端以独立端口提供健康检查、配对与控制接口，浏览器经同源路径中继访问。
 - 面板管理：添加、重命名、重连与删除对端，并可查看中继日志。
 - 手机局域网访问：面板生成一次性二维码，手机扫码后以会话 cookie 打开完整界面；二维码默认 60 秒滚动，会话默认 8 小时，来源 IP 变化即失效，可单台或全部撤销。手机会话保存在本机 SQLite 库，重启或插件重载后未过期会话（含永不过期）仍然有效。
+- 手机设备区分：每个浏览器有独立设备标识 cookie，备注名按设备保存；同型号浏览器（相同 UA）的不同手机不再互相复制名称；同一设备重新扫码会替换该设备旧授权，不再在同 IP 下重复堆叠。
 - 监听鉴权：局域网来访必须带已配对证书、对端 token 或有效手机会话；未授权只能看到说明页。
 - 单机可用：未配对时面板照常打开，显示本机指纹与配对入口。
 - 入口开关：左栏「多端互联」默认显示，关闭后入口收进「更多」菜单。
@@ -55,7 +56,8 @@ dsh plugin --profile web add @ericality/dsh-mesh-panel@0.7.3
 
 ## 兼容性
 
-- DSH 宿主：^0.2.2-rc.1 || ^0.3.0-rc.1。
+- DSH 宿主：^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1（0.2.2 / 0.3 / 0.4）。
+- DSH 0.4 兼容：0.7.4 起补 0.4.0-rc.1 兼容声明，需同批 @ericality/dsh-host-compat 0.1.54；本轮未做 0.4 实机验证，Windows 端待用户升级后复测。
 - @ericality/dsh-host-compat：>=0.1.1 <0.2.0。
 - Node.js：>= 24.9.0。
 - 客户端 bundle：包含，平台为 web。

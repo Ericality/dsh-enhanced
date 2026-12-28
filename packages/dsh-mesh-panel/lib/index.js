@@ -42,7 +42,7 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.7.3"; // 0.7.3：手机会话落 SQLite，重启后继续有效（方案 A，2026-12-17）
+const VERSION = "0.7.4"; // 0.7.4：设备标识 cookie 区分同 UA 设备；同设备重授权替换旧会话；门禁拒绝审计
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
 const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "wake", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.rename", "lan.set-settings"];
@@ -53,7 +53,7 @@ const DSH_HOME = DSH_HOME_ENV || join(os.homedir(), ".dsh");
 const HOME_SOURCE = DSH_HOME_ENV ? "env" : "homedir-fallback";
 const DATA_DIR = join(DSH_HOME, "mesh-panel");
 const STATE_FILE = join(DATA_DIR, "state.json");
-/** 手机会话独立 SQLite 库（0.7.3）：只存会话 id 哈希与元数据，不存 cookie 明文/令牌/二维码。 */
+/** 手机会话独立 SQLite 库（0.7.3 起）：只存会话 id 哈希与元数据，不存 cookie 明文/令牌/二维码。 */
 const SESSION_DB_FILE = process.env.DSH_MESH_SESSION_DB || join(DATA_DIR, "lan-sessions.db");
 
 /** 左栏入口等界面偏好（计划书 d.3）：独立 ui.json，只写本插件自有数据。 */
@@ -588,6 +588,13 @@ function ensureLan() {
 		lanAccess.setDeviceNames(st.settings.lan.deviceNames);
 	}
 	return lanAccess;
+}
+/** 0.7.4：设备标识迁移/改名后同步 state.settings.lan.deviceNames；写盘失败只记日志不静默假成功。 */
+function syncLanDeviceNames(snapshot) {
+	if (!snapshot) return;
+	const st = ensureState();
+	st.settings.lan.deviceNames = normalizeDeviceNames(snapshot);
+	try { if (!saveState()) safeLog(pluginCtx, "warn", `dsh-mesh-panel: 设备名保存失败 ${lastSaveError || "状态文件不可写"}`); } catch {}
 }
 function defaultState() {
 	return { version: 3, instanceId: `inst-${crypto.randomBytes(4).toString("hex")}`, label: String(process.env.MESH_PANEL_LABEL || os.hostname() || "node"), settings: defaultSettings(), nodes: {}, pending: {} };
@@ -2867,6 +2874,18 @@ function sessionCookieHeader(cookieValue) {
 	const secure = listener.protocol === "https" ? "; Secure" : "";
 	return `${cookieValue}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
+/** 0.7.4：设备标识 cookie 固定 400 天（与永不过期会话同级），用于备注名沿用与同设备重授权替换。 */
+function deviceCookieHeader(cookieValue) {
+	const secure = listener.protocol === "https" ? "; Secure" : "";
+	return `${cookieValue}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${400 * 24 * 3600}${secure}`;
+}
+function setMeshCookies(res, cookies) {
+	const list = [];
+	if (cookies?.session) list.push(sessionCookieHeader(cookies.session));
+	if (cookies?.device) list.push(deviceCookieHeader(cookies.device));
+	if (!list.length) return;
+	try { res.setHeader("set-cookie", list.length === 1 ? list[0] : list); } catch {}
+}
 function sendHttp(res, code, headers, body) {
 	try { res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...(headers || {}) }); } catch {}
 	res.end(body || "");
@@ -2874,6 +2893,38 @@ function sendHttp(res, code, headers, body) {
 function lanPage(res, code, title, text, hint) {
 	const safe = (s) => String(s || "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
 	sendHttp(res, code, {}, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)}</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#151517;color:#ececf1;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:24px;box-sizing:border-box}.card{max-width:460px;width:100%;border:1px solid #2c2e35;border-radius:16px;background:#1e1f24;padding:22px 22px 18px}h1{font-size:17px;margin:0 0 10px}p{margin:0 0 10px;color:#a8adb8}.hint{font-size:12px;color:#7d838f;margin-top:12px;border-top:1px solid #2c2e35;padding-top:10px;word-break:break-word}</style></head><body><div class="card"><h1>${safe(title)}</h1><p>${safe(text)}</p><div class="hint">${safe(hint || "手机访问由电脑端「多端互联」面板生成二维码授权。")}</div></div></body></html>`);
+}
+/** 0.7.4：手机门禁拒绝/扫码失败写节流审计，便于事后区分换 IP、cookie 丢失与会话不存在。 */
+const phoneGateLogAt = new Map();
+function logPhoneGate(key, message) {
+	const now = Date.now();
+	if (Number(phoneGateLogAt.get(key) || 0) > now - 30_000) return;
+	phoneGateLogAt.set(key, now);
+	if (phoneGateLogAt.size > 200) for (const [k, t] of phoneGateLogAt) if (t <= now - 30_000) phoneGateLogAt.delete(k);
+	relayLogAdd("warn", message);
+}
+function logGateDeny(req, gate) {
+	try {
+		const reason = String(gate?.reason || "unknown");
+		const ip = phoneSourceIp(req);
+		const ci = req?.__meshClient || requestClient(req);
+		const cookie = Boolean(req?.headers?.cookie);
+		let dev = false;
+		try { dev = Boolean(ensureLan().parseDeviceCookie(req?.headers?.cookie)); } catch {}
+		const ua = String(req?.headers?.["user-agent"] || "").slice(0, 240);
+		const ua8 = ua ? sha256Hex(ua).slice(0, 8) : "-";
+		const bound = gate?.boundIp ? ` bound=${gate.boundIp}` : "";
+		logPhoneGate(`gate:${reason}:${ip}`, `phone gate deny reason=${reason} client=${ip || "-"}${bound} sock=${ci.socketIp || "-"} proxy=${ci.viaProxy ? 1 : 0} cookie=${cookie ? 1 : 0} dev=${dev ? 1 : 0} ua=${ua8}`);
+	} catch {}
+}
+function logLanJoinFail(req, ip, reason) {
+	try {
+		const ci = req?.__meshClient || requestClient(req);
+		const cookie = Boolean(req?.headers?.cookie);
+		let dev = false;
+		try { dev = Boolean(ensureLan().parseDeviceCookie(req?.headers?.cookie)); } catch {}
+		logPhoneGate(`join:${reason}:${ip}`, `phone join deny reason=${reason} client=${ip || "-"} sock=${ci.socketIp || "-"} proxy=${ci.viaProxy ? 1 : 0} cookie=${cookie ? 1 : 0} dev=${dev ? 1 : 0}`);
+	} catch {}
 }
 /** 鉴权门禁：本机回环、已配对对端证书、手机会话 cookie、一次性直开票据，四者之一才放行 GUI。 */
 function guiGate(req) {
@@ -2896,17 +2947,28 @@ function guiGate(req) {
 	// 0.7.0：经反代/隧道时用真实客户端 IP 绑定与校验手机会话（可在面板关闭）。
 	const phoneIp = phoneSourceIp(req);
 	const state = lan.verify(req.headers.cookie, phoneIp);
-	if (state.ok) return { ok: true, via: "phone", sessionId: state.sessionId };
+	if (state.ok) {
+		const dev = lan.ensureSessionDevice(state.sessionId, req.headers.cookie);
+		if (dev?.changed) syncLanDeviceNames(dev.deviceNames);
+		const incomingDev = lan.parseDeviceCookie(req.headers.cookie);
+		const needDeviceCookie = Boolean(dev?.cookie && (dev.changed || !incomingDev || incomingDev.key !== dev.key));
+		return { ok: true, via: "phone", sessionId: state.sessionId, deviceCookie: needDeviceCookie ? dev.cookie : "" };
+	}
 	const ticket = queryOfReq(req).get("ticket") || "";
 	if (ticket) {
-		const redeemed = lan.redeemTicket(ticket, phoneIp, req.headers["user-agent"], { allowPublic: true });
-		if (redeemed.ok) return { ok: true, via: "ticket", cookie: redeemed.cookie, redirect: stripTicketParam(req.url) };
+		let dev = null;
+		const prior = lan.findSessionByCookie(req.headers.cookie);
+		if (prior) dev = lan.ensureSessionDevice(prior.sessionId, req.headers.cookie);
+		if (!dev) dev = lan.parseDeviceCookie(req.headers.cookie) || lan.createDevice();
+		if (dev?.changed) syncLanDeviceNames(dev.deviceNames);
+		const redeemed = lan.redeemTicket(ticket, phoneIp, req.headers["user-agent"], { allowPublic: true, deviceKey: dev.key });
+		if (redeemed.ok) return { ok: true, via: "ticket", cookie: redeemed.cookie, deviceCookie: dev.cookie, redirect: stripTicketParam(req.url) };
 		return { ok: false, reason: redeemed.error?.code || "ticket-invalid" };
 	}
-	return { ok: false, reason: state.reason || "unauthenticated" };
+	return { ok: false, reason: state.reason || "unauthenticated", boundIp: state.boundIp || "" };
 }
 function applyGateResult(res, gate) {
-	if (gate.cookie) { try { res.setHeader("set-cookie", sessionCookieHeader(gate.cookie)); } catch {} }
+	setMeshCookies(res, { session: gate.cookie, device: gate.deviceCookie });
 	if (gate.redirect) {
 		try { res.writeHead(302, { location: gate.redirect, "cache-control": "no-store" }); } catch {}
 		res.end();
@@ -2916,10 +2978,10 @@ function applyGateResult(res, gate) {
 }
 function gateRejectPage(res, gate) {
 	const reasonMap = {
-		"no-cookie": "这个地址需要先授权。",
+		"no-cookie": "这个地址需要先授权（手机浏览器没有带授权 cookie，可能是换了浏览器、用了无痕模式或清了站点数据）。",
 		"unknown-session": "授权已失效，请回电脑前重新扫码。",
 		expired: "授权已过期，请回电脑前重新扫码。",
-		"ip-changed": "手机来源地址变了，授权已自动失效；请回电脑前重新生成二维码。",
+		"ip-changed": "手机来源地址变了，授权已自动失效；请回电脑前重新生成二维码。若手机经常换 IP（如 Wi-Fi 私有地址轮换、切换 VPN），可在电脑端多端互联面板「高级」里关闭“手机绑定真实 IP”。",
 		"lan-disabled": "电脑端已关闭手机访问，请回电脑端重新开启并生成二维码。",
 		"ticket-invalid": "直开票据无效或已过期，请从多端互联面板重新打开。",
 		"no-qr": "二维码已过期，请在电脑端刷新后再扫。",
@@ -2934,9 +2996,20 @@ function handleLanJoin(req, res) {
 	// 0.7.0：公开入口目标——来源不再限定私有地址；授权凭证是一次性二维码票据本身。
 	const ip = phoneSourceIp(req);
 	const token = queryOfReq(req).get("t") || "";
-	const r = ensureLan().redeemQr(token, ip, req.headers["user-agent"], { allowPublic: true });
-	if (!r.ok) return lanPage(res, 401, "二维码无效或已过期", r.error?.message || "请回电脑端重新生成二维码。");
-	try { res.setHeader("set-cookie", sessionCookieHeader(r.cookie)); } catch {}
+	const lan = ensureLan();
+	// 0.7.4：优先沿用本浏览器已有会话/设备标识，重授权时替换旧会话并承接备注名。
+	let dev = null;
+	const prior = lan.findSessionByCookie(req.headers.cookie);
+	if (prior) dev = lan.ensureSessionDevice(prior.sessionId, req.headers.cookie);
+	if (!dev) dev = lan.parseDeviceCookie(req.headers.cookie) || lan.createDevice();
+	if (dev?.changed) syncLanDeviceNames(dev.deviceNames);
+	const r = lan.redeemQr(token, ip, req.headers["user-agent"], { allowPublic: true, deviceKey: dev.key });
+	if (!r.ok) {
+		logLanJoinFail(req, ip, r.error?.code || "join-failed");
+		return lanPage(res, 401, "二维码无效或已过期", r.error?.message || "请回电脑端重新生成二维码。");
+	}
+	try { setMeshCookies(res, { session: r.cookie, device: dev.cookie }); } catch {}
+	relayLogAdd("info", `phone join ok client=${ip || "-"} replaced=${r.replaced || 0}`);
 	try { res.writeHead(302, { location: "/", "cache-control": "no-store" }); } catch {}
 	res.end();
 }
@@ -3012,7 +3085,7 @@ function buildListener(cfg, ctx) {
 			return;
 		}
 		const gate = guiGate(req);
-		if (!gate.ok) return gateRejectPage(res, gate);
+		if (!gate.ok) { logGateDeny(req, gate); return gateRejectPage(res, gate); }
 		if (applyGateResult(res, gate)) return;
 		proxyHttp(req, res);
 	};
@@ -3022,7 +3095,7 @@ function buildListener(cfg, ctx) {
 		try { req.__meshClient = requestClient(req); } catch {}
 		if (pathname.startsWith("/ctl/") || pathname.startsWith("/pair") || pathname === "/health" || pathname === "/lan/join") { socket.destroy(); return; }
 		const gate = guiGate(req);
-		if (!gate.ok) { socket.destroy(); return; }
+		if (!gate.ok) { logGateDeny(req, gate); socket.destroy(); return; }
 		proxyUpgrade(req, socket, head);
 	};
 	let server;

@@ -66,14 +66,17 @@ export function normalizeDeviceName(raw) {
 	return s.slice(0, 24);
 }
 
-/** 设备备注名表归一化：键取设备标识（ua 哈希，16 到 64 位十六进制），值取备注名；最多 48 项。 */
+/** 设备标识：dev- 前缀 + 16 到 64 位十六进制。旧的 UA 哈希键（纯十六进制）不再承接名称。 */
+export const DEVICE_KEY_RE = /^dev-[0-9a-f]{16,64}$/;
+export function isDeviceKey(raw) { return DEVICE_KEY_RE.test(String(raw || "")); }
+/** 设备备注名表归一化：键取设备标识（dev- 前缀），值取备注名；最多 48 项。 */
 export function normalizeDeviceNames(raw) {
 	const src = raw && typeof raw === "object" ? raw : {};
 	const out = {};
 	let n = 0;
 	for (const [key, value] of Object.entries(src)) {
 		const k = String(key || "").toLowerCase();
-		if (!/^[0-9a-f]{8,64}$/.test(k)) continue;
+		if (!DEVICE_KEY_RE.test(k)) continue;
 		const name = normalizeDeviceName(value);
 		if (!name) continue;
 		out[k] = name;
@@ -105,7 +108,9 @@ export function createLanAccess(opts = {}) {
 	if (secret.length < 16) throw new Error("lan-access: secret 至少 16 字节");
 	const now = typeof opts.now === "function" ? opts.now : Date.now;
 	const instanceId = String(opts.instanceId || "inst").slice(0, 40);
-	const cookieName = String(opts.cookieName || `mesh-lan-${sha256Hex(instanceId).slice(0, 8)}`).replace(/[^A-Za-z0-9_-]/g, "");
+	const cookieSuffix = sha256Hex(instanceId).slice(0, 8);
+	const cookieName = String(opts.cookieName || `mesh-lan-${cookieSuffix}`).replace(/[^A-Za-z0-9_-]/g, "");
+	const deviceCookieName = String(opts.deviceCookieName || `mesh-lan-dev-${cookieSuffix}`).replace(/[^A-Za-z0-9_-]/g, "");
 	let settings = normalizeLanSettings(opts.settings);
 	let deviceNames = normalizeDeviceNames(opts.deviceNames);
 	const store = opts.sessionStore && typeof opts.sessionStore === "object" ? opts.sessionStore : null;
@@ -155,8 +160,33 @@ export function createLanAccess(opts = {}) {
 				expiresAt,
 			});
 		}
+		cleanupLegacySharedNames();
 	}
 	loadPersistedSessions();
+
+	/** 0.7.4 迁移：旧版按 UA 哈希共享备注名；同一旧键下多条会话同名时只保留最新一条的名字，其余清空。 */
+	function cleanupLegacySharedNames() {
+		const groups = new Map();
+		for (const [key, s] of sessions) {
+			if (isDeviceKey(s.deviceKey)) continue;
+			const legacyKey = String(s.deviceKey || "");
+			if (!groups.has(legacyKey)) groups.set(legacyKey, []);
+			groups.get(legacyKey).push({ key, s });
+		}
+		for (const group of groups.values()) {
+			if (group.length <= 1) continue;
+			group.sort((a, b) => (Number(b.s.createdAt) || 0) - (Number(a.s.createdAt) || 0));
+			const keep = group.find((x) => normalizeDeviceName(x.s.name)) || group[0];
+			const keepName = normalizeDeviceName(keep.s.name);
+			if (!keepName) continue;
+			for (const entry of group) {
+				if (entry === keep) continue;
+				if (normalizeDeviceName(entry.s.name) !== keepName) continue;
+				entry.s.name = "";
+				persistPut(entry.key, entry.s);
+			}
+		}
+	}
 
 	function live(expiresAt) { return expiresAt === null || expiresAt === undefined || expiresAt > now(); }
 
@@ -194,8 +224,35 @@ export function createLanAccess(opts = {}) {
 		return "";
 	}
 
-	/** 设备标识：同一浏览器 UA 视为同一台设备，用于备注名跨会话沿用。 */
-	function deviceKeyOf(ua) { return sha256Hex(String(ua || "").slice(0, 240)).slice(0, 32); }
+	function readCookieValue(header, name) {
+		const raw = String(header || "");
+		const parts = raw.split(/;\s*/);
+		for (const part of parts) {
+			const eq = part.indexOf("=");
+			if (eq <= 0) continue;
+			if (part.slice(0, eq).trim() !== name) continue;
+			return part.slice(eq + 1).trim();
+		}
+		return "";
+	}
+	/** 设备标识 cookie：随机 32 位十六进制并经 HMAC 签名，用于备注名沿用与同设备重授权替换。 */
+	function newDeviceId() { return crypto.randomBytes(16).toString("hex"); }
+	function deviceCookieOf(id) {
+		const body = `d1.${id}`;
+		return `${deviceCookieName}=${body}.${hmacB64url(secret, body)}`;
+	}
+	function parseDeviceCookie(header) {
+		const value = readCookieValue(header, deviceCookieName);
+		const m = /^d1\.([0-9a-f]{32})\.([A-Za-z0-9_-]{20,128})$/.exec(value);
+		if (!m) return null;
+		const body = `d1.${m[1]}`;
+		if (!safeEqualText(hmacB64url(secret, body), m[2])) return null;
+		return { id: m[1], key: `dev-${m[1]}`, cookie: deviceCookieOf(m[1]) };
+	}
+	function createDevice() {
+		const id = newDeviceId();
+		return { id, key: `dev-${id}`, cookie: deviceCookieOf(id) };
+	}
 
 	function setDeviceNames(next) { deviceNames = normalizeDeviceNames(next); return { ...deviceNames }; }
 	function deviceNamesView() { return { ...deviceNames }; }
@@ -203,6 +260,7 @@ export function createLanAccess(opts = {}) {
 	/**
 	 * 新建手机会话。
 	 * opts.allowPublic=true 时允许公网来源（公开入口经票据授权后使用）；默认仍要求私有/回环来源。
+	 * opts.deviceKey 为浏览器设备标识（dev- 键）；缺省时随机生成，不再按 UA 哈希共用备注名。
 	 */
 	function newSession(ip, ua, sessionOpts = {}) {
 		purge();
@@ -211,16 +269,24 @@ export function createLanAccess(opts = {}) {
 		if (!isPrivateIp(src) && sessionOpts.allowPublic !== true) {
 			return { ok: false, error: { code: "source-not-private", message: "只允许局域网私有地址访问" } };
 		}
+		const deviceKey = isDeviceKey(sessionOpts.deviceKey) ? sessionOpts.deviceKey : `dev-${newDeviceId()}`;
+		// 同一设备重新授权：先撤销该设备旧会话，再创建新会话，避免同设备/同 IP 越堆越多。
+		let replaced = 0;
+		for (const [key, old] of [...sessions]) {
+			if (old.deviceKey !== deviceKey) continue;
+			sessions.delete(key);
+			persistDelete(key);
+			replaced += 1;
+		}
 		if (sessions.size >= settings.maxSessions) return { ok: false, error: { code: "session-limit", message: `已授权 ${sessions.size} 台手机，请先在面板撤销一台` } };
 		const id = b64url(crypto.randomBytes(32));
 		const sessionKey = keyOf(id);
 		const t = now();
 		const uaText = String(ua || "").slice(0, 240);
-		const deviceKey = deviceKeyOf(uaText);
 		const s = { ip: src, ua: uaText, deviceKey, name: deviceNames[deviceKey] || "", createdAt: t, lastSeenAt: t, expiresAt: settings.neverExpire ? null : t + settings.sessionTtlSec * 1000 };
 		sessions.set(sessionKey, s);
 		persistPut(sessionKey, s);
-		return { ok: true, id, sessionId: id, session: s, cookie: cookieOf(id) };
+		return { ok: true, id, sessionId: id, session: s, cookie: cookieOf(id), replaced };
 	}
 
 	/** 生成二维码：token 只返回一次，服务端只存哈希；默认 60 秒过期，新码顶掉旧码。 */
@@ -248,9 +314,9 @@ export function createLanAccess(opts = {}) {
 		if (!live(qr.expiresAt)) { qr = null; return { ok: false, error: { code: "qr-expired", message: "二维码已过期，请在电脑端刷新后再扫" } }; }
 		if (!safeEqualText(sha256Hex(String(token || "")), qr.hash)) return { ok: false, error: { code: "qr-invalid", message: "二维码无效或已被使用" } };
 		qr = null; // 一次一用：验证通过立即作废
-		const made = newSession(ip, ua, { allowPublic: redeemOpts.allowPublic === true });
+		const made = newSession(ip, ua, { allowPublic: redeemOpts.allowPublic === true, deviceKey: redeemOpts.deviceKey });
 		if (!made.ok) return made;
-		return { ok: true, sessionId: made.id, cookie: made.cookie, session: made.session };
+		return { ok: true, sessionId: made.id, cookie: made.cookie, session: made.session, replaced: made.replaced };
 	}
 
 	/** 校验会话 cookie + 来源 IP。返回 { ok, sessionId?, session?, reason? } */
@@ -266,10 +332,41 @@ export function createLanAccess(opts = {}) {
 		if (!src || src !== s.ip) {
 			sessions.delete(key); // 用户口径：换 IP 立即失效，须重新扫码
 			persistDelete(key);
-			return { ok: false, reason: "ip-changed" };
+			return { ok: false, reason: "ip-changed", boundIp: s.ip };
 		}
 		s.lastSeenAt = now();
 		return { ok: true, sessionId: id, session: s };
+	}
+
+	/** 按会话 cookie 找会话（不校验 IP）：供重授权/设备迁移沿用同一设备标识；cookie 本身已签名。 */
+	function findSessionByCookie(cookieHeader) {
+		purge();
+		const id = parseCookie(cookieHeader);
+		if (!id) return null;
+		const key = keyOf(id);
+		const s = sessions.get(key);
+		if (!s) return null;
+		return { sessionId: id, key, session: s };
+	}
+
+	/** 确保会话有 dev- 设备标识；旧 UA 哈希键迁移为新设备键并承接原备注名。 */
+	function ensureSessionDevice(sessionId, cookieHeader) {
+		purge();
+		const raw = String(sessionId || "");
+		const key = sessions.has(raw) ? raw : keyOf(raw);
+		const s = sessions.get(key);
+		if (!s) return null;
+		let changed = false;
+		if (!isDeviceKey(s.deviceKey)) {
+			const incoming = parseDeviceCookie(cookieHeader);
+			s.deviceKey = incoming ? incoming.key : `dev-${newDeviceId()}`;
+			changed = true;
+			const nm = normalizeDeviceName(s.name);
+			if (nm) deviceNames[s.deviceKey] = nm;
+		}
+		if (changed) persistPut(key, s);
+		const deviceId = s.deviceKey.slice(4);
+		return { id: deviceId, key: s.deviceKey, cookie: deviceCookieOf(deviceId), changed, deviceNames: { ...deviceNames } };
 	}
 
 	function listSessions() {
@@ -293,11 +390,18 @@ export function createLanAccess(opts = {}) {
 		const s = sessions.get(key);
 		if (!s) return { ok: false, error: { code: "unknown-session", message: "会话不存在或已过期" } };
 		const clean = normalizeDeviceName(name);
+		const deviceKey = isDeviceKey(s.deviceKey) ? s.deviceKey : `dev-${newDeviceId()}`;
+		s.deviceKey = deviceKey;
 		s.name = clean;
-		if (clean) deviceNames[s.deviceKey] = clean;
-		else delete deviceNames[s.deviceKey];
+		if (clean) deviceNames[deviceKey] = clean;
+		else delete deviceNames[deviceKey];
+		for (const [otherKey, other] of sessions) {
+			if (otherKey === key || other.deviceKey !== deviceKey) continue;
+			other.name = clean;
+			persistPut(otherKey, other);
+		}
 		persistPut(key, s);
-		return { ok: true, name: clean, deviceNames: { ...deviceNames } };
+		return { ok: true, name: clean, deviceNames: { ...deviceNames }, deviceKey };
 	}
 	function revoke(id) {
 		if (id === "all") { sessions.clear(); persistClear(); return { ok: true, revoked: "all" }; }
@@ -322,11 +426,12 @@ export function createLanAccess(opts = {}) {
 		const rec = tickets.get(hash);
 		if (!rec || rec.expiresAt <= now()) return { ok: false, error: { code: "ticket-invalid", message: "跳转票据无效或已过期" } };
 		tickets.delete(hash);
-		return newSession(ip, ua, { allowPublic: redeemOpts.allowPublic === true });
+		return newSession(ip, ua, { allowPublic: redeemOpts.allowPublic === true, deviceKey: redeemOpts.deviceKey });
 	}
 
 	return {
 		cookieName,
+		deviceCookieName,
 		settingsView,
 		setSettings,
 		setDeviceNames,
@@ -342,6 +447,12 @@ export function createLanAccess(opts = {}) {
 		issueTicket,
 		redeemTicket,
 		cookieOf,
+		deviceCookieOf,
+		parseDeviceCookie,
+		createDevice,
+		findSessionByCookie,
+		ensureSessionDevice,
 		_parseCookie: parseCookie,
+		_parseDeviceCookie: parseDeviceCookie,
 	};
 }
