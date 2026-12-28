@@ -1851,7 +1851,7 @@ export async function apply(ctx) {
 			ctxKey: _ledgerCtxKey,
 			cardId: _ledgerCardId,
 			kind: "ledger",
-			priority: 3, foldable: settings.defaultCollapsed === true, family: "ledger",
+			priority: 3, foldable: settings.defaultCollapsed === true, defaultCollapsed: settings.defaultCollapsed === true, family: "ledger",
 			rev: Number.isInteger(t) ? t : Date.now(),
 			title: `回合 #${t} · 会话费用`,
 			subtitle: `会话 ${sid.slice(8, 16)} · ${tierNote}${hit !== null ? ` · 命中 ${hit}%` : ""}`,

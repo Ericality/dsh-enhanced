@@ -1,4 +1,15 @@
 # 更新日志
+## 0.14.0（2026-12-28，dsh 0.4 适配）
+
+- 0.4 兼容：`data/official-event-types.json` 以 0.4.0-rc.1 源码 `known-event-types.ts` 重生成（66 类，新增 `environment/change`/`workspace-root/change`/`team/mode`/`action-cards/decision`）；生成脚本 `tools/extract-official-event-types.mjs`（支持 TS 源码，输出不含本机绝对路径）。
+- 行规则：四项 0.4 新事件入「已知非行清单」（`KNOWN_NON_ROW_EVENT_TYPES`，依据见 `lib/store.js` 注释：chat 面 0 定义/0 引用），不建行、不计 `unknownRowTypes`。
+- `isCompactionCheckpointEvent` 改判 `source.kind === "compact-checkpoint"`（0.4 实际形态，`compaction/src/types.ts:19`），保留旧 `plugin/compact` 兼容。
+- 117 交互修正（VM 实测 D2）：`defaultCollapsed:true` 卡首击不展开（旧 toggle 初态取 `map===true`，首击写 true 仍折叠）→ toggle 改为按当前有效折叠态取反，首击即展开、再击折叠。
+- 117：`lib/client.js` 新增 `nbInitialCollapsed(banner, kind)`；卡片初始折叠态优先读数据自声明 `defaultCollapsed`（boolean），缺省回落旧 kind 规则（ledger/costs 折叠）；`foldable` 仍只表示折叠族资格，二者正交。
+- 详情页配置项下线：不再注册 `plugins.bundle.config`；左栏页与入口开关原分工不变（配置统一在左栏页）。
+- 判据：`node --check lib/*.js` 通过；`probes/dsh04-compat-test.mjs` 26/0；既有 `row-geometry-test.mjs` 24/0、`session-id-resolution-test.mjs` 16/0、`pinned-client-test.mjs` 110/0（版本断言同步 0.14.0）。
+- 未核：0.4 真宿主 VM/生产几何与事件渲染（R2/R3/R4/R5）；`environment/change` 实跑后 `unknownRowTypes` 读数。证据 `evidence/2026-12-28-dsh-0.4推荐批适配/p1/banner-notify/README.md`。
+
 ## 0.13.0 置顶表面（pinned）+ 类型注册表消费（2026-12-22，方案 B · 遗留 307）：① 服务端 `notice/list` 支持 `want.types`（回包追加 `types` = banner-kit 类型注册表快照；旧客户端不请求 ⇒ 回包逐字不变），登记 `noticeState.capabilities={pinned:true,types:true}` 与 `clientSupportsPinned(sessionId)`（仅请求过 `want.types` 的会话为真）；② 客户端按注册表渲染：`NB_TYPES` 由注册表下发，卡片色板/徽章/图标/渲染器改走 descriptor（`PALETTE/ICONS/BADGES` 仅作旧服务端无 types 时的回落）；`data-notice-palette` 驱动浅色主题 CSS（不再逐族硬编码 `data-family` 浅色规则）；新增 `install` kind 与 `InstallPanel`（取消安装/失效探测，RPC `/graceful-install`）；③ 新增 pinned 置顶层（`shell.overlay`，标题栏下方、对齐聊天列、按卡高留白）：restart 与 graceful-install 两类卡从会话流拆出（`storeState.pinnedKeys`，不占锚点/回合桶/尾锚），终态立即隐藏并保留历史；**error（退出失败）按用户 2026-12-22 裁定保留显示**，pinned 下按 `/graceful-restart status` 的 `last.phase==="error"` 判活，手动重启/刷新后自动消失；pinned 僵尸核对相位扩至 `exiting`/`awaiting-restart`（flow 保持旧集合）；④ 兼容：旧服务端（无 types）⇒ 旧行为/旧表/无 pinned；旧客户端（不请求 types）⇒ restart 照旧 flow、install 卡由 GR 门控不发；`dsh-notice-legacy-render=1` 回退位请求形状不变。离线判据 `probes/pinned-client-test.mjs` + 5 个既有回归。
 
 ## 0.12.6 首回合横幅不显示修复（2026-12-21，任务 #464）：`currentSessionId` 新增 ⓪ 宿主当前会话根 `[data-conversation-session]`（0.3.0 ConversationRoot）作主源——首回合进行中时 turn-tail 未挂载、`sessions.list` 已无 `current`、`scopeOf(pluginCtx)` 取不到，旧三级全落空 ⇒ `session-id-unavailable` ⇒ `notice/list` 0 次 ⇒ 优雅重启等活卡不显示；现 p0 命中即取数。诊断计数增 `p0`；无 UI 结构/样式变化。

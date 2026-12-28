@@ -8,7 +8,7 @@ Balance and cost dashboards for DSH sessions.
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-balance@0.2.31
+dsh plugin --profile web add @ericality/dsh-balance@0.2.32
 ```
 
 依赖自动安装：本包依赖的共享库与运行期库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例。横幅卡片由 `@ericality/dsh-notice-banner` 渲染。
@@ -21,7 +21,7 @@ dsh plugin --profile web add @ericality/dsh-balance@0.2.31
 - 余额低于设置阈值时，在结果中附加提醒行。
 - 价格按官方定价页解析并缓存，按北京时间区分高峰与低谷；取价失败时回退到上一次缓存或内置价目。
 - 结果以横幅卡片返回，不占用模型上下文。
-- 支持在 设置 > 本地插件 中的配置卡调整阈值、缓存时长与子 agent 开关，保存后下一次命令即生效。
+- 支持在左栏「余额与费用看板」页调整阈值、缓存时长与子 agent 开关（详情页配置项 2026-12-28 起下线），保存后下一次命令即生效。
 - 可选在左栏显示独立入口，默认关闭，可在配置卡开启。
 
 ## 配置
@@ -41,7 +41,7 @@ dsh plugin --profile web add @ericality/dsh-balance@0.2.31
 
 ## 兼容性
 
-- DSH 宿主：`^0.2.2-rc.1`。
+- DSH 宿主：`^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1`。
 - `@ericality/dsh-host-compat`：`>=0.1.1 <0.2.0`。
 - Node.js：`>=24.9.0`。
 - 含 Web 客户端 bundle。

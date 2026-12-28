@@ -1,4 +1,5 @@
 # @ericality/dsh-cost-ledger
+> 2026-12-28（v0.7.3）：适配 dsh 0.4；左栏插件页配置项已下线（配置统一在左栏插件页）；含 117 `defaultCollapsed` 与 notice-banner 对齐。
 
 Per-session cost ledger for DSH sessions.
 会话费用账本：回合结束自动记账，每回合一张可折叠明细卡，历史按会话独立保存。

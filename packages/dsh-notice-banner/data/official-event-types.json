@@ -1,11 +1,12 @@
 {
  "v": 1,
- "version": "0.2.2-rc.1",
+ "version": "0.4.0-rc.1",
  "source": "@deepseek-ai/dsh-session/lib/types/known-event-types.js",
- "sourceSha256": "f2adf39f26ecf7cc84bceaef1dcf8210395a13aa02e16828df1038a27a404edd",
- "generatedAt": "2026-11-18T23:50:28.466Z",
- "count": 62,
+ "sourceSha256": "0d6b7dc98b56cd59a97562ae11d77fa59fce95a644337351dbdf81f4c1c252c8",
+ "generatedAt": "2026-12-28T13:17:03.655Z",
+ "count": 66,
  "types": [
+  "action-cards/decision",
   "agent-preset/selected",
   "agent/inbox/spliced",
   "approval/asked",
@@ -21,6 +22,7 @@
   "compaction/summary",
   "deliverables/presented",
   "developer/message",
+  "environment/change",
   "feedback/message-delete",
   "feedback/message-put",
   "feedback/record",
@@ -52,6 +54,7 @@
   "team/member",
   "team/message/delivered",
   "team/message/queued",
+  "team/mode",
   "team/task",
   "todo/write",
   "tool-workflow/agent-end",
@@ -67,6 +70,7 @@
   "user/message",
   "web/deepseek-search-llm-request",
   "working-directory/change",
+  "workspace-root/change",
   "workspace/changes"
  ]
 }

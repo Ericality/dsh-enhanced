@@ -1306,17 +1306,7 @@ window.__ModuleLoader__.load({
 			ctx.slots.inject("main", function () {
 				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: cardInjected }, PanelPage);
 			});
-			try {
-				ctx.slots.inject("plugins.bundle.config", function () {
-					return ctx.slots.register({
-						name: "plugins.bundle.config",
-						key: BUNDLE_ID,
-						locale: NS,
-						inject: cardInjected
-					}, FileservePageWithEntry);
-				});
-			} catch { /* 插件页槽不可用 ⇒ 仅工具/路由可用 */ }
-
+			// 详情页配置项下线（2026-12-28）：不注册 plugins.bundle.config；左栏页与入口开关保留。
 			try {
 				ctx.slots.inject("tool.call.toolview", function () {
 					return ctx.slots.register({

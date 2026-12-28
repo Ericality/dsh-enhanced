@@ -1,5 +1,17 @@
 # 更新日志
 
+## [0.1.55] - 2026-12-28
+
+### 新增（0.4 推荐批精选：原生槽迁移；仅客户端，服务端仅版本常量）
+
+- **`plugins.bundle.settings`**：在 0.4 每个 `@ericality/` 与 `@local/` bundle 的「设置」tab 渲染「宿主适配层」段：该包左侧栏入口开关（读/写各包自己的 sidebarEntry 登记，与左栏页汇总条同源）、适配状态徽标、打开宿主适配层按钮。非自研 subject 返回 null；无登记项且无状态行返回 null。
+- **`plugins.detail.badge`**：bundle/row 详情页标题旁显示宿主适配状态（OK / DEGRADED / BLOCKED / 无需适配 / 未适配 / 未加载），按包名/行 id 归并状态行取最差状态。
+- **`pluginNavigation.openBundle` 深链**：左栏「已接入插件」清单行新增「详情」按钮；设置段「打开宿主适配层」同用该深链。0.3 无该服务时按钮不显示。
+- VM 冒烟修正（D1）：设置 tab 段查 `sidebarEntryRegistry` 时，部分消费包登记 id 为短名（`dsh-preset-studio` / `dsh-guard` / `dsh-line-guard`），原只按完整包名 `@ericality/dsh-*` 查 ⇒ 这三包「左侧栏入口」行不渲染；现完整名查不到时按短名兜底。
+- 保留 0.1.51 详情页配置段隐藏 CSS 作为未升级旧包的过渡兜底；保留 0.1.50 详情段隔离；不改探测逻辑、能力键、seam、RPC 载荷与数据面，不新增轮询。
+- 兼容：0.3 无 `plugins.bundle.settings` / `plugins.detail.badge` / `pluginNavigation` ⇒ `slots.inject` 回调不触发或按钮隐藏，行为与 0.1.54 一致。0.4 未实机，待本批 VM 验证。
+- 验证：`node --check` lib/client.js、lib/index.js 通过；`scripts/host-compat-state-sqlite-test.mjs` 25/0；`scripts/host-compat-envelope-details-test.mjs` PASS；`scripts/host-compat-selftest.mjs` 与 0.1.54 基线同数（既有硬编码枚举/环境红，未新增本批红项）。
+
 ## [0.1.54] - 2026-12-28
 
 ### 兼容（官方 dsh 0.4.0-rc.1，仅兼容声明与版本匹配，无新功能、无数据面变化）

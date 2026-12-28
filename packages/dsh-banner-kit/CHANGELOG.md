@@ -1,4 +1,8 @@
 # 更新日志
+## 0.1.10 字段登记 defaultCollapsed（2026-12-28，117 跨包）：`lib/fields.js` 增 L2 可选键 `defaultCollapsed`（boolean，写入方 cost-ledger/sessions-cost），`OPTIONAL_KEYS` 同步、`validateEntry` 校验 boolean；供 117 渲染契约 `nbInitialCollapsed` 使用（与 `foldable` 正交）；旧卡/旧写入方零影响，0.4 兼容批消费方见 cost-ledger 0.7.3 / sessions-cost 0.3.32。
+
+## 0.1.9 dsh 0.4 兼容（2026-12-28）：engines.dsh / peerDependencies / dshCompat.host 追加 `^0.4.0-rc.1`，cordis 追加 `~4.3.0`（保留原范围）；仅声明与 README/手册同步，无代码、导出与行为变化；消费方回归见各消费包。
+
 
 本文件记录 @ericality/dsh-banner-kit 的版本变更；格式参考 Keep a Changelog，版本号遵循语义化版本。
 ## 0.1.8 文档修正（2026-12-22）：README 安装命令版本号由误留的 0.1.1 更正为 0.1.8；兼容性声明补全为 DSH 宿主 `^0.2.2-rc.1 || ^0.3.0-rc.1`（与 engines/peerDependencies 双口径一致）。无代码、行为、导出与依赖变化；0.1.7 的功能与判据不变（注册表单测 27/27）。

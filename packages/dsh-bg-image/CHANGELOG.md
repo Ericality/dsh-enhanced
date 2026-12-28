@@ -1,4 +1,11 @@
 # 更新日志
+## 8.1.28（2026-12-28，dsh 0.4 适配）
+
+- R1 锚点：`lib/client.js` 新增 `findComposerSeat()` / `findViewArea()`，优先 0.4 语义锚点 `[data-composer-seat]` / `[data-conversation-scroll]`，跨哈希回落 `_composerSeat` / `_viewArea` 类后缀，最后回落旧哈希 `.wSkVaW_composerSeat` / `.wSkVaW_viewArea`；三处调用（`layoutCredit` 两处、`attachCreditObserver` 一处）全部改走 helper；`ensureHostCanvas` 既有 `[class$='_frame']` 兜底保留。
+- 详情页配置项下线：不再注册 `plugins.bundle.config`；左栏页与入口开关原分工不变。
+- 判据：`node --check lib/*.js`；`probes/bg-image-anchor-test.mjs` 14/0（语义优先/跨哈希回落/旧哈希兜底/无裸旧选择器/左栏页在）；`probes/wallpaper-path-test.mjs` 15/15。
+- 未核：0.4 VM/真浏览器壁纸与正文 `paddingBottom` 预留实测；`data-conversation-scroll` 与旧 `.wSkVaW_viewArea` 几何等价性；macOS/Windows 未核。
+
 ## 8.1.27 跨平台相对路径修复（2026-12-23）：修复 Windows 下子目录壁纸的列表/黑名单/收藏夹/自定义列表失配——`lib/wallpaper.js` 的 `collectImages`、`getFolderWallpaper` 与 `/wallpaper-list` 原直接产出 `path.relative` 结果（Windows 为 `2022\2022-01\a.jpg`），而列表/黑名单/收藏夹经 `normRelPath` 统一存 `/`，`selectPool` 的 `set.has`/`black.has` 永不命中，导致黑名单失效、收藏夹/自定义列表为空后回落全库随机、`folderCache.name === rel` 删除缓存失配。现新增 `toPosixRel(rel, sep = path.sep)`（可注入 sep 供离线测试模拟 Windows），三个相对路径产出点统一转 POSIX `/`；`selectPool` 对文件键与列表/黑名单两侧同样归一后比较。不改列表文件格式/配置键/RPC/UI；`normRelPath` 仍是唯一路径安全校验入口。探针 `probes/wallpaper-path-test.mjs`（15 项，含 helper 注入 sep、selectPool 对撞、真实目录 listImages/getFolderWallpaper）；旧码 8.1.26 负控 6/15（9 FAIL），本版正控 15/15。Windows 真机列表/黑名单/收藏夹复验待 DeskTopSHA 回执。
 
 ## 8.1.26 关闭整页强调色底（2026-12-16）：内核 `--pp-l0` 深浅默认改为 0%（页面整块强调色遮罩关闭，透出壁纸/宿主底）；卡片/输入框描边、行底、界面透明度不变；功能、配置键、RPC 不变。

@@ -1,4 +1,13 @@
 # 更新日志
+## 0.3.32（2026-12-28，dsh 0.4 适配）
+
+- 117：costs 卡 payload 新增 additive 字段 `defaultCollapsed: settings.defaultCollapsed === true`；保留 `foldable: false`（不参与折叠族）；此前 `defaultCollapsed` 配置未落到渲染面。
+- 与 notice-banner 0.14.0 `nbInitialCollapsed` 对齐；**跨包依赖已补**：`dsh-banner-kit` 0.1.10 已登记 `defaultCollapsed` 字段（见 cost-ledger 同批说明与 banner-kit 探针）。
+- 详情页配置项下线：不再注册 `plugins.bundle.config`；左栏页与入口开关原分工不变。
+- 0.4 兼容回归：`assistant/message` 等事件 0.4 同；0.4 compaction 检查点不影响 usage（待 VM 复核）。
+- 判据：`node --check lib/*.js`；`probes/default-collapsed-117-test.mjs` 4/0。
+- 未核：0.4 VM 统计读数/横幅/配置页；banner-kit 联动。
+
 ## 0.3.31 关闭整页强调色底（2026-12-16）：内核 `--pp-l0` 深浅默认改为 0%（页面整块强调色遮罩关闭，透出壁纸/宿主底）；卡片/输入框描边、行底、界面透明度不变；功能、配置键、RPC 不变。
 
 ## 0.3.30 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；包内版本常量与 package.json 对齐；无功能、UI 与默认值变化。

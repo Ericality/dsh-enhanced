@@ -38,6 +38,7 @@ export const FIELDS = Object.freeze([
 	{ key: "text", layer: "L1", type: "string", required: true, status: "active", writers: "kit 兜底链", note: "契约级单行文本；有 title 时勿重复写 text，禁新增同义别名" },
 	// ---- L2 写入约定（emit 闸门）----
 	{ key: "family", layer: "L2", type: "string(enum)", required: true, status: "active", writers: "8 写入方", note: "why：图标/徽章/色板/历史色按家族取，kind 只留渲染特型；新 kind 复用已有 family，新增家族须登记；缺则 emit 拒收，老卡回落 kind" },
+	{ key: "defaultCollapsed", layer: "L2", type: "boolean", required: false, status: "active", writers: "cost-ledger/sessions-cost", note: "why：117 折叠族卡初始折叠态由数据自声明，渲染侧 nbInitialCollapsed 优先读它、缺省回落旧 kind 规则；与 foldable（折叠族资格）正交，0.4 兼容批新增" },
 	{ key: "foldable", layer: "L2", type: "boolean", required: true, status: "active", writers: "8 写入方", note: "why：折叠族资格由数据自声明，替代 NS_CMD_KINDS；form=bubble 与带 commandId 必须 false（emit 强制）；老卡回落旧规则" },
 	{ key: "priority", layer: "L2", type: "number(0..3)", required: true, status: "active", writers: "8 写入方", note: "why：合成卡代表卡按优先级选，替代 NS_ALERT_KINDS／nsPriOf 的 kind 分支；0 告警/1 状态/2 通知适配/3 其余；老卡回落旧规则" },
 	{ key: "anchorLevel", layer: "L2", type: "enum row|session|global", required: true, status: "active", writers: "8 写入方", note: "落位级别；row 必须带位置键（anchorSeq/turn/commandId），用 ANCHOR_LEVEL 常量" },

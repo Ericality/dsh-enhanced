@@ -2,7 +2,7 @@
 
 SQLite 共享存储 helper（纯库，非插件）：统一打开、KV 与表两类面、迁移、备份/校验与降级回报。
 
-安装（随消费方自动带入，不单独 add）：`dsh plugin --profile web add @ericality/dsh-sqlite-store@0.1.1`
+安装（随消费方自动带入，不单独 add）：`dsh plugin --profile web add @ericality/dsh-sqlite-store@0.1.2`
 
 ## 用法
 

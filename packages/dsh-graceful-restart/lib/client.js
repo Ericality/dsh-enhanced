@@ -6,8 +6,8 @@ window.__ModuleLoader__.load({
 		var React = require("react");
 		var { createSnapshotStore } = require("@deepseek-ai/dsh-client-store");
 
-		// 插件详情页配置卡：注册 plugins.bundle.config（view page）。
-		// 页面负责标题、图标与面包屑；本组件只画表单主体 + 自带保存与恢复默认。
+		// 0.7.2（dsh 0.4 适配）：插件详情页配置卡下线 —— 不再注册 plugins.bundle.config；
+		// 配置表单只由左侧栏「优雅重启」页（sidebar.panellist + main）承载，入口开关留在页内。
 		// 读写走自有 RPC /api/graceful-restart/config/get|set|reset，配置由宿主侧落
 		// plugin-data/graceful-restart/settings.json（schemaVersion 1），下一次命令/回合现读生效。
 
@@ -581,8 +581,8 @@ window.__ModuleLoader__.load({
 		var PANEL_ORDER = 70;
 		var PANEL_NS = NS + "-panel";
 		var PANEL_DICT = {
-			zh: { "page.title": "优雅重启", "page.sub": "等全部会话与子 agent 空闲后重启，不打断进行中的回合；并含优雅安装 P1（/graceful-install，说明见下）；本页与插件页本插件配置段同源", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，可从插件页本插件配置段重新打开；关闭的入口收进左侧栏「更多」菜单", "entry.menu": "优雅重启 / 优雅安装" },
-			en: { "page.title": "Graceful restart", "page.sub": "Restarts after every session and subagent goes idle; also includes graceful install P1 (/graceful-install, see below); same source as this plugin's config section", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry; reopen it from this plugin's config section. Hidden entries move into the sidebar More menu", "entry.menu": "Graceful restart / install" }
+			zh: { "page.title": "优雅重启", "page.sub": "等全部会话与子 agent 空闲后重启，不打断进行中的回合；并含优雅安装 P1（/graceful-install，说明见下）", "entry.label": "在左侧栏显示入口", "entry.desc": "关闭后左栏不显示本页入口，入口收进左侧栏「更多」菜单，可从那里重新打开", "entry.menu": "优雅重启 / 优雅安装" },
+			en: { "page.title": "Graceful restart", "page.sub": "Restarts after every session and subagent goes idle; also includes graceful install P1 (/graceful-install, see below)", "entry.label": "Show entry in left sidebar", "entry.desc": "When off, the left sidebar hides this page entry and moves it into the sidebar More menu; reopen it there", "entry.menu": "Graceful restart / install" }
 		};
 		var PP_CSS = [
 			"/* @ui-kernel:page:begin */",
@@ -802,9 +802,11 @@ window.__ModuleLoader__.load({
 		}
 		var triggerPrim = null;
 		try { triggerPrim = require("@deepseek-ai/dsh-client-ui-primitives"); } catch (e) { triggerPrim = null; }
+		// 0.7.2：图标表对齐 0.4 宿主 TurnTriggerNodeView.TRIGGER_ICONS（team/subagent→Agents、job→Terminal、github→Branch、webhook→Globe）。
+		var TRIGGER_ICON_MAP = { continue: "IconPlayOutlineRegular", request: "IconContextInjectionOutlineRegular", goal: "IconGoalOutlineRegular", agent: "IconPaperPlaneOutlineRegular", team: "IconAgentsOutlineRegular", subagent: "IconAgentsOutlineRegular", webhook: "IconGlobeOutlineRegular", github: "IconBranchOutlineRegular", schedule: "IconClockOutlineRegular", job: "IconTerminalOutlineRegular", plugin: "IconCordisPluginOutlineRegular" };
+		function triggerIconName(name) { return TRIGGER_ICON_MAP[name] || TRIGGER_ICON_MAP.request; }
 		function triggerIcon(name) {
-			var map = { continue: "IconPlayOutlineRegular", request: "IconContextInjectionOutlineRegular", goal: "IconGoalOutlineRegular", agent: "IconPaperPlaneOutlineRegular", team: "IconAgentPresetOutlineRegular", subagent: "IconUsersOutlineRegular", webhook: "IconGlobeOutlineRegular", github: "IconBranchOutlineRegular", schedule: "IconClockOutlineRegular", job: "IconQueueOutlineRegular", plugin: "IconCordisPluginOutlineRegular" };
-			var compName = map[name] || map.request;
+			var compName = triggerIconName(name);
 			if (triggerPrim && triggerPrim[compName]) return React.createElement(triggerPrim[compName], { size: 14 });
 			return React.createElement("span", { style: { fontSize: 12, lineHeight: 1 } }, name === "continue" ? "↻" : "•");
 		}
@@ -826,7 +828,7 @@ window.__ModuleLoader__.load({
 				var key = r === "completed" ? "t.subagent.completed" : r === "aborted" ? "t.subagent.aborted" : r === "error" ? "t.subagent.error" : r === "max-tokens" ? "t.subagent.maxTokens" : r === "refusal" ? "t.subagent.refusal" : r ? "t.subagent.unknown" : "t.subagent";
 				return { title: key, icon: "subagent" };
 			}
-			case "webhook": return { title: source.provider === "github" ? "t.github" : "t.webhook", icon: source.provider === "github" ? "webhook" : "webhook" };
+			case "webhook": return { title: source.provider === "github" ? "t.github" : "t.webhook", icon: source.provider === "github" ? "github" : "webhook" };
 			case "schedule": return { title: "t.schedule", icon: "schedule" };
 			case "tool-jobs": return { title: "t.job", icon: "job" };
 			case "cordis-host-runner": return { title: "t.plugin", icon: "plugin" };
@@ -843,19 +845,23 @@ window.__ModuleLoader__.load({
 			var openState = React.useState(false);
 			var open = openState[0], setOpen = openState[1];
 			if (details.compact) {
-				return React.createElement("div", { className: "gr-tt-continuation", "data-gr-trigger": "compact" },
+				return React.createElement("div", { className: "gr-tt-continuation", "data-gr-trigger": "compact", "data-generation-continuation": "" },
 					React.createElement("span", { className: "gr-tt-icon" }, triggerIcon(details.icon)),
 					React.createElement("span", null, t(details.title)));
 			}
 			var date = new Date(typeof data.time === "number" ? data.time : Date.now());
+			var now = new Date();
 			var hh = String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+			// 与宿主 formatMessageClock 同口径：同日 HH:mm；跨日补日期（GR 无 clock 字典，取中性 ISO 日期）。
+			var sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+			var timeText = sameDay ? hh : (date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0") + " " + hh);
 			var bodyId = "gr-tt-body-" + String(node.key || Math.random());
 			return React.createElement("section", { className: "gr-tt-root" + (details.restart ? " gr-tt-restart" : ""), "data-turn-trigger": "", "data-gr-trigger": details.restart ? "restart" : "native" },
 				React.createElement("button", { className: "gr-tt-header", type: "button", "aria-expanded": open, "aria-controls": bodyId, onClick: function () { setOpen(!open); } },
 					React.createElement("span", { className: "gr-tt-icon" }, triggerIcon(details.icon)),
 					React.createElement("span", { className: "gr-tt-title" }, t(details.title)),
 					details.restart ? React.createElement("span", { className: "gr-tt-badge" }, "断点续跑") : null,
-					React.createElement("time", { className: "gr-tt-time", dateTime: date.toISOString() }, hh),
+					React.createElement("time", { className: "gr-tt-time", dateTime: date.toISOString() }, timeText),
 					React.createElement(TRIGGER_CHEV, { size: 12, className: open ? "gr-tt-open" : "gr-tt-chev" })),
 				open ? React.createElement("div", { id: bodyId, className: "gr-tt-body" },
 					React.createElement("p", { className: "gr-tt-explain" }, t("t.explanation")),
@@ -896,9 +902,9 @@ window.__ModuleLoader__.load({
 				"t.subagent.completed": "子智能体已完成任务", "t.subagent.aborted": "子智能体任务已停止",
 				"t.subagent.error": "子智能体执行失败", "t.subagent.maxTokens": "子智能体已达 token 上限",
 				"t.subagent.refusal": "子智能体拒绝执行", "t.subagent.unknown": "子智能体异常结束",
-				"github": "收到 GitHub 事件", "t.webhook": "收到外部事件", "t.schedule": "自动化任务",
+				"t.github": "收到 GitHub 事件", "t.webhook": "收到外部事件", "t.schedule": "自动化任务",
 				"t.job": "后台任务状态更新", "t.plugin": "插件状态更新",
-				"t.explanation": "这条通知触发了本轮回复。", "t.continuation": "已继续执行"
+				"t.explanation": "这条通知触发了本轮回复。", "t.continuation": "已请求继续生成"
 			},
 			en: {
 				"t.restart": "Service restarted · resumed", "t.request": "Execution requested", "t.goal": "Continuing goal",
@@ -906,9 +912,9 @@ window.__ModuleLoader__.load({
 				"t.subagent.completed": "Subagent run completed", "t.subagent.aborted": "Subagent run stopped",
 				"t.subagent.error": "Subagent run failed", "t.subagent.maxTokens": "Subagent reached the token limit",
 				"t.subagent.refusal": "Subagent declined the task", "t.subagent.unknown": "Subagent run ended unexpectedly",
-				"github": "GitHub event received", "t.webhook": "External event received", "t.schedule": "Scheduled task",
-				"t.job": "Background task status", "t.plugin": "Plugin status update",
-				"t.explanation": "This notice started this reply.", "t.continuation": "Resumed"
+				"t.github": "GitHub event received", "t.webhook": "External event received", "t.schedule": "Automation task",
+				"t.job": "Background task updated", "t.plugin": "Plugin status updated",
+				"t.explanation": "This notification triggered this response.", "t.continuation": "Requested to continue generation"
 			}
 		};
 
@@ -993,6 +999,10 @@ window.__ModuleLoader__.load({
 				"desc.timedout": "重启确认只有在明确选择后才会执行；超时仅自动取消。超时时长可在优雅重启插件的设置卡里配置（1 到 120 分钟）。",
 				"desc.error": "宿主未能自动退出；请手动重启容器或应用。",
 				"desc.invalid": "该排程在重启前未执行，已随进程重启作废；如仍需重启请重新发起。",
+				"jobs.summary": "立即重启将打断 {total} 个运行中作业（attached {attached} / detached {detached}）；选择等待重启会等其自然结束。",
+				"jobs.item": "[{mode}] {kind} {id}{label}（{status}{owner}）",
+				"jobs.label": "：{label}", "jobs.owner": "；会话 {id}",
+				"jobs.more": "另有 {rest} 个作业未列出",
 				"facts.confirm": "请选择重启方式 · 未选择不会重启 · 剩余 {time} 自动取消",
 				"facts.confirm-force": "强制重启待确认 · 不确认不执行 · 剩余 {time} 自动取消",
 				"facts.scheduled": "等待所有会话空闲 · {n} 个会话活跃 · 剩余 {time}",
@@ -1062,6 +1072,10 @@ window.__ModuleLoader__.load({
 				"desc.timedout": "A restart only runs after an explicit choice; timeout only cancels. The timeout is configurable in the plugin settings card (1–120 minutes).",
 				"desc.error": "The host failed to exit automatically; restart the container or app manually.",
 				"desc.invalid": "This schedule never ran and is void after the process restart; start a new restart if still needed.",
+				"jobs.summary": "Restart now interrupts {total} running jobs (attached {attached} / detached {detached}); Wait lets them finish first.",
+				"jobs.item": "[{mode}] {kind} {id}{label} ({status}{owner})",
+				"jobs.label": ": {label}", "jobs.owner": "; session {id}",
+				"jobs.more": "{rest} more jobs not listed",
 				"facts.confirm": "Choose how to restart · nothing runs without a choice · auto-cancels in {time}",
 				"facts.confirm-force": "Force restart needs confirmation · nothing runs without it · auto-cancels in {time}",
 				"facts.scheduled": "Waiting for all sessions · {n} active · {time} left",
@@ -1143,6 +1157,8 @@ window.__ModuleLoader__.load({
 			".gr-fb-kv{display:block;margin:0 0 3px}",
 			".gr-fb-kv em{font-style:normal;color:var(--dsw-alias-label-tertiary,light-dark(#8b9096,#9aa0a6));margin-right:5px}",
 			".gr-fb-desc{margin:4px 0 0}",
+			".gr-fb-jobs{margin:5px 0 0;padding:5px 7px;border:1px solid var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33));border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,light-dark(#ffffff,#1b1d21)) 60%,transparent);font-size:11.5px;line-height:17px;color:var(--dsw-alias-label-secondary,light-dark(#61666b,#cfd3d6));overflow-wrap:anywhere}",
+			".gr-fb-job{display:block}",
 			".gr-fb-note{margin:5px 0 0;font-size:11.5px;color:var(--dsw-alias-label-tertiary,light-dark(#8b9096,#9aa0a6))}",
 			".gr-fb-err{margin:6px 0 0;font-size:11.5px;color:var(--dsw-alias-state-error-primary,light-dark(#d64545,#f87171))}",
 			".gr-fb-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--dsw-alias-border-l2,light-dark(#e5e7eb,#2a2d33));min-width:0}",
@@ -1356,6 +1372,10 @@ window.__ModuleLoader__.load({
 			if (vars) Object.keys(vars).forEach(function (k) { out = out.split("{" + k + "}").join(String(vars[k])); });
 			return out;
 		}
+		function fbClip(value, max) {
+			var s = String(value == null ? "" : value);
+			return s.length > max ? s.slice(0, Math.max(0, max - 1)) + "…" : s;
+		}
 
 		function FallbackBanner(props) {
 			var t = props && typeof props.t === "function" ? props.t : function (k) { return k; };
@@ -1563,6 +1583,24 @@ window.__ModuleLoader__.load({
 				geoStyle = { top: Math.round(geo.top + 8) + "px", left: Math.round(left) + "px", width: Math.round(w) + "px" };
 			}
 			var reason = src && src.reason ? String(src.reason) : "";
+			// 0.4 jobs 清单：仅确认/强制确认卡且 status.interruptedJobs 非空时展示；无作业/旧服务端不产出空块（负控）。
+			var jobLines = [];
+			var jobRoster = (!lastUsed && value && value.interruptedJobs && typeof value.interruptedJobs === "object") ? value.interruptedJobs : null;
+			if (jobRoster && (phase === "confirm" || phase === "confirm-force")) {
+				var jAttached = Array.isArray(jobRoster.attached) ? jobRoster.attached : [];
+				var jDetached = Array.isArray(jobRoster.detached) ? jobRoster.detached : [];
+				var jAll = jAttached.concat(jDetached);
+				if (jAll.length > 0) {
+					jobLines.push(fbFill(t("jobs.summary"), { total: jAll.length, attached: jAttached.length, detached: jDetached.length }));
+					for (var ji = 0; ji < jAll.length && ji < 5; ji++) {
+						var jj = jAll[ji] && typeof jAll[ji] === "object" ? jAll[ji] : {};
+						var jLabel = jj.label ? fbFill(t("jobs.label"), { label: fbClip(jj.label, 64) }) : "";
+						var jOwner = jj.owner ? fbFill(t("jobs.owner"), { id: fbClip(jj.owner, 12) }) : "";
+						jobLines.push(fbFill(t("jobs.item"), { mode: jj.attached === true ? "attached" : "detached", kind: fbClip(jj.kind || "job", 24), id: fbClip(jj.id || "?", 32), label: jLabel, status: fbClip(jj.status || "running", 16), owner: jOwner }));
+					}
+					if (jAll.length > 5) jobLines.push(fbFill(t("jobs.more"), { rest: jAll.length - 5 }));
+				}
+			}
 			var remainAttr = remain != null ? String(remain) : (quiet != null ? String(quiet) : "");
 			return React.createElement("div", {
 				className: "gr-fb-pos", style: geoStyle, "data-gr-fb": "1", "data-gr-fb-phase": phase,
@@ -1584,6 +1622,7 @@ window.__ModuleLoader__.load({
 						reason ? React.createElement("div", { className: "gr-fb-kv", key: "r" }, [React.createElement("em", { key: "l" }, t("field.reason")), React.createElement("span", { key: "v" }, reason)]) : null,
 						React.createElement("div", { className: "gr-fb-kv", key: "s" }, [React.createElement("em", { key: "l" }, t("field.status")), React.createElement("span", { key: "v" }, t("status." + phase))]),
 						React.createElement("div", { className: "gr-fb-desc", key: "d" }, t("desc." + phase)),
+						jobLines.length ? React.createElement("div", { className: "gr-fb-jobs", "data-gr-fb-jobs": "1", key: "j" }, jobLines.map(function (line, i) { return React.createElement("div", { key: i, className: "gr-fb-job" }, line); })) : null,
 						React.createElement("div", { className: "gr-fb-note", key: "n" }, t("note")),
 						err ? React.createElement("div", { className: "gr-fb-err", role: "alert", key: "e" }, err) : null,
 						actionList.length ? React.createElement("div", { className: "gr-fb-actions", "data-gr-fb-actions": "1", key: "a" }, actionList.map(function (kind) {
@@ -1684,21 +1723,14 @@ window.__ModuleLoader__.load({
 			ctx.slots.inject("main", function () {
 				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: cardInjected }, PanelPage);
 			});
-			ctx.slots.inject("plugins.bundle.config", function () {
-				return ctx.slots.register({
-					name: "plugins.bundle.config",
-					key: PKG,
-					locale: NS,
-					inject: cardInjected
-				}, ConfigCardWithEntry);
-			});
+			// 0.7.2：插件详情页配置卡已下线（不再注册 plugins.bundle.config）；配置只在左栏本页与「更多」菜单入口。
 		}
 
 		exports.inject = inject;
 		exports.apply = apply;
 		// 0.6.0 冒烟专用导出（仅 window.__DSH_GR_SMOKE__ 置位时；生产浏览器不置位不启用）
 		if (typeof window !== "undefined" && window.__DSH_GR_SMOKE__) {
-			exports.__test = { FallbackBanner: FallbackBanner, FB_DICT: FB_DICT, FB_NS: FB_NS };
+			exports.__test = { FallbackBanner: FallbackBanner, FB_DICT: FB_DICT, FB_NS: FB_NS, triggerDetails: triggerDetails, triggerIconName: triggerIconName, TRIGGER_DICT: TRIGGER_DICT };
 		}
 		return module.exports;
 	}

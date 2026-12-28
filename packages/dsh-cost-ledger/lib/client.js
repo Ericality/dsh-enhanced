@@ -1137,14 +1137,7 @@ window.__ModuleLoader__.load({
 			ctx.slots.inject("main", function () {
 				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: cardInjected }, thisPage);
 			});
-			ctx.slots.inject("plugins.bundle.config", function () {
-				return ctx.slots.register({
-					name: "plugins.bundle.config",
-					key: PKG,
-					locale: NS,
-					inject: cardInjected
-				}, EntryCardComp);
-			});
+			// 2026-12-28（0.7.3）详情页配置项下线：不再注册 plugins.bundle.config；左栏页与入口开关原分工不变。
 			// 回合尾简版气泡（缺横幅渲染方时的降级显示；有横幅时该组件恒返回 null）。
 			// 槽不存在/更旧 ⇒ try/catch 静默跳过，只留设置卡告警，不崩槽。
 			try {

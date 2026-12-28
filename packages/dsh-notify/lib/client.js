@@ -1231,7 +1231,12 @@ var PAGE_OWNER_CSS = `/* ===== dsh-notify owner：左栏页壳（页壳标记段
 					if (v === mode) return prev;
 					var next = Object.assign({}, prev);
 					if (v === "custom") {
-						next[type] = (mode === "off" ? defaultResolvedIds(draftDefault, devices) : rowEffIds(type, "default")).slice();
+						var startIds = (mode === "off" ? defaultResolvedIds(draftDefault, devices) : rowEffIds(type, "default")).slice();
+						// 2026-12-28（0.13.0）：默认不推类型（defaultOff，如 team.member.done / task.aborted / line-guard.hardline）
+						// 在「默认」态的 effective 为空且不回落 routeDefault，直接点「自选」会落成 off（无可选设备）；
+						// 回退到默认路由解析结果，与「关闭 → 自选」同起点，保证逐 type 自选可达。
+						if (!startIds.length) startIds = defaultResolvedIds(draftDefault, devices).slice();
+						next[type] = startIds;
 					} else if (v === "off") {
 						next[type] = [];
 					} else {
@@ -3519,15 +3524,7 @@ var PAGE_OWNER_CSS = `/* ===== dsh-notify owner：左栏页壳（页壳标记段
 				set: function (on) { return entryRuntime.save({ sidebarEntry: on === true }); }
 			});
 
-			// 配置卡迁到插件详情页（plugins.bundle.config，key = 包名）；旧「设置 > 本地插件」列已退役
-			ctx.slots.inject("plugins.bundle.config", function () {
-				return ctx.slots.register({
-					name: "plugins.bundle.config",
-					key: "@ericality/dsh-notify",
-					locale: NS,
-					inject: cardInjected
-				}, NotifyCardWrapped);
-			});
+			// 2026-12-28（0.13.0）详情页配置项下线：不再注册 plugins.bundle.config；左栏页与入口开关原分工不变。
 
 			// v0.9.0: 左栏「通知」页（成对注册：main 的 key ≡ panellist 的 id）。
 			// 槽不存在（旧宿主 / 无 layout）⇒ 静默降级：设置卡仍可用，不影响任何通知发送。

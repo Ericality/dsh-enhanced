@@ -1,4 +1,5 @@
 # @ericality/dsh-notify
+> 2026-12-28（v0.13.0）：适配 dsh 0.4；左栏插件页配置项已下线（配置统一在左栏插件页）；含通知类型运行时自注册（`notifyHub.registerType` / RPC `registerType`）。
 
 A notification hub that pushes DSH events to Bark devices and Synology Chat with per-type routing and custom templates.
 

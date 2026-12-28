@@ -1065,7 +1065,7 @@ window.__ModuleLoader__.load({
 				}, QuickInsertDock);
 			});
 
-			// 2) 配置卡迁到插件详情页（plugins.bundle.config，key = 包名）；旧「设置 > 本地插件」列已退役
+			// 2) 左栏页是唯一配置入口；详情页配置项下线（2026-12-28）不注册 plugins.bundle.config
 			var cardInjected = function () {
 				return {
 					hooks: { quickInsert: controller.store },
@@ -1078,7 +1078,6 @@ window.__ModuleLoader__.load({
 			ctx.effect(function () { return ctx.locale.register(PANEL_NS, { zh: Object.assign({}, zh, PANEL_DICT.zh), en: Object.assign({}, en, PANEL_DICT.en) }); }, "ui-quick-insert: panel dictionaries");
 			injectPageCss();
 			var EntrySwitchComp = makeEntrySwitch(entryRuntime);
-			var EntryCardComp = makeEntryCard(entryRuntime, QuickInsertCard, EntrySwitchComp);
 			var thisPage = makePanelPage(entryRuntime, QuickInsertCard, QUICK_INSERT_ICON, EntrySwitchComp);
 			syncSidebarEntry(ctx, entryRuntime, { id: PANEL_ID, order: PANEL_ORDER, ns: PANEL_NS, icon: QUICK_INSERT_ICON, menuRow: makeEntryMenuRow(QUICK_INSERT_ICON, ctx) });
 			registerSidebarEntryForHost(ctx, {
@@ -1091,14 +1090,7 @@ window.__ModuleLoader__.load({
 			ctx.slots.inject("main", function () {
 				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, 				inject: function () { var o = cardInjected(); o.pageT = entryRuntime.t; o.entryT = entryRuntime.t; return o; } }, thisPage);
 			});
-			ctx.slots.inject("plugins.bundle.config", function () {
-				return ctx.slots.register({
-					name: "plugins.bundle.config",
-					key: "@ericality/dsh-quick-insert",
-					locale: NS,
-					inject: cardInjected
-				}, EntryCardComp);
-			});
+			// 详情页配置项下线（2026-12-28）：不注册 plugins.bundle.config；左栏页与入口开关保留。
 		}
 
 		exports.inject = inject;

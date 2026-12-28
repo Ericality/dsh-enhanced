@@ -47,6 +47,21 @@ window.__ModuleLoader__.load({
 		// ---------- 文案 ----------
 		var zh = {
 			cardTitle: "任务队列",
+			// v0.25.0（0.4 槽）：工作区动作与任务绑定/队列脉搏行
+			"wsQueue.button": "向工作区排队", "wsQueue.title": "向工作区排队",
+			"wsQueue.desc": "把任务排入所选工作区的新会话；等低谷时段自动派发。",
+			"wsQueue.workspace": "目标工作区", "wsQueue.workspacePlaceholder": "请选择工作区",
+			"wsQueue.content": "任务内容", "wsQueue.placeholder": "输入要排队的任务…",
+			"wsQueue.submit": "加入队列", "wsQueue.cancel": "取消",
+			"wsQueue.needWorkspace": "请选择工作区", "wsQueue.needContent": "请输入任务内容",
+			"wsQueue.queued": "已入队 #%s", "wsQueue.empty": "当前没有可用工作区",
+			"wsQueue.openQueue": "打开任务队列",
+			"envRow.title": "任务队列", "envRow.bound": "本会话绑定 %s 条", "envRow.unbound": "本会话未绑定",
+			"envRow.queuePulse": "排队 %s", "envRow.peak": "高峰", "envRow.offpeak": "平峰",
+			"envRow.off": "错峰关闭", "envRow.paused": " · 暂停中", "envRow.openHint": "打开任务队列",
+			"tasks.workspace": "工作区", "tasks.workspaceAuto": "自动（入队会话 / 唯一工作区）",
+			"tasks.workspaceHint": "新建会话任务可显式选择目标工作区；同名或同目录工作区不自动猜测归属。",
+			"tasks.workspaceUnbound": "未绑定工作区",
 			modeOn: "错峰出行模式",
 			modeOnShort: "开: 高峰消息自动入队",
 			on: "已开启",
@@ -183,6 +198,20 @@ window.__ModuleLoader__.load({
 		};
 		var en = {
 			cardTitle: "Task Queue",
+			"wsQueue.button": "Queue to workspace", "wsQueue.title": "Queue to workspace",
+			"wsQueue.desc": "Queue a task in a new session of the selected workspace; it dispatches in the next off-peak window.",
+			"wsQueue.workspace": "Target workspace", "wsQueue.workspacePlaceholder": "Select a workspace",
+			"wsQueue.content": "Task content", "wsQueue.placeholder": "Type the task to queue…",
+			"wsQueue.submit": "Add to queue", "wsQueue.cancel": "Cancel",
+			"wsQueue.needWorkspace": "Select a workspace", "wsQueue.needContent": "Enter task content",
+			"wsQueue.queued": "Queued #%s", "wsQueue.empty": "No workspace available",
+			"wsQueue.openQueue": "Open task queue",
+			"envRow.title": "Task queue", "envRow.bound": "%s bound to this session", "envRow.unbound": "Not bound to this session",
+			"envRow.queuePulse": "%s queued", "envRow.peak": "Peak", "envRow.offpeak": "Off-peak",
+			"envRow.off": "Off-peak mode off", "envRow.paused": " · paused", "envRow.openHint": "Open task queue",
+			"tasks.workspace": "Workspace", "tasks.workspaceAuto": "Auto (session workspace / only workspace)",
+			"tasks.workspaceHint": "New-session tasks can select an explicit target workspace; workspaces sharing a directory or name are never guessed.",
+			"tasks.workspaceUnbound": "No workspace binding",
 			modeOn: "Off-peak travel mode",
 			modeOnShort: "On: peak-hour messages auto-queue",
 			on: "On",
@@ -2455,6 +2484,10 @@ window.__ModuleLoader__.load({
 			"tasks.editHint": "保存后按新条件重新排队（只对排队中的任务开放）",
 			"tasks.cond.offpeak": "等低谷自动派发", "tasks.cond.at": "指定时间", "tasks.cond.restart": "容器重启后", "tasks.cond.none": "暂不下发（待办）",
 			"tasks.newSession": "新建会话", "tasks.pickSession": "复用已有会话", "tasks.pendingCreated": "待创建（到点派发时建）",
+			// v0.25.0（0.4 显式工作区）：面板词典（PANEL_NS）同步；表单在面板槽用 pageT，缺键会直显 key（VM 冒烟修正）
+			"tasks.workspace": "工作区", "tasks.workspaceAuto": "自动（入队会话 / 唯一工作区）",
+			"tasks.workspaceHint": "新建会话任务可显式选择目标工作区；同名或同目录工作区不自动猜测归属。",
+			"tasks.workspaceUnbound": "未绑定工作区",
 			"tasks.ownedSession": "队列会话", "tasks.waiting": "排队中", "tasks.offpeak": "等低谷", "tasks.sentQueue": "已派发 · 排队发送中",
 			"new.title": "新建任务", "new.contentPlaceholder": "到点后作为一条用户消息派发给目标会话…",
 			"new.triggerLabel": "运行条件", "new.targetLabel": "目标会话", "new.submit": "创建任务", "new.cancel": "取消新建",
@@ -2628,6 +2661,10 @@ window.__ModuleLoader__.load({
 			"tasks.cond.offpeak": "Next off-peak", "tasks.cond.at": "Specific time", "tasks.cond.restart": "After container restart", "tasks.cond.none": "No condition (todo)",
 			"tasks.newSession": "New session", "tasks.pickSession": "Existing session", "tasks.pendingCreated": "to be created at dispatch",
 			"tasks.ownedSession": "queue session", "tasks.waiting": "Queued", "tasks.offpeak": "off-peak", "tasks.sentQueue": "Dispatched · in inbox",
+			// v0.25.0 explicit workspace keys mirrored into the panel dictionary (form renders via pageT/PANEL_NS)
+			"tasks.workspace": "Workspace", "tasks.workspaceAuto": "Auto (session workspace / only workspace)",
+			"tasks.workspaceHint": "New-session tasks can select an explicit target workspace; workspaces sharing a directory or name are never guessed.",
+			"tasks.workspaceUnbound": "No workspace binding",
 			"new.title": "New task", "new.contentPlaceholder": "Delivered as a user message when due…",
 			"new.triggerLabel": "Condition", "new.targetLabel": "Target", "new.submit": "Create", "new.cancel": "Cancel creation",
 			"new.targetNew": "New session (default)", "new.targetPick": "Existing session", "new.pick": "Pick session",
@@ -3299,13 +3336,94 @@ PP_CSS += [
 			}
 			return { list: list, map: snap.byId || {} };
 		}
-		/** v0.18.5：面板新建会话目标的工作区线索 —— 取会话列表快照的当前会话 id（服务端按该会话 cwd 建任务会话并 attach 工作区） */
+		/** 0.4 工作区列表（由 cardInjected.getWorkspaces 提供；0.3 无服务时返回空数组）。 */
+		function tqWorkspaceRows(props) {
+			try {
+				if (props && typeof props.getWorkspaces === "function") {
+					var rows = props.getWorkspaces();
+					return Array.isArray(rows) ? rows : [];
+				}
+			} catch (e) { /* 忽略：无工作区服务 */ }
+			return [];
+		}
+		/** v0.18.5：面板新建会话目标的工作区线索 —— 取会话列表快照的当前会话 id（服务端按该会话 cwd 建任务会话并 attach 工作区）。
+		 *  v0.25.0（0.4）：0.4 sessions.list 无 current 键，改取 retainedBy.mainView > 0 的主视图会话；旧版快照仍优先 current。 */
 		function tqContextSessionId(props) {
 			try {
 				var snap = props && typeof props.getSessions === "function" ? props.getSessions() : null;
-				var cur = snap && snap.current;
-				return typeof cur === "string" && cur ? cur : null;
+				if (!snap) return null;
+				var cur = snap.current;
+				if (typeof cur === "string" && cur) return cur;
+				var byId = snap.byId && typeof snap.byId === "object" ? snap.byId : {};
+				for (var id in byId) {
+					if (!Object.prototype.hasOwnProperty.call(byId, id)) continue;
+					var row = byId[id];
+					if (row && row.retainedBy && (row.retainedBy.mainView || 0) > 0) return id;
+				}
+				return null;
 			} catch (e) { return null; }
+		}
+		/** 0.4 工作区快照（workspaces.list.items）归一为选择器行；0.3 无服务 ⇒ 空数组（调用方静默跳过新槽）。 */
+		function tqWorkspaceRowsFromSnap(snap) {
+			var items = snap && Array.isArray(snap.items) ? snap.items : [];
+			var out = [];
+			for (var i = 0; i < items.length; i++) {
+				var w = items[i];
+				if (!w || typeof w !== "object") continue;
+				var wid = w.workspaceId || w.id;
+				if (!wid) continue;
+				out.push({
+					id: String(wid),
+					title: String(w.title || w.displayTitle || wid),
+					path: typeof w.path === "string" ? w.path : "",
+					sessionIds: Array.isArray(w.sessionIds) ? w.sessionIds.map(String) : []
+				});
+			}
+			return out;
+		}
+		/** 读 0.4 workspaces 服务快照；优先可选注入实例，其次 ctx.get（0.3 缺失均安全返回空数组）。 */
+		function tqReadWorkspaces(ctx, injected) {
+			var w = injected || null;
+			if (!w) {
+				try { w = ctx && typeof ctx.get === "function" ? ctx.get("workspaces") : null; } catch (e) { w = null; }
+			}
+			try {
+				if (w && w.list && typeof w.list.getSnapshot === "function") return tqWorkspaceRowsFromSnap(w.list.getSnapshot());
+			} catch (e) { /* 忽略 */ }
+			return [];
+		}
+		/** 当前工作区 id：当前主视图会话所属工作区 > 唯一主目录匹配 > 仅唯一工作区；多工作区同目录/同名不猜。 */
+		function tqPickCurrentWorkspaceId(rows, sessSnap) {
+			rows = Array.isArray(rows) ? rows : [];
+			var byId = sessSnap && sessSnap.byId && typeof sessSnap.byId === "object" ? sessSnap.byId : {};
+			var current = sessSnap && typeof sessSnap.current === "string" && sessSnap.current ? sessSnap.current : null;
+			if (!current) {
+				for (var id in byId) {
+					if (!Object.prototype.hasOwnProperty.call(byId, id)) continue;
+					var r0 = byId[id];
+					if (r0 && r0.retainedBy && (r0.retainedBy.mainView || 0) > 0) { current = id; break; }
+				}
+			}
+			if (current) {
+				for (var i = 0; i < rows.length; i++) {
+					if (rows[i].sessionIds.indexOf(String(current)) >= 0) return rows[i].id;
+				}
+				var row = byId[current];
+				if (row && typeof row.cwd === "string" && row.cwd) {
+					var matches = rows.filter(function (w) { return w.path === row.cwd; });
+					if (matches.length === 1) return matches[0].id;
+				}
+			}
+			if (rows.length === 1) return rows[0].id;
+			return null;
+		}
+		/** 工作区排队弹窗的 RPC 载荷（纯函数，显式 workspaceId 必须非空；与面板/RPC 同语义）。 */
+		function tqWorkspaceQueuePayload(input) {
+			var content = String(input && input.content || "").trim();
+			var workspaceId = input && typeof input.workspaceId === "string" ? input.workspaceId.trim() : "";
+			if (!content) return { error: "needContent" };
+			if (!workspaceId) return { error: "needWorkspace" };
+			return { payload: { content: content, trigger: "offpeak", target: { mode: "new_once" }, workspaceId: workspaceId } };
 		}
 		function tqMatches(task, query, sessMap, fallbackShort, t) {
 			if (!query) return true;
@@ -3407,6 +3525,8 @@ PP_CSS += [
 				targetMode: task ? tqTargetModeOf(task) : "new_once",
 				sessionId: (task && task.sessionId) || null,
 				sessionTitle: null,
+				// v0.25.0（0.4 显式工作区）：编辑回填任务已绑定的 workspaceId；新建默认空（自动）
+				workspaceId: task && task.workspaceId ? String(task.workspaceId) : "",
 				repeatOn: !!(task && task.repeat),
 				repeatValue: rep ? String(rep.value) : "1",
 				repeatUnit: rep ? rep.unit : "hour",
@@ -3443,6 +3563,11 @@ PP_CSS += [
 			if (f.trigger === "none") { out.trigger = "none"; out.at = undefined; }
 			if (f.trigger === "at") out.at = String(f.at || "").replace("T", " ");
 			out.target = f.targetMode === "session" ? { mode: "session", sessionId: f.sessionId } : { mode: f.targetMode === "new_each" ? "new_each" : "new_once" };
+			// v0.25.0（0.4 显式工作区）：新建会话目标显式带 workspaceId（空 = 服务端按入队会话/唯一工作区解析，不猜）
+			if (f.targetMode !== "session") {
+				var wsId = typeof f.workspaceId === "string" ? f.workspaceId.trim() : "";
+				if (wsId) out.workspaceId = wsId;
+			}
 			var provider = String(f.modelProvider || "").trim();
 			var modelName = String(f.modelModel || "").trim();
 			var effort = String(f.modelEffort || "").trim();
@@ -3987,6 +4112,21 @@ PP_CSS += [
 						h("button", { key: "pick", type: "button", className: "dsh-tq-opt", "data-tq": "target-session", "aria-pressed": f.targetMode === "session" ? "true" : "false", onClick: function () { openPick(mode); } }, t("new.targetPick") + (f.targetMode === "session" && f.sessionId ? "：" + (f.sessionTitle || String(f.sessionId).slice(0, 18) + "…") : ""))
 					])
 				]));
+				// v0.25.0（0.4 显式工作区）：新建会话目标可选显式 workspaceId；空 = 自动（服务端按入队会话/唯一工作区，不猜）
+				if (f.targetMode !== "session") {
+					var wsRows = tqWorkspaceRows(props);
+					nodes.push(h("div", { className: "dsh-tq-field", key: "ws" }, [
+						h("span", { key: "l" }, t("tasks.workspace")),
+						h("select", {
+							key: "s", className: "dsh-tq-input", "data-tq": "task-workspace",
+							value: f.workspaceId || "",
+							onChange: function (e) { setF({ workspaceId: e.target.value }); }
+						}, [h("option", { key: "auto", value: "" }, t("tasks.workspaceAuto"))].concat(wsRows.map(function (w) {
+							return h("option", { key: w.id, value: w.id }, w.title + (w.path ? " · " + w.path : ""));
+						}))),
+						h("p", { key: "h", className: "dsh-tq-hint" }, t("tasks.workspaceHint"))
+					]));
+				}
 				// 派发模型（下拉选择，选项来自宿主模型目录；首项 = 不覆盖，继承入队时模型）
 				nodes.push(h("div", { className: "dsh-tq-field", key: "md" }, [
 					h("span", { key: "l" }, t("tasks.model")),
@@ -4799,7 +4939,263 @@ PP_CSS += [
 			};
 		}
 
-		var inject = ["slots", "locale", "connection", "sessions", "layout", "remote", "remote.session"];
+		// ================= v0.25.0（0.4 槽）：工作区动作与任务绑定/队列脉搏 =================
+		// 0.4 真实槽契约：
+		//   sidebar.workspaces.header.action（root 列表槽；owner props { busy, addWorkspace }；一个 16px 图标按钮 + Tooltip）
+		//   conversation.session.panel.environment.row（session 列表槽；inject 收 sessionId；行渲染在 EnvironmentSection）
+		// 0.3 无这两个槽（或槽未声明）⇒ slots.inject 不回调/抛错时静默跳过，绝不影响旧槽与既有功能。
+		function tqLabel(t, key, fallback) {
+			try {
+				var v = typeof t === "function" ? t(key) : null;
+				return typeof v === "string" && v && v !== key ? v : fallback;
+			} catch (e) { return fallback; }
+		}
+		function tqPrimitives() {
+			try { return require("@deepseek-ai/dsh-client-ui-primitives") || null; } catch (e) { return null; }
+		}
+		/** 安装两个 0.4 槽；返回注册结果（供 apply 与探针使用），任何失败都吞掉并如实记入结果。 */
+		function tqInstallWorkspaceSlots(ctx, deps) {
+			deps = deps || {};
+			var result = { headerAction: false, environmentRow: false, skipped: [], errors: [] };
+			function safeInject(name, registerFn) {
+				try {
+					if (!ctx || !ctx.slots || typeof ctx.slots.inject !== "function" || typeof ctx.slots.register !== "function") {
+						result.skipped.push(name);
+						result.errors.push("slots 不可用");
+						return null;
+					}
+					return ctx.slots.inject(name, registerFn);
+				} catch (e) {
+					result.skipped.push(name);
+					result.errors.push(String((e && e.message) || e));
+					return null;
+				}
+			}
+			safeInject("sidebar.workspaces.header.action", function () {
+				var offA = ctx.slots.register({
+					name: "sidebar.workspaces.header.action",
+					id: "taskqueue-workspace-queue",
+					order: 120,
+					locale: NS,
+					inject: function () {
+						return {
+							addTaskEx: deps.addTaskEx,
+							openQueue: deps.openQueue,
+							getWorkspaces: deps.getWorkspaces
+						};
+					}
+				}, WorkspaceHeaderAction);
+				result.headerAction = true;
+				return offA;
+			});
+			safeInject("conversation.session.panel.environment.row", function () {
+				var offB = ctx.slots.register({
+					name: "conversation.session.panel.environment.row",
+					id: "taskqueue-binding",
+					order: 20,
+					locale: NS,
+					inject: function (sessionId) {
+						return {
+							hooks: { taskQueue: deps.taskQueueStore },
+							loadTasks: deps.listTasks,
+							openQueue: deps.openQueue,
+							getWorkspaces: deps.getWorkspaces,
+							rowSessionId: sessionId || null
+						};
+					}
+				}, SessionQueueRow);
+				result.environmentRow = true;
+				return offB;
+			});
+			// 记录实际注册（inject 回调在槽声明后同步/延迟执行；至少在本轮或下一 tick 更新 result）
+			try {
+				if (typeof ctx.slots.entries === "function") {
+					var hEntries = ctx.slots.entries("sidebar.workspaces.header.action") || [];
+					var rEntries = ctx.slots.entries("conversation.session.panel.environment.row") || [];
+					result.headerAction = hEntries.some(function (e) { return e && e.options && e.options.id === "taskqueue-workspace-queue"; });
+					result.environmentRow = rEntries.some(function (e) { return e && e.options && e.options.id === "taskqueue-binding"; });
+				}
+			} catch (e) { /* entries 探针在旧宿主不存在 ⇒ 结果保持 false，不影响注册 */ }
+			return result;
+		}
+		/** 0.4 header.action 占用：一个图标按钮 + 门户弹窗；显式选择工作区并带 workspaceId 调 /queue add。 */
+		function WorkspaceHeaderAction(props) {
+			var t = props.t;
+			var prim = tqPrimitives();
+			var openS = React.useState(false);
+			var open = openS[0], setOpen = openS[1];
+			var wsS = React.useState("");
+			var wsId = wsS[0], setWsId = wsS[1];
+			var contentS = React.useState("");
+			var content = contentS[0], setContent = contentS[1];
+			var msgS = React.useState("");
+			var msg = msgS[0], setMsg = msgS[1];
+			var busyS = React.useState(false);
+			var busy = busyS[0], setBusy = busyS[1];
+			var wsSnap = null, sessSnap = null;
+			try {
+				if (typeof props.useWorkspaces === "function") wsSnap = props.useWorkspaces(function (s) { return s; });
+				if (typeof props.useSessions === "function") sessSnap = props.useSessions(function (s) { return s; });
+			} catch (e) { /* 旧宿主无全局 hooks ⇒ 走注入 getters */ }
+			var rows = tqWorkspaceRowsFromSnap(wsSnap);
+			if (!rows.length && typeof props.getWorkspaces === "function") {
+				try { rows = props.getWorkspaces() || []; } catch (e) { rows = []; }
+			}
+			var defaultWs = tqPickCurrentWorkspaceId(rows, sessSnap);
+			var label = tqLabel(t, "wsQueue.button", "向工作区排队");
+			function openDialog() {
+				setWsId(defaultWs || "");
+				setMsg("");
+				setOpen(true);
+			}
+			function closeDialog() {
+				if (busy) return;
+				setOpen(false);
+			}
+			function submit() {
+				if (busy) return;
+				var built = tqWorkspaceQueuePayload({ workspaceId: wsId, content: content });
+				if (built.error) {
+					setMsg(built.error === "needWorkspace" ? tqLabel(t, "wsQueue.needWorkspace", "请选择工作区") : tqLabel(t, "wsQueue.needContent", "请输入任务内容"));
+					return;
+				}
+				if (typeof props.addTaskEx !== "function") { setMsg("addTaskEx unavailable"); return; }
+				setBusy(true);
+				setMsg("");
+				Promise.resolve(props.addTaskEx(built.payload)).then(function (res) {
+					setBusy(false);
+					if (res && res.ok === true) {
+						var id = res.value && res.value.id;
+						setContent("");
+						setOpen(false);
+						if (id !== undefined && id !== null) {
+							try { if (typeof props.openQueue === "function") props.openQueue(); } catch (e0) { /* 忽略 */ }
+						}
+					} else {
+						var err = res && res.error && res.error.message ? res.error.message : "入队失败";
+						setMsg(String(err));
+					}
+				}, function (err) {
+					setBusy(false);
+					setMsg(String((err && err.message) || err || "入队失败"));
+				});
+			}
+			var iconEl = prim && prim.QueueOutlineRegular
+				? h(prim.QueueOutlineRegular, { size: 16, "aria-hidden": "true" })
+				: h("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", "aria-hidden": "true" }, h("path", { d: "M3 4h10M3 8h10M3 12h6", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }));
+			var btnProps = { "aria-label": label, title: label, disabled: props.busy === true, onClick: openDialog };
+			var buttonEl;
+			if (prim && prim.Button && prim.Tooltip) {
+				buttonEl = h(prim.Tooltip, { label: label, side: "bottom", delayMs: 500, portal: true },
+					h(prim.Button, btnProps, iconEl));
+			} else {
+				buttonEl = h("button", Object.assign({ type: "button", className: "dsh-tq-ws-action" }, btnProps), iconEl);
+			}
+			var dialog = null;
+			if (open) {
+				var options = [h("option", { key: "__placeholder", value: "" }, tqLabel(t, "wsQueue.workspacePlaceholder", "请选择工作区"))].concat(rows.map(function (w) {
+					return h("option", { key: w.id, value: w.id }, w.title + (w.path ? " · " + w.path : ""));
+				}));
+				var body = h("div", { className: "dsh-tq-ws-form", "data-tq": "ws-queue-form" }, [
+					h("p", { key: "d", className: "dsh-tq-hint" }, tqLabel(t, "wsQueue.desc", "把任务排入所选工作区的新会话；等低谷时段自动派发。")),
+					h("label", { key: "w", className: "dsh-tq-field" }, [
+						h("span", { key: "l" }, tqLabel(t, "wsQueue.workspace", "目标工作区")),
+						h("select", { key: "s", className: "dsh-tq-input", "data-tq": "ws-queue-workspace", value: wsId, onChange: function (e) { setWsId(e.target.value); } }, options),
+						rows.length ? null : h("p", { key: "e", className: "dsh-tq-hint" }, tqLabel(t, "wsQueue.empty", "当前没有可用工作区"))
+					]),
+					h("label", { key: "c", className: "dsh-tq-field" }, [
+						h("span", { key: "l" }, tqLabel(t, "wsQueue.content", "任务内容")),
+						h("textarea", { key: "ta", className: "dsh-tq-input", rows: 4, "data-tq": "ws-queue-content", placeholder: tqLabel(t, "wsQueue.placeholder", "输入要排队的任务…"), value: content, onChange: function (e) { setContent(e.target.value); } })
+					]),
+					msg ? h("p", { key: "m", className: "dsh-tq-hint", "data-tq": "ws-queue-msg", role: "status" }, msg) : null
+				]);
+				var footer = h("div", { key: "f", className: "dsh-tq-ws-actions" }, [
+					h("button", { key: "c", type: "button", className: "dsh-tq-act", onClick: closeDialog }, tqLabel(t, "wsQueue.cancel", "取消")),
+					h("button", { key: "s", type: "button", className: "dsh-tq-act", "data-tq": "ws-queue-submit", disabled: busy || !rows.length, onClick: submit }, tqLabel(t, "wsQueue.submit", "加入队列"))
+				]);
+				if (prim && prim.Modal) {
+					dialog = h(prim.Modal, { open: true, onClose: closeDialog, title: tqLabel(t, "wsQueue.title", "向工作区排队"), closeLabel: tqLabel(t, "wsQueue.cancel", "取消"), footer: footer }, body);
+				} else {
+					dialog = h("div", { className: "dsh-tq-mask", "data-tq": "ws-queue-dialog" }, h("div", { className: "dsh-tq-modal", role: "dialog", "aria-label": tqLabel(t, "wsQueue.title", "向工作区排队") }, [
+						h("div", { key: "h", className: "dsh-tq-modal-h" }, tqLabel(t, "wsQueue.title", "向工作区排队")),
+						h("div", { key: "b", className: "dsh-tq-modal-b" }, body),
+						h("div", { key: "f", className: "dsh-tq-modal-f" }, footer)
+					]));
+				}
+			}
+			return h(React.Fragment, null, buttonEl, dialog);
+		}
+		/** 0.4 Environment 行：展示本会话任务绑定 + 全局队列脉搏；点击打开任务队列页并收起浮层。 */
+		function SessionQueueRow(props) {
+			var t = props.t;
+			var sid = String(props.sessionId || props.rowSessionId || "");
+			var stS = React.useState({ loaded: false, error: false, tasks: [] });
+			var st = stS[0], setSt = stS[1];
+			var qSnap = null;
+			try { if (typeof props.useTaskQueue === "function") qSnap = props.useTaskQueue(function (s) { return s; }); } catch (e) { qSnap = null; }
+			React.useEffect(function () {
+				var alive = true;
+				function load() {
+					if (typeof props.loadTasks !== "function") { if (alive) setSt({ loaded: true, error: true, tasks: [] }); return; }
+					Promise.resolve(props.loadTasks()).then(function (res) {
+						if (!alive) return;
+						if (res && res.ok === true && res.value && Array.isArray(res.value.tasks)) setSt({ loaded: true, error: false, tasks: res.value.tasks });
+						else setSt({ loaded: true, error: true, tasks: [] });
+					}, function () { if (alive) setSt({ loaded: true, error: true, tasks: [] }); });
+				}
+				load();
+				var iv = setInterval(load, 15000);
+				return function () { alive = false; clearInterval(iv); };
+			}, [sid]);
+			if (!st.loaded || st.error) return null;
+			var tasks = Array.isArray(st.tasks) ? st.tasks : [];
+			var bound = tasks.filter(function (tk) {
+				if (!tk) return false;
+				return String(tk.sessionId || "") === sid || String(tk.createdBySessionId || "") === sid;
+			}).filter(function (tk) {
+				return tk.status === "pending" || tk.status === "dispatched" || tk.status === "running" || tk.status === "waiting_human";
+			});
+			var queued = tasks.filter(function (tk) { return tk && tk.status === "pending" && tk.todo !== true; }).length;
+			var boundText = bound.length
+				? tqFmt(tqLabel(t, "envRow.bound", "本会话绑定 %s 条"), bound.length)
+				: tqLabel(t, "envRow.unbound", "本会话未绑定");
+			var pulse = "";
+			if (qSnap && qSnap.loaded === true) {
+				pulse = qSnap.peak === true ? tqLabel(t, "envRow.peak", "高峰") : tqLabel(t, "envRow.offpeak", "平峰");
+				if (qSnap.enabled !== true) pulse = tqLabel(t, "envRow.off", "错峰关闭");
+				else if (qSnap.peak === true && qSnap.pause === true) pulse += tqLabel(t, "envRow.paused", " · 暂停中");
+			}
+			var detail = boundText + " · " + tqFmt(tqLabel(t, "envRow.queuePulse", "排队 %s"), queued) + (pulse ? " · " + pulse : "");
+			var hint = tqLabel(t, "envRow.openHint", "打开任务队列");
+			function onOpen() {
+				try { if (typeof props.dismissOverlay === "function") props.dismissOverlay(); } catch (e) { /* 忽略 */ }
+				try { if (typeof props.openQueue === "function") props.openQueue(); } catch (e) { /* 忽略 */ }
+			}
+			return h("div", {
+				"data-session-panel-row": "",
+				"data-tq": "session-queue-row",
+				role: "button",
+				tabIndex: 0,
+				title: hint,
+				style: { cursor: "pointer" },
+				onClick: onOpen,
+				onKeyDown: function (ev) { if (ev && (ev.key === "Enter" || ev.key === " ")) { try { ev.preventDefault(); } catch (e) { /* 忽略 */ } onOpen(); } }
+			},
+				h("div", { "data-row-part": "body" }, [
+					h("span", { key: "i", "data-row-part": "icon", "aria-hidden": "true", style: { color: "var(--dsw-alias-label-secondary)" } },
+						h("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: "none" }, h("path", { d: "M3 4h10M3 8h10M3 12h6", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" }))),
+					h("span", { key: "c", "data-row-part": "content" },
+						h("span", { key: "l", "data-row-part": "lines" }, [
+							h("span", { key: "t" }, tqLabel(t, "envRow.title", "任务队列")),
+							h("span", { key: "d", "data-row-part": "detail" }, detail)
+						]))
+				]),
+				h("span", { key: "tr", "data-row-part": "trailing" }, pulse || "")
+			);
+		}
+
+		// v0.25.0（0.4 R6）：关联服务键 `:` 规范化 —— 旧点号键 remote.session 清除；0.3 兼容保留 remote 基础注入与运行时回退。
+		var inject = ["slots", "locale", "connection", "sessions", "layout", "remote", "remote:session"];
 
 		/* ---------- 横幅链路可用性（2026-12-07 · 任务 #391） ----------
 		   改前只判 window.__DSH_NOTICE_CLIENT_VER__（横幅**装没装**）。装了但链路坏（host-compat 端点丢失 /
@@ -4892,6 +5288,13 @@ PP_CSS += [
 			var t = ctx.locale.bind(NS);
 			ackT = t; // v0.19.x：入队 ack 文案跟随宿主语言（离线 harness 未走 apply 时回落 zh 词典）
 			var controller = createController(ctx.get("connection"));
+			// 0.4 工作区服务可选注入（不在静态 inject，避免 0.3 缺服务时不激活）；仅用于表单/弹窗工作区下拉与显式 workspaceId。
+			var workspacesSvc = null;
+			try {
+				if (ctx && typeof ctx.inject === "function") {
+					ctx.inject(["workspaces"], function (scope) { workspacesSvc = scope && scope.workspaces ? scope.workspaces : null; });
+				}
+			} catch (e) { workspacesSvc = null; }
 			var tPage = function (key) { try { return ctx.locale.bind(PANEL_NS)(key); } catch (e) { return key; } };
 			// ★2026-11-28：卡片注入面单点定义 —— **两处宿主位置共用**（插件详情页 plugins.bundle.config
 			//   ＋ 左栏「任务队列」独立页 main 槽）。此前 main 槽只注入 pageT/entryT/savePluginUi，
@@ -4931,6 +5334,10 @@ PP_CSS += [
 							var sessions = ctx.get("sessions");
 							return sessions && sessions.list && sessions.list.getSnapshot ? sessions.list.getSnapshot() : null;
 						} catch (e) { return null; }
+					},
+					// v0.25.0（0.4 显式工作区）：面板表单可选目标工作区；0.3 无 workspaces 服务 ⇒ 空数组（不猜）
+					getWorkspaces: function () {
+						return tqReadWorkspaces(ctx, workspacesSvc);
 					},
 					// ★批5 `T38`（`#A335`）：点击前**现读服务端真值**用（`refresh(true)` 强制不吃 TTL 缓存；幂等、只读）
 					refreshStatus: function () { return controller.refresh(true); },
@@ -4978,18 +5385,8 @@ PP_CSS += [
 				}, TaskQueuePill);
 			});
 
-			// 2) 插件页配置卡 (v0.12.2): 注册 plugins.bundle.config (view=page, key=包名)
-			//    bundle 形态下旧槽 settings.localplugin.item/summary 已无容器消费（设置 > 本地插件列退役），
-			//    设置卡迁到插件详情页配置段；卡片本体与注入的服务端动作不变（错峰开关/暂停/派发文案/状态行）。
-
-			ctx.slots.inject("plugins.bundle.config", function () {
-				return ctx.slots.register({
-					name: "plugins.bundle.config",
-					key: PKG,
-					locale: NS,
-					inject: cardInjected
-				}, TaskQueueCardWithEntry);
-			});
+			// v0.25.0（0.4 详情页配置项下线）：不再注册 plugins.bundle.config；配置读写保留在左栏任务队列页
+			// （main 槽 PanelPage 的 错峰/文案/高级 Tab 内），入口开关与读/写逻辑不变。
 			// 0.3.0 会话面板分栏（2026-12-14 面板分栏批）：官方右侧会话面板「任务队列」分栏。
 			//   只读展示，折叠/排序/隐藏由宿主统一处理；数据走既有权队列自有 RPC，不新增宿主接触点。
 			try {
@@ -5014,6 +5411,25 @@ PP_CSS += [
 			} catch (e) {
 				try { console.warn("[dsh-taskqueue] 本会话任务活动分栏挂载跳过: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
 			}
+			// v0.25.0（0.4 槽）：sidebar.workspaces.header.action（向工作区排队）与
+			// conversation.session.panel.environment.row（任务绑定/队列脉搏）。0.3 无槽 ⇒ 静默跳过，不影响既有功能。
+			try {
+				var getWorkspacesForUi = function () {
+					return tqReadWorkspaces(ctx, workspacesSvc);
+				};
+				var slotRes = tqInstallWorkspaceSlots(ctx, {
+					addTaskEx: controller.addTaskEx,
+					listTasks: controller.listTasks,
+					taskQueueStore: controller.store,
+					getWorkspaces: getWorkspacesForUi,
+					openQueue: function () { return openPanelViaLayout(ctx, PANEL_ID); }
+				});
+				if (slotRes && slotRes.skipped && slotRes.skipped.length) {
+					try { console.warn("[dsh-taskqueue] 0.4 槽注册跳过（旧宿主或槽未声明）: " + slotRes.skipped.join(", ")); } catch (e1) { /* 忽略 */ }
+				}
+			} catch (e) {
+				try { console.warn("[dsh-taskqueue] 0.4 槽注册异常（已忽略，不影响既有功能）: " + String((e && e.message) || e)); } catch (e2) { /* 忽略 */ }
+			}
 		}
 
 		exports.inject = inject;
@@ -5023,6 +5439,13 @@ PP_CSS += [
 			exports.__test = {
 				TaskQueuePill: TaskQueuePill,
 				TaskQueueCard: TaskQueueCard,
+				// v0.25.0（0.4 槽与显式工作区）：工作区选择/载荷纯函数与槽安装器（离线探针）
+				WorkspaceHeaderAction: WorkspaceHeaderAction,
+				SessionQueueRow: SessionQueueRow,
+				tqInstallWorkspaceSlots: tqInstallWorkspaceSlots,
+				tqWorkspaceRowsFromSnap: tqWorkspaceRowsFromSnap,
+				tqPickCurrentWorkspaceId: tqPickCurrentWorkspaceId,
+				tqWorkspaceQueuePayload: tqWorkspaceQueuePayload,
 				// v0.15.0 面板 (零浏览器 harness: scripts/taskqueue-panel-ui-harness.mjs)
 				PanelPage: PanelPage,
 				TaskQueuePanel: TaskQueuePanel,

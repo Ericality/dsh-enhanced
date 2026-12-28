@@ -13,8 +13,8 @@ window.__ModuleLoader__.load({
 		//    统一页壳（dsh-pp-page/inner/head/ico/headtext/title/sub/body，页头图标 22px）+ 单列
 		//    纵向 cfg 表单卡；v5 P2（2026-12-11）起左栏页卡内改 4 Tab（预设 / 预算 / 规则 / 工具），
 		//    预设列表与规则条改行式、预算模式与工具模式改分段控件；功能与配置键不变，全部用 cfg-* 基元。
-		// 2) 插件页配置卡 (plugins.bundle.config, key = 包名)：
-		//    左栏入口开关、待生效状态、打开工作室；同样迁到 cfg-card/cfg-field/cfg-switch。
+		// 2) 插件详情页不注册 plugins.bundle.config（2026-12-28 详情页配置项下线）：
+		//    左栏页是唯一配置入口；入口开关、待生效状态与打开工作室仍在左栏页。
 		// 3) 左栏入口开关：ui.sidebarEntry 持久化；关闭时入口收起进「更多」菜单。
 		// 4) 所有读写经 /preset-studio RPC 通道（host-compat channelFace，Fetch 面）。
 		// 5) 样式：settings 走标记段（预备段，P3c 再登记 migrated.settings）；page 用 shared/ui/page.css
@@ -1571,10 +1571,7 @@ window.__ModuleLoader__.load({
 				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: NS, inject: function () { return { controller: controller, t: t }; } }, StudioPage);
 			});
 
-			// 插件页配置卡
-			ctx.slots.inject("plugins.bundle.config", function () {
-				return ctx.slots.register({ name: "plugins.bundle.config", key: "@ericality/dsh-preset-studio", locale: NS, inject: function () { return { controller: controller, t: t, layout: ctx.layout }; } }, ConfigCard);
-			});
+			// 详情页配置项下线（2026-12-28）：不注册 plugins.bundle.config；左栏页与入口开关保留。
 		}
 
 		exports.inject = inject;

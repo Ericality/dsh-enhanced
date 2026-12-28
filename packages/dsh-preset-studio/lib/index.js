@@ -29,6 +29,7 @@ import {
 	uiPrefsFile
 } from "./paths.js";
 import {
+	ASSISTANT_BASE_ROWS,
 	DEFAULT_BUDGET,
 	DEFAULT_RULES,
 	INSERT_TEMPLATES,
@@ -50,9 +51,13 @@ import {
 
 export const name = "dsh-preset-studio";
 export const inject = ["agentPresets", "connection"];
+export const VERSION = "0.2.0";
 
 const CHANNEL = "/preset-studio";
 const ENDPOINTS = ["state", "save", "create", "delete", "reset", "ui.get", "ui.set", "file.import", "tools.get"];
+const HC_ID = "dsh-preset-studio";
+/** 0.4 起宿主能力键：RPC 通道（rpcHandle）与预设工具策略守卫依赖的 tools 服务。 */
+const COMPAT_REQUIRES = ["rpcHandle", "tools"];
 
 const UI_DEFAULTS = Object.freeze({ sidebarEntry: true, pendingApply: null });
 
@@ -242,12 +247,50 @@ function initialToolPolicy(id, preset) {
 	return normalizeToolPolicy(undefined, id);
 }
 
-/** 问答助手补日期上下文行（2026-12-14）：已装数据没有该行时插到 plugins 首位，随后写回。 */
-function ensureTimeContextRow(id, plugins) {
-	if (id !== "assistant") return false;
-	if (plugins.some((row) => String(row?.name ?? "") === "@deepseek-ai/dsh-time-context")) return false;
-	plugins.unshift({ id: "time-context", name: "@deepseek-ai/dsh-time-context" });
-	return true;
+function cloneRow(row) {
+	return JSON.parse(JSON.stringify(row));
+}
+
+function findSeedRow(rows, seedRow) {
+	return rows.find((row) => row && typeof row === "object" && (row.id === seedRow.id || row.name === seedRow.name));
+}
+
+/**
+ * 问答助手补齐 0.4 assistant seed 行（2026-12-28 R9；只补缺失行，不覆盖用户已有行/配置）：
+ *   - 0.4 web-app 把多数工具行从全局层移进 preset；已装 preset.json 若仍缺这些行，assistant 在 0.4 下会丢工具；
+ *   - 按 seed 行顺序补入（time-context 缺时仍插到首位），compaction 组内补 tool-result-pruner 与 isolate 键；
+ *   - 幂等：第二次读取不再变更；只动 assistant，不碰用户自建预设。
+ */
+export function ensureAssistantSeedRows(id, plugins) {
+	if (id !== "assistant" || !Array.isArray(plugins)) return false;
+	let changed = false;
+	for (const seedRow of ASSISTANT_BASE_ROWS) {
+		const existing = findSeedRow(plugins, seedRow);
+		if (!existing) {
+			const row = cloneRow(seedRow);
+			if (seedRow.id === "time-context") plugins.unshift(row);
+			else plugins.push(row);
+			changed = true;
+			continue;
+		}
+		if (!Array.isArray(seedRow.config) || !Array.isArray(existing.config)) continue;
+		for (const seedSub of seedRow.config) {
+			if (!findSeedRow(existing.config, seedSub)) {
+				existing.config.push(cloneRow(seedSub));
+				changed = true;
+			}
+		}
+		if (seedRow.isolate && typeof seedRow.isolate === "object") {
+			if (!existing.isolate || typeof existing.isolate !== "object") existing.isolate = {};
+			for (const [key, value] of Object.entries(seedRow.isolate)) {
+				if (existing.isolate[key] === undefined) {
+					existing.isolate[key] = cloneRow(value);
+					changed = true;
+				}
+			}
+		}
+	}
+	return changed;
 }
 
 /** v1 数据迁移：rules.md → rules.json；补齐 schema 2 与 budget/tools；剔除动态生成行；补日期上下文行。 */
@@ -262,7 +305,7 @@ function migratePreset(id, raw) {
 		tools: initialToolPolicy(id, preset),
 		plugins: stripManagedRows(preset.plugins)
 	};
-	const timeContextAdded = ensureTimeContextRow(id, next.plugins);
+	const rowsAdded = ensureAssistantSeedRows(id, next.plugins);
 	if (!existsSync(rulesJsonFile(id))) {
 		const legacyFile = legacyRulesFile(id);
 		if (existsSync(legacyFile)) {
@@ -277,7 +320,7 @@ function migratePreset(id, raw) {
 			writeJsonAtomic(rulesJsonFile(id), JSON.parse(JSON.stringify(DEFAULT_RULES)));
 		}
 	}
-	if (preset.schema !== 2 || !hadTools || timeContextAdded) {
+	if (preset.schema !== 2 || !hadTools || rowsAdded) {
 		try { writeJsonAtomic(presetFile(id), next); }
 		catch (err) { warn(null, `预设 ${id} 数据迁移写盘失败: ${String(err?.message ?? err)}`); }
 	}
@@ -662,6 +705,58 @@ function registerChannel(ctx, handler) {
 	});
 }
 
+/* ---------------- 宿主能力上报（host-compat 可选；2026-12-28 补 c.9 探测缺口） ---------------- */
+
+/**
+ * 纯函数：把 probe 结果与 channelFace 可用性合成 host-compat 分片条目（离线可测）。
+ * 诚实降级：probe 缺失/未知 ⇒ 不伪报 OK；channelFace 缺失 ⇒ DEGRADED 并写明回落旧 RPC；
+ * 未知能力键由 host-compat 侧按缺失处理，这里只保留本包声明的两个键。
+ */
+export function composeCompatEntry({ probe = null, hasFace = true, version = VERSION } = {}) {
+	const allowed = new Set(COMPAT_REQUIRES);
+	const missing = Array.isArray(probe?.missing) ? probe.missing.filter((key) => allowed.has(key)) : [];
+	const blocked = Array.isArray(probe?.blocked) ? probe.blocked.filter((key) => missing.includes(key)) : [];
+	let state = probe && ["OK", "DEGRADED", "BLOCKED"].includes(probe.state) ? probe.state : "OK";
+	const notes = [];
+	if (probe?.notes) notes.push(String(probe.notes));
+	if (hasFace !== true) {
+		if (state === "OK") state = "DEGRADED";
+		notes.push("host-compat 未提供 channelFace ⇒ 通道回落旧 RPC（如实降级）");
+	}
+	const base = "预设注册经 agentPresets；RPC 通道经 seams.channelFace；工具策略守卫在预设 scope 内调 tools.restrict";
+	return {
+		id: HC_ID,
+		version: String(version ?? VERSION),
+		state,
+		missing,
+		blocked,
+		note: notes.length ? `${base}；${notes.join("；")}` : base
+	};
+}
+
+async function reportCompat(ctx) {
+	try {
+		const seams = await import("@ericality/dsh-host-compat/seams").catch(() => null);
+		const hc = await import("@ericality/dsh-host-compat").catch(() => null);
+		const prober = (typeof seams?.probe === "function" ? seams : null) || (typeof hc?.probe === "function" ? hc : null);
+		const reporter = (typeof hc?.report === "function" ? hc : null) || (typeof seams?.report === "function" ? seams : null);
+		const hasFace = typeof seams?.channelFace === "function";
+		let probeResult = null;
+		if (prober) {
+			try { probeResult = prober.probe(COMPAT_REQUIRES, HC_ID, VERSION, ctx); } catch { probeResult = null; }
+		}
+		const entry = composeCompatEntry({ probe: probeResult, hasFace });
+		if (reporter) { reporter.report(entry); return entry; }
+		const base = process.env.DSH_COMPAT_DIR || join(process.env.DSH_HOME || join(homedir(), ".dsh"), "plugin-data", "host-compat");
+		mkdirSync(join(base, "compat-status.d"), { recursive: true });
+		writeFileSync(join(base, "compat-status.d", `${HC_ID}.json`), JSON.stringify({ schema: 1, ...entry, probedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
+		return entry;
+	} catch (err) {
+		try { ctx?.logger?.warn?.(`${HC_ID}: host-compat 适配上报失败（仅内存态）: ${String(err?.message ?? err)}`); } catch { /* 忽略 */ }
+		return null;
+	}
+}
+
 /* ---------------- 入口 ---------------- */
 
 export async function apply(ctx, config) {
@@ -740,16 +835,20 @@ export async function apply(ctx, config) {
 			return { ok: false, error: { code: "bad-request", message, details: {} } };
 		}
 	});
+	void reportCompat(ctx);
 }
 
 /** 离线自测钩子（仅供 evidence 探针使用；生产无消费者）。 */
 export const __test = {
 	migratePreset,
+	ensureAssistantSeedRows,
 	initialToolPolicy,
 	globalToolNames,
 	readLegacyAssistantConfig,
 	readGuardState,
 	guardStateFile,
 	hostCompatUiFile,
+	composeCompatEntry,
+	reportCompat,
 	handle
 };

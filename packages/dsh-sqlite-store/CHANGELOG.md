@@ -1,4 +1,6 @@
 # CHANGELOG
+## 0.1.2 dsh 0.4 兼容（2026-12-28）：engines.dsh / peerDependencies / dshCompat.host 追加 `^0.4.0-rc.1`，cordis 追加 `~4.3.0`（保留原范围）；仅声明与 README/手册同步，无代码/API/数据库格式变化。
+
 
 ## 0.1.1（2026-12-23）
 

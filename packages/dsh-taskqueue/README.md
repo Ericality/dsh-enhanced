@@ -9,7 +9,7 @@ DSH 宿主插件的任务队列：把不急的提示词先存进队列，等到�
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.4
+dsh plugin --profile web add @ericality/dsh-taskqueue@0.25.0
 ```
 
 依赖自动安装：本包依赖的共享库随安装自动带入（范围依赖），无需手动预装；profile 顶层若已装同一共享库会复用，保持单实例；横幅卡片由 `@ericality/dsh-notice-banner` 渲染。本包是单包 bundle，包内自带插件补丁文件，安装后在插件页启用，插件页在 bundle 详情页渲染。安装或升级后若宿主提示需要重载，请按提示重载一次。
@@ -40,6 +40,10 @@ dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.4
 - 三种会话目标：新建并复用、每次派发新建、指定会话；派发模型与档位**从宿主模型目录下拉选择**（与会话内模型菜单同源），可按任务覆盖、按队列全局默认，或跟随宿主与入队时的会话。
 - 模型工具同权：`queue_add` 支持 `target` 三态、`model`、`template`、`repeat`、`deferToOffpeak`、`attachments`（与面板/RPC 同语义同校验），入队前校验；agent 在宽限内为「目标新会话」布置的任务会被记为「已布置错峰任务」（只认 agent 自建 + 创建于触发之后）。
 - 会话面板活动分栏「本会话任务」：官方右侧会话面板内列出本会话相关未终态任务（待办、等低谷、定时、重启后、已派发待接管/已入收件箱、机械运行、待签收）；可取消项行尾两击「取消」，点行跳任务队列页；空即省略、不点会话岛、不触发回合。
+- 0.4 工作区动作（0.25.0）：侧栏工作区标题栏新增「向工作区排队」图标按钮，选择目标工作区并填写内容后直接入队（新建会话目标，显式 `workspaceId`，等低谷派发）；`cwd` 取目标工作区主目录。
+- 0.4 环境行（0.25.0）：官方会话面板 Environment 分栏新增「任务队列」行，展示本会话绑定的未终态任务数与全局队列脉搏（高峰/平峰/错峰关闭/暂停），点击打开任务队列页并收起浮层。
+- 显式工作区绑定（0.25.0）：面板/RPC/`queue_add` 的新建会话目标可带 `workspaceId`；按工作区 id 精确解析，同名/同目录多工作区不猜归属（保持未分组并告警）；重复任务继承任务工作区绑定。
+- Fiber.signal/task 生命周期（0.25.0）：0.4 宿主通过 `ctx.fiber.signal`/`ctx.fiber.task` 接入卸载与重载：定时器随 abort 取消、在飞 tick 单飞并等待落定、暂停等待者在卸载时全部放行；无 Fiber 能力时回退旧定时器行为。
 
 ## 配置
 
@@ -68,7 +72,7 @@ dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.4
 
 ## 兼容性
 
-- DSH 宿主版本：`^0.2.2-rc.1 || ^0.3.0-rc.1`（0.3.0-rc.1 为主验场；0.2.2 仅最小回归）。
+- DSH 宿主版本：`^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1`（0.3.0-rc.1 为生产主验场；0.4.0-rc.1 已离线适配，待 VM 与发版验证；0.2.2 仅最小回归）。
 - `@ericality/dsh-host-compat`：`>=0.1.1 <0.2.0`。
 - `@ericality/dsh-banner-kit`：`>=0.1.0 <0.2.0`；`@ericality/dsh-cost-tier`：`>=0.1.0 <0.2.0`。
 - Node.js：`>=24.9.0`。
@@ -80,3 +84,13 @@ dsh plugin --profile web add @ericality/dsh-taskqueue@0.24.4
 MIT，见 LICENSE。
 
 更新日志见 [CHANGELOG.md](CHANGELOG.md)。
+
+## DSH 0.4 适配（0.25.0）
+
+- H3 任务 cwd：0.4 优先 `registry.environments.mainDirectory(workspace.defaultEnvironmentId)`，0.3 回落 `workspace.path`；无上下文会话且仅唯一工作区时兜底用其主目录。
+- R6 服务键：client 静态 `inject` 的 `remote.session` 改为 `remote:session`；旧点号键仅在只读运行时回退中保留（0.2.2/0.3 兼容，不参与 inject）。
+- 工作区与显式 workspaceId：新增 `lib/ws-binding.js`（主目录解析、按 id/会话归属、同目录多工作区不猜归属）；RPC `add`/`edit`、`queue_add` 与客户端新建会话表单/工作区排队弹窗均接显式 `workspaceId`，`applyNewSessionTarget` 真实落到入队路径；`createTaskSession` 支持 `{cwd, workspaceId}` 并按解析结果 `attachSession`。
+- 0.4 槽：`sidebar.workspaces.header.action`（向工作区排队，显式 `workspaceId`）与 `conversation.session.panel.environment.row`（本会话任务绑定与队列脉搏）；槽未声明或 0.3 宿主上静默跳过，不影响既有槽与功能。
+- Fiber 生命周期：`lib/fiber-runtime.js` 统一接入 `ctx.fiber.signal` 与 `ctx.fiber.task`，tick 单飞、abort 取消定时器并排空在飞任务、暂停等待者卸载时放行；无 Fiber 时回退旧定时器行为。
+- 详情页：移除 `plugins.bundle.config` 注册；左栏任务队列页、入口开关与配置读写保留。
+- 验证：`node --check lib/*.js probes/*.mjs`；`probes/dsh040-adapt-test.mjs` 与 `probes/dsh040-runtime-test.mjs`，以及既有 probes（degraded-guard、gates-runner、mech-statemachine、plan-dependency、sqlite-store、sqlite-migrate）离线全绿；0.4 VM、发版与装机待 lead 统一执行。

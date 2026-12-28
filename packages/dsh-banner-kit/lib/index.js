@@ -314,7 +314,7 @@ export const REQUIRED_KEYS = ["schemaVersion", "sessionId", "source", "role", "k
  *    否则新版读旧分片会走 R6（`schemaVersion` 不符 ⇒ 重命名 `.bad` + 重建）⇒ 卡片全部看不见。 */
 // ★2026-09-20（用户已签）：新增 `commandId` —— **命令↔行配对键**（宿主发放的同源标识；`#A27` 选型 (乙)）。
 //   ⚠️ 走**声明**而非 `extraKeys` 偷渡（`T17`/B6：可选键静默未定义地带）。
-export const OPTIONAL_KEYS = ["turn", "rev", "mode", "pages", "ttlMs", "ctxKey", "anchorSeq", "cardId", "commandId", "anchorLevel", "form", "priority", "foldable", "family"];
+export const OPTIONAL_KEYS = ["turn", "rev", "mode", "pages", "ttlMs", "ctxKey", "anchorSeq", "cardId", "commandId", "anchorLevel", "form", "priority", "foldable", "defaultCollapsed", "family"];
 /**
  * ★A95：**卡锚定级别（anchorLevel）** —— 本字段属 `dsh-notice-banner` **私有契约**，不是宿主字段；
  *   若将来宿主定义同名/同义冲突字段，本插件**让位改名**（契约注见 `docs/plugins/dsh-notice-banner.md`）。
@@ -418,6 +418,7 @@ export function validateEntry(raw) {
 	if (raw.mode !== undefined && !MODES.includes(raw.mode)) return { ok: false, reason: "bad-enum", key: "mode" };
 	if (raw.rev !== undefined && !(isNum(raw.rev) && raw.rev >= 0)) return { ok: false, reason: "bad-type", key: "rev" };
 	if (raw.turn !== undefined && raw.turn !== null && !isNum(raw.turn)) return { ok: false, reason: "bad-type", key: "turn" }; // A 阶段（obs#3）：turn 允许显式 null（"无回合语义"的产生方，如命令类 balance）
+	if (raw.defaultCollapsed !== undefined && typeof raw.defaultCollapsed !== "boolean") return { ok: false, reason: "bad-type", key: "defaultCollapsed" };
 	if (raw.ttlMs !== undefined && !(isNum(raw.ttlMs) && raw.ttlMs >= 0)) return { ok: false, reason: "bad-type", key: "ttlMs" };
 	if (raw.pages !== undefined && !(Array.isArray(raw.pages) && raw.pages.every(isStr))) return { ok: false, reason: "bad-type", key: "pages" };
 	if (raw.anchorLevel !== undefined && raw.anchorLevel !== null && !(isStr(raw.anchorLevel) && ANCHOR_LEVELS.includes(raw.anchorLevel))) return { ok: false, reason: "bad-enum", key: "anchorLevel" };

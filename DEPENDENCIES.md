@@ -1,6 +1,6 @@
 # 依赖关系与发布顺序
 
-本文记录 dsh-enhanced 仓库全部 26 个包的依赖关系、发布层序与单实例约束。事实来源为各包 `package.json`（2026-12-17 现读）；与代码不一致时以代码为准并提 issue 修正本文。
+本文记录 dsh-enhanced 仓库 26 个在维护包（21 个公开包 + 5 个私有包）的依赖关系、发布层序与单实例约束。事实来源为各包 `package.json`（2026-12-28 现读）；与代码不一致时以代码为准并提 issue 修正本文。
 
 ## 1 快速结论
 
@@ -59,7 +59,10 @@
 | 包 | 状态 | 自动安装的 `@ericality` 依赖 |
 |---|---|---|
 | `dsh-auth-mfa` | 私有分发 | `host-compat` |
-| `dsh-memory-curator` | 私有分发 | 无 |
+| `dsh-drive-sync` | 私有分发 | `host-compat` |
+| `dsh-guard` | 私有分发 | `host-compat`、`sqlite-store` |
+| `dsh-line-guard` | 私有分发 | `host-compat`、`sqlite-store` |
+| `dsh-memory-curator` | 私有分发 | `host-compat` |
 | `dsh-finish` | 已废弃 | 无 |
 | `dsh-handoff` | 已废弃 | 无 |
 
@@ -71,7 +74,7 @@
 l1 纯库：dsh-cost-tier、dsh-cost-tree、dsh-reconcile、dsh-sqlite-store
 l2 共享底座：dsh-host-compat（全部可安装插件依赖）
 l3 依赖库：dsh-cost-pricing（依赖 l1 的 dsh-cost-tier）、dsh-banner-kit（依赖 l2）
-l4 独立插件：dsh-notice-banner、dsh-bg-image、dsh-quick-insert、dsh-pwa、dsh-mesh-panel、dsh-fileserve
+l4 独立插件：dsh-notice-banner、dsh-bg-image、dsh-quick-insert、dsh-pwa、dsh-mesh-panel、dsh-fileserve、dsh-preset-studio
 l5 费用、通知与任务队列家族：dsh-sessions-cost、dsh-cost-ledger、dsh-cost-guard、dsh-balance、dsh-notify、dsh-graceful-restart、dsh-taskqueue
 
 横幅发送插件：dsh-balance / dsh-cost-guard / dsh-cost-ledger / dsh-sessions-cost / dsh-notify / dsh-taskqueue
@@ -89,5 +92,5 @@ l5 费用、通知与任务队列家族：dsh-sessions-cost、dsh-cost-ledger、
 
 ## 6 私有与废弃
 
-- 私有分发：`dsh-auth-mfa`、`dsh-memory-curator` 不进入公开 registry，安装包由维护方提供；安装顺序仍遵守 l2 先于插件（memory-curator 无自有依赖，可独立安装）。
+- 私有分发：`dsh-auth-mfa`、`dsh-drive-sync`、`dsh-guard`、`dsh-line-guard`、`dsh-memory-curator` 不进入公开 registry，安装包由维护方提供；安装顺序仍遵守 l2 先于插件（均依赖 `host-compat`，`guard`/`line-guard` 另依赖 `sqlite-store`）。
 - 已废弃：`dsh-finish`、`dsh-handoff` 不再维护，不推荐新装，也不进入发布层序。

@@ -1,4 +1,13 @@
 # 更新日志
+## 0.7.3（2026-12-28，dsh 0.4 适配）
+
+- 117：ledger 卡 payload 新增 additive 字段 `defaultCollapsed: settings.defaultCollapsed === true`；保留 `foldable: settings.defaultCollapsed === true` 兼容旧渲染方。与 notice-banner 0.14.0 `nbInitialCollapsed` 对齐：有 `defaultCollapsed` 按它初始折叠，缺省回落旧 kind 规则。
+- **跨包依赖（已补）**：`defaultCollapsed` 已在 `dsh-banner-kit` 0.1.10 登记（`lib/fields.js` FIELDS、`OPTIONAL_KEYS`、`validateEntry` 类型校验）；banner-kit 探针 `default-collapsed-field-test.mjs` 16/0 含跨包现读。
+- 详情页配置项下线：不再注册 `plugins.bundle.config`；左栏页与入口开关原分工不变。
+- 0.4 兼容回归：事件面与 v4 会话布局 0.4 未变（findings-server）；本包仅声明/详情页/117 改动，无其它代码改动；0.4 新检查点对补账口径仍待 VM 观测。
+- 判据：`node --check lib/*.js`；`probes/default-collapsed-117-test.mjs` 5/0；`probes/sqlite-store-test.mjs` 43/43。
+- 未核：0.4 VM/面板/补账；`sqlite-migrate.mjs` 需参数未作为本轮判据。
+
 ## 0.7.2 跨平台路径修复（2026-12-23）：修复 Windows 旧 JSON 自动迁移备份/留档失败（与 taskqueue #509 同型）——`lib/sqlite-store.js` 的 `backupLegacyFiles` 与 `archiveLegacyFiles` 原先用 `p.split("/").pop()` 取文件名，Windows 原生 `C:\Users\…\cost-ledger.json` 切不出文件名，`join` 拼出含 `:` 的非法目标，`copyFileSync`/`renameSync` 报 ENOENT，导致备份失败、自动迁移失败、不生成 `cost-ledger.db`（DeskTopSHA 遗留 B-74）。现两处统一改用 `node:path` 的 `basename(p)`（保留备份 key 前缀与 `replace(/^([a-z]+)-/, "")`），不手写分隔符、不为平台加分支；表/SQL/RPC/配置键/UI/降级语义不变。探针 `probes/sqlite-store-test.mjs` 增静态守卫（备份/留档两函数须 `basename(` 且禁 `split("/")`）；旧码 0.7.1 负控 41/43（2 条静态守卫 FAIL），本版正控 43/43；`node --check` 通过。Windows 真机迁移与重启复验待 DeskTopSHA 回执。
 
 ## 0.7.1 独立性加载与留档 manifest 合并修复（2026-12-17）：`lib/sqlite-store.js` 对 helper `@ericality/dsh-sqlite-store` 的静态 import 改为顶层动态 `const { openStore } = await import("@ericality/dsh-sqlite-store")`（满足独立性审计 S3；helper 缺失时 `sqlite-store.js` 加载失败仍由 `index.js` 的 `await import("./sqlite-store.js")` catch 转为 degraded，旧 JSON 只读应急、写操作明确报错，行为与 0.7.0 收紧口径一致）；修复 `archiveLegacyFiles` 的 `migration-manifest.json` `files` 合并：旧实现把 `prev.files`（对象数组）直接交给 `new Map([...prev.files, ...moved...])`，二次留档/已有库再启动时 `new Map` 按键取到 `undefined`，JSON 落成 `[null]`（旧项全丢）；现按 `key` 建 Map（过滤 null/无 key 项）再叠加 `moved`，保留旧项顺序、同 key 更新原位、新项追加。探针新增 S3 动态加载与二次留档/追加合并断言（无 --real 41/41，`--real` 43/43）；版本 0.7.1，RPC/配置键/UI/产品语义不变。

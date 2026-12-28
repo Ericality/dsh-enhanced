@@ -121,7 +121,7 @@ window.__ModuleLoader__.load({
 		     全部旧行为（旧硬编码 PALETTE/ICONS/BADGES、无 pinned、无 `data-notice-palette`、浅色降级用 inline bg）；
 		     旧卡无 `family` ⇒ 按 `kind` 找族回落；`dsh-notice-legacy-render=1` 回退位**保持旧请求形状**（不带 want）。
 		   · `install` 按用户裁定不新增色板/图标变体：variant 仅 label+renderer，palette/icon 继承认 `restart` 族。 */
-		var NB_CLIENT_VER = "0.13.0";
+		var NB_CLIENT_VER = "0.14.0";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 		/** 2026-12-08（重启卡选项线）：服务端版本（`notice/list` 的 `want.version` 回包 `serverVersion`）。
 		 *  与 NB_CLIENT_VER 不一致 ⇒ 页面跑的是旧客户端 bundle（浏览器缓存/未刷新）⇒ 重启卡面板内提示刷新。
@@ -6295,6 +6295,15 @@ React.useEffect(function () {
 			return !nsNoFold(ent);
 		} catch (e) { return false; }
 	}
+	/** 117 defaultCollapsed 渲染契约（2026-12-28，0.14.0）：卡片初始折叠态由数据自声明 `defaultCollapsed` 决定；
+	 *  缺省（旧卡）回落旧 kind 规则（ledger/costs 默认折叠）；`foldable` 仍只表示折叠族资格，二者正交。
+	 *  纯函数（不读宿主/不写状态），供离线探针 probes/dsh04-compat-test.mjs 同源提取。 */
+	function nbInitialCollapsed(banner, kind) {
+		try {
+			if (banner && typeof banner.defaultCollapsed === "boolean") return banner.defaultCollapsed;
+			return kind === "ledger" || kind === "costs";
+		} catch (e) { return false; }
+	}
 	/** ★A110：家族（图标/徽章/色板/历史色）；缺字段回落 kind。 */
 	function nsFamOf(ent) {
 		try {
@@ -7864,7 +7873,7 @@ React.useEffect(function () {
 			// v0.6.2: costs 多会话费用 (dsh-sessions-cost) 同样默认折叠 (明细行多, 一行只露窗口合计);
 			// v0.6.3: costs 展开态 = SessionCostList 手风琴 (每会话一行可展开, 每类型一行明细, 不省略, 可滚动)
 			// 用户手动展开 (map=false) 后保持展开, 再次点击折叠 (map=true)
-			var defaultCollapse = kind === "ledger" || (kind === "costs");
+			var defaultCollapse = nbInitialCollapsed(banner, kind);
 			var collapsed = key !== "" && (defaultCollapse ? collapseByKey.get(key) !== false : collapseByKey.get(key) === true);
 			if (banner && banner.__forceFold) collapsed = true;
 			// 队列横幅 (kind=queue) 的可编辑面板开关 (v0.4.0): 内嵌实时任务队列,
@@ -8256,7 +8265,11 @@ React.useEffect(function () {
 			}
 			var toggle = function () {
 				if (key === "") return;
-				collapseByKey.set(key, !(collapseByKey.get(key) === true));
+				// 2026-12-28（0.14.0，117 defaultCollapsed）：首击须按「当前有效折叠态」取反 ——
+				// defaultCollapsed:true 卡初态来自数据而非 map（缺键⇒折叠）；旧写法首击写 true 仍折叠（需点两次）。
+				var curCollapsed = defaultCollapse ? collapseByKey.get(key) !== false : collapseByKey.get(key) === true;
+				if (banner && banner.__forceFold) curCollapsed = true;
+				collapseByKey.set(key, !curCollapsed);
 				setTick(function (v) { return v + 1; });
 				// ★任务 #400 批（2026-12-07 用户现场「一折叠就被裁」）：折叠/展开改变卡高后申报一次补滚，
 				//   否则卡底会被底部快捷条/输入框覆盖（0.11.65 只在卡挂载/卡高增长时申报，收缩不申报）。
@@ -9835,13 +9848,8 @@ React.useEffect(function () {
 				ctx.slots.inject("main", function () {
 					return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: nbInject }, thisPage);
 				});
-				ctx.slots.inject("plugins.bundle.config", function () {
-					return ctx.slots.register({
-						name: "plugins.bundle.config",
-						key: "@ericality/dsh-notice-banner",
-						inject: nbInject
-					}, ConfigCardWithEntry);
-				});
+				// 2026-12-28（0.14.0）详情页配置项下线：不再注册 plugins.bundle.config；左栏页与入口开关原分工不变。
+				// （CfgEntryField/ConfigCardWithEntry 保留给旧宿主/测试引用，不再挂详情页。）
 			} catch (e) { /* 配置槽不可用 ⇒ 静默（本地开关与读数路径照常） */ }
 		}
 

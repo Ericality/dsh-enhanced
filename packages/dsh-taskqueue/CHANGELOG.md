@@ -1,4 +1,16 @@
 # 更新日志
+## 0.25.0 DSH 0.4 适配（H3 / R6 / 工作区绑定 / 两个 0.4 槽 / Fiber / 详情页下线）（2026-12-28）
+
+- H3 硬断点：`onlyWorkspaceCwd()` 改读 0.4 `registry.environments.mainDirectory(workspace.defaultEnvironmentId)`（0.3 无该字段回落 `path`）；无上下文会话且仅唯一工作区时新任务 cwd 取工作区主目录，不再回退 `process.cwd()`。
+- R6：client 静态 `inject` 的旧点号键 `remote.session` 改为 `remote:session`，旧点号键只保留只读运行时回退（0.2.2/0.3 兼容，不参与 inject）。
+- 多目录/同名工作区与显式 workspaceId：新增 `lib/ws-binding.js`（主目录解析、按 id/会话归属、同目录多工作区不猜归属）；RPC `add`/`edit`、`queue_add` 与客户端新建会话表单/工作区排队弹窗接显式 `workspaceId`，`applyNewSessionTarget` 真实落到入队与编辑路径；`createTaskSession` 支持 `{cwd, workspaceId}` 并按解析结果 `attachSession`；重复任务继承 `workspaceId`，`list` 投影增 `workspaceId`/`cwd`（additive）；不存在的 `workspaceId` 报 `bad-request`，不退回猜测。
+- 0.4 槽位：注册 `sidebar.workspaces.header.action`（向工作区排队图标按钮，走显式 `workspaceId` + `target=new_once` 入队）与 `conversation.session.panel.environment.row`（本会话任务绑定与队列脉搏行，点击打开任务队列页）；槽未声明或 0.3 宿主上静默跳过，不影响既有槽与功能。
+- Fiber.signal/task 生命周期：新增 `lib/fiber-runtime.js`，接入 `ctx.fiber.signal` 与 `ctx.fiber.task`：tick 单飞（在飞时跳过重叠触发）、abort 取消定时器并排空在飞 tick、暂停等待者卸载时全部放行；无 Fiber 时回退旧定时器行为。
+- 详情页配置项下线：移除 `plugins.bundle.config` 注册，保留左栏任务队列页、入口开关与配置读写。
+- 验证：`node --check lib/*.js probes/*.mjs`；扩 `probes/dsh040-adapt-test.mjs`，新增 `probes/dsh040-runtime-test.mjs`（槽注册与 0.3 降级、Fiber 取消/排空正负控、显式 workspaceId 解析/载荷/表单行为）；既有 probes（degraded-guard、gates-runner、mech-statemachine、plan-dependency、sqlite-store、sqlite-migrate）全绿；证据见 `evidence/2026-12-28-dsh-0.4推荐批适配/p2/taskqueue/`。
+- VM 冒烟修正（2026-12-28）：① 面板词典（`PANEL_NS`）补 `tasks.workspace`/`tasks.workspaceAuto`/`tasks.workspaceHint`/`tasks.workspaceUnbound`（此前只写主 NS 词典，新建/编辑表单在工作区下拉处直显 key）；② 内部模块改名 `ws-binding.js`（原模块名相对导入路径命中发布四类串，已脱敏改名）。
+- 未完成/待验：0.4 VM 真浏览器两槽渲染、工作区选择与显式 workspaceId 端到端、Fiber 卸载排空真宿主行为待 lead 统一 VM 验证；未发版、未装机。
+
 ## 0.24.4 计划写面路径归一同口径（2026-12-23）：修复计划规格 `stages[].writeScopes` 只按 POSIX 口径校验/比较的问题——`lib/plan.js` 的 `isPosixRel` 原只拦 `/` 开头与按 `/` 切 `..`，`src\a`、`C:\proj\src`、`..\up` 会被接受，`writeScopeOverlap` 只按 `/` 前缀比较导致写面互斥漏判。现入口统一把 `\` 归一为 `/`（`src\a` 与 `src/a` 等价并落同一写面），拒绝 POSIX 绝对路径、Windows 盘符、UNC、`.`/`..` 段；`normalizeScope` 同时供校验与 `writeScopeOverlap` 使用，两者同口径。`probes/plan-dependency-test.mjs` 增 Windows 写法用例；旧码 0.24.3 负控 33/40（7 FAIL），本版正控 40/40；`node --check` 通过。不改计划哈希/派发门/写面互斥语义与 RPC、UI。
 
 ## 0.24.3 公开发布文档脱敏清理（2026-12-23）

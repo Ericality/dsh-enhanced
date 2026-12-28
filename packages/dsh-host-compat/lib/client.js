@@ -527,6 +527,24 @@ window.__ModuleLoader__.load({
 					".hc-tab[aria-selected=\"true\"]{background:var(--pp-glass-bg);color:var(--dsw-alias-label-primary);border-bottom-color:transparent}",
 					".hc-prow{padding:3px 12px;min-height:32px}",
 					".hc-prow-l1{min-height:24px}",
+					// 0.1.55（0.4 原生槽）：详情徽标、详情设置段入口开关与清单行“详情”深链
+					".hc-dbadge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:650;line-height:18px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,#9aa3b2);white-space:nowrap}",
+					".hc-dbadge-dot{width:6px;height:6px;border-radius:999px;background:var(--dsw-alias-label-tertiary,#8b97a8);flex:none}",
+					".hc-dbadge[data-tone=\"ok\"]{color:#15803d;border-color:rgba(34,197,94,.45);background:rgba(34,197,94,.10)}",
+					".hc-dbadge[data-tone=\"ok\"] .hc-dbadge-dot{background:#22c55e}",
+					".hc-dbadge[data-tone=\"warn\"]{color:#b45309;border-color:rgba(245,158,11,.5);background:rgba(245,158,11,.12)}",
+					".hc-dbadge[data-tone=\"warn\"] .hc-dbadge-dot{background:#f59e0b}",
+					".hc-dbadge[data-tone=\"error\"]{color:#b91c1c;border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.12)}",
+					".hc-dbadge[data-tone=\"error\"] .hc-dbadge-dot{background:#ef4444}",
+					"body[data-ds-dark-theme] .hc-dbadge[data-tone=\"ok\"]{color:#86efac}",
+					"body[data-ds-dark-theme] .hc-dbadge[data-tone=\"warn\"]{color:#fcd34d}",
+					"body[data-ds-dark-theme] .hc-dbadge[data-tone=\"error\"]{color:#fca5a5}",
+					".hc-bs{padding:12px 14px;border:1px solid color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 26%,var(--dsw-alias-border-l2,rgba(128,128,128,.22)));border-radius:12px;background:color-mix(in srgb,var(--pp-accent,var(--dsw-alias-state-business-primary)) 4%,transparent);margin:0 0 12px}",
+					".hc-bs-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px}",
+					".hc-bs-k{flex:none;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary,#eceff4)}",
+					".hc-bs-v{font-size:11.5px;color:var(--dsw-alias-label-secondary,#9aa3b2);overflow-wrap:anywhere}",
+					".hc-bs-link{flex:none;margin-left:auto}",
+					".hc-prow-open{flex:none;height:22px;padding:0 8px;font-size:10.5px;line-height:20px;margin-left:auto}",
 				].join("");
 				(document.head || document.documentElement).appendChild(st);
 			} catch (e) { /* 样式注入失败不影响功能 */ }
@@ -1127,7 +1145,16 @@ window.__ModuleLoader__.load({
 					h("span", {
 						className: "hc-time", key: "t", "data-hc-probed": own ? "own" : "agg",
 						title: own ? "该行探测时间" : "该行未下发独立 probedAt，取聚合探测时间（RPC 载荷无逐行值）"
-					}, "探测 " + fmtProbedAt(iso) + (own ? "" : "†"))
+					}, "探测 " + fmtProbedAt(iso) + (own ? "" : "†")),
+					(kindOf(p) !== "lib" && navAvailable()) ? h("button", {
+						className: "hc-btn hc-prow-open", type: "button", key: "open",
+						"data-hc-open-bundle": String((p && p.id) || ""),
+						title: "在插件管理页打开该包详情",
+						onClick: function (ev) {
+							try { if (ev && ev.stopPropagation) ev.stopPropagation(); } catch (e) {}
+							openBundleFor(String((p && p.id) || ""));
+						}
+					}, "详情") : null
 				),
 				h("div", { className: "hc-prow-l2", key: "l2" },
 					h("span", { className: "hc-miss", key: "m" }, missingText(p && p.missing)),
@@ -1137,6 +1164,182 @@ window.__ModuleLoader__.load({
 		}
 		function listSection(phase, children) {
 			return h("section", { className: "hc-list", "data-hc-list": "1", "data-hc-list-phase": phase, key: "hc-list" }, children);
+		}
+
+		/* ═══ 0.1.55（0.4 原生槽）═══
+		   · plugins.bundle.settings：在 @ericality/ 与 @local/ bundle 的「设置」tab 原生渲染
+		     入口开关 + 适配状态；0.3 无此槽 ⇒ 不注册、不报错、行为不变。
+		   · plugins.detail.badge：详情页标题旁显示该包宿主适配状态徽标。
+		   · pluginNavigation.openBundle：清单行「详情」与设置段「打开宿主适配层」深链；0.3 无此服务 ⇒ 按钮不显示。 */
+		function selfPkgName(subject) {
+			try {
+				if (!subject || (subject.kind !== "bundle" && subject.kind !== "row")) return null;
+				var name = subject.pkg && subject.pkg.name ? String(subject.pkg.name) : "";
+				return /^@(ericality|local)\//.test(name) ? name : null;
+			} catch (e) { return null; }
+		}
+		function navAvailable() {
+			try {
+				if (!pluginCtx || typeof pluginCtx.get !== "function") return false;
+				var nav = pluginCtx.get("pluginNavigation");
+				return !!(nav && typeof nav.openBundle === "function");
+			} catch (e) { return false; }
+		}
+		function openBundleFor(id) {
+			try {
+				if (!pluginCtx || typeof pluginCtx.get !== "function") return false;
+				var nav = pluginCtx.get("pluginNavigation");
+				if (!nav || typeof nav.openBundle !== "function") return false;
+				var pkg = String(id || "").trim();
+				if (!pkg) return false;
+				if (pkg.indexOf("@") !== 0) pkg = "@ericality/" + pkg;
+				nav.openBundle(pkg);
+				return true;
+			} catch (e) { return false; }
+		}
+		function compatRowsFor(plugins, pkgName, rowId) {
+			var name = String(pkgName || "");
+			var shortName = name.slice(name.lastIndexOf("/") + 1);
+			var rid = String(rowId || "");
+			var ids = {};
+			[name, shortName, rid, rid ? "@ericality/" + rid : "", rid ? "dsh-" + rid : ""].forEach(function (x) { if (x) ids[String(x)] = 1; });
+			var out = [];
+			for (var i = 0; i < (plugins || []).length; i++) {
+				var p = plugins[i];
+				if (!p || !p.id) continue;
+				var pid = String(p.id);
+				if (ids[pid] || pid.indexOf(name + "/") === 0 || pid === name + "#" + rid) out.push(p);
+			}
+			return out;
+		}
+		function compatSummary(rows) {
+			var worst = "OK";
+			var nonOk = 0;
+			for (var i = 0; i < (rows || []).length; i++) {
+				var cat = categoryOf(rows[i]);
+				if (cat !== "OK") nonOk += 1;
+				if (cat === "BLOCKED") worst = "BLOCKED";
+				else if (cat === "DEGRADED" && worst !== "BLOCKED") worst = "DEGRADED";
+				else if (cat !== "OK" && cat !== "DEGRADED" && cat !== "BLOCKED" && worst === "OK") worst = cat;
+			}
+			var tone = worst === "OK" ? "ok" : (worst === "DEGRADED" ? "warn" : (worst === "BLOCKED" ? "error" : "neutral"));
+			return { cat: worst, label: CATEGORY_LABEL[worst] || worst, tone: tone, total: (rows || []).length, nonOk: nonOk };
+		}
+		function hcStateBadge(sum) {
+			return h("span", { className: "hc-dbadge", "data-hc-state-badge": "1", "data-state": sum.cat, "data-tone": sum.tone },
+				h("span", { className: "hc-dbadge-dot", "aria-hidden": "true" }),
+				"宿主适配 " + sum.label);
+		}
+		function HostCompatDetailBadge(props) {
+			var pkgName = selfPkgName(props && props.subject);
+			if (!pkgName) return null;
+			return h(HostCompatDetailBadgeInner, { subject: props.subject, pkgName: pkgName });
+		}
+		function HostCompatDetailBadgeInner(props) {
+			useStore();
+			React.useEffect(function () { loadStatus(false); }, []);
+			var subject = props.subject || {};
+			var rowId = subject.kind === "row" && subject.row ? String(subject.row.rowId || "") : "";
+			var plugins = (store.status && Array.isArray(store.status.plugins)) ? store.status.plugins : [];
+			var rows = compatRowsFor(plugins, props.pkgName, rowId);
+			if (!rows.length) return null;
+			var sum = compatSummary(rows);
+			return h("span", {
+				className: "hc-dbadge", "data-hc-detail-badge": "1", "data-state": sum.cat, "data-tone": sum.tone,
+				title: "宿主适配层：" + sum.label + (sum.total > 1 ? "（" + sum.total + " 条，非 OK " + sum.nonOk + "）" : "")
+			}, [
+				h("span", { className: "hc-dbadge-dot", key: "d", "aria-hidden": "true" }),
+				h("span", { key: "t" }, "适配 " + sum.label)
+			]);
+		}
+		function HostCompatBundleSettings(props) {
+			var pkgName = selfPkgName(props && props.subject);
+			if (!pkgName) return null;
+			return h(HostCompatBundleSettingsInner, { subject: props.subject, pkgName: pkgName, registry: props.registry, runtime: props.runtime });
+		}
+		function HostCompatBundleSettingsInner(props) {
+			useStore();
+			var tickState = React.useState(0); var tick = tickState[1];
+			var busyState = React.useState(false); var busy = busyState[0], setBusy = busyState[1];
+			var errState = React.useState(""); var err = errState[0], setErr = errState[1];
+			React.useEffect(function () { loadStatus(false); }, []);
+			React.useEffect(function () {
+				var off = null;
+				try { if (props.registry && typeof props.registry.subscribe === "function") off = props.registry.subscribe(function () { tick(function (n) { return n + 1; }); }); } catch (e) { off = null; }
+				return function () { try { if (typeof off === "function") off(); } catch (e) {} };
+			}, []);
+			var subject = props.subject || {};
+			var rowId = subject.kind === "row" && subject.row ? String(subject.row.rowId || "") : "";
+			var plugins = (store.status && Array.isArray(store.status.plugins)) ? store.status.plugins : [];
+			var rows = compatRowsFor(plugins, props.pkgName, rowId);
+			var entry = null;
+			try {
+				var reg = props.registry || null;
+				if (reg && typeof reg.get === "function") {
+					entry = reg.get(props.pkgName) || null;
+					// 宿主适配层 0.1.55：部分消费包登记 id 用短名（dsh-preset-studio / dsh-guard / dsh-line-guard），
+					// 其余用完整包名（@ericality/dsh-*）⇒ 完整名查不到时按短名兜底（vm-ui 实测 D1）。
+					if (!entry && String(props.pkgName || "").indexOf("/") >= 0) {
+						var shortId = String(props.pkgName).slice(String(props.pkgName).indexOf("/") + 1);
+						entry = reg.get(shortId) || null;
+					}
+				}
+			} catch (e) { entry = null; }
+			if (!entry && !rows.length) return null;
+			var on = false; var unknown = true;
+			if (entry) { try { var v = entry.get(); on = v === true; unknown = typeof v !== "boolean"; } catch (e) { unknown = true; } }
+			function toggle() {
+				if (!entry || busy || unknown) return;
+				setBusy(true); setErr("");
+				var applyTarget = !on;
+				try {
+					Promise.resolve(entry.set(applyTarget)).then(function (res) {
+						setBusy(false);
+						if (res && res.ok === false) setErr("保存失败：" + String((res.error && res.error.message) || (res.error && res.error.code) || "未知错误"));
+						tick(function (n) { return n + 1; });
+					}, function (e2) {
+						setBusy(false); setErr("保存失败：" + String((e2 && e2.message) || e2));
+					});
+				} catch (e2) { setBusy(false); setErr("保存失败：" + String((e2 && e2.message) || e2)); }
+			}
+			var sum = rows.length ? compatSummary(rows) : null;
+			var rowNodes = [];
+			if (entry) {
+				rowNodes.push(h("div", { className: "hc-bs-row", key: "entry" }, [
+					h("span", { className: "hc-bs-k", key: "k" }, "左侧栏入口"),
+					h("button", {
+						key: "sw", type: "button", role: "switch", className: "cfg-switch",
+						"aria-checked": on ? "true" : "false", "aria-label": "在左侧栏显示入口",
+						"data-hc-bs-switch": props.pkgName, disabled: busy || unknown, onClick: toggle
+					}),
+					h("span", { className: "hc-bs-v", key: "v" }, unknown ? "读取中…" : (on ? "显示中（关闭后收进左侧栏「更多」菜单）" : "已收进左侧栏「更多」菜单"))
+				]));
+			}
+			rowNodes.push(h("div", { className: "hc-bs-row", key: "state" }, sum ? [
+				h("span", { className: "hc-bs-k", key: "k" }, "适配状态"),
+				hcStateBadge(sum),
+				h("span", { className: "hc-bs-v", key: "v" }, (rows[0] && rows[0].version ? "v" + String(rows[0].version) : "") + (rows[0] && rows[0].note ? " · " + String(rows[0].note) : ""))
+			] : [
+				h("span", { className: "hc-bs-k", key: "k" }, "适配状态"),
+				h("span", { className: "hc-bs-v", key: "v" }, "尚未探测（宿主适配层页或刷新后显示）")
+			]));
+			if (navAvailable()) {
+				rowNodes.push(h("div", { className: "hc-bs-row", key: "link" }, [
+					h("button", {
+						className: "hc-btn hc-bs-link", type: "button", key: "open",
+						"data-hc-open-hostcompat": "1",
+						onClick: function () { openBundleFor(PKG); }
+					}, "打开宿主适配层")
+				]));
+			}
+			if (err) rowNodes.push(h("div", { className: "hc-bs-row", key: "err", role: "alert" }, h("span", { className: "hc-bs-v", key: "v" }, err)));
+			return h("section", { className: "hc-bs", "data-hc-bundle-settings": "1", "data-hc-pkg": props.pkgName, key: "hc-bs" }, [
+				h("div", { className: "cfg-section-head", key: "head" }, [
+					h("span", { className: "cfg-section-t", key: "t" }, "宿主适配层"),
+					h("span", { className: "cfg-section-meta", key: "m" }, "入口开关与适配状态（宿主适配层统一管理）")
+				]),
+				rowNodes
+			]);
 		}
 		function HostCompatListSection(_props) {
 			useStore();
@@ -2219,6 +2422,33 @@ window.__ModuleLoader__.load({
 					}, HostCompatDetailSection);
 				});
 			} catch (e) { /* 槽不可用: 静默降级（不崩不空白, 其它入口不受影响） */ }
+
+			// 2) 0.4 原生槽：bundle 设置 tab 注入「宿主适配层」段（左侧栏入口开关 + 适配状态 + 打开宿主适配层）
+			//    0.3 无此槽 ⇒ inject 抛错/未声明被 try 吞掉，行为不变；后端 bundle.settings 仅由 0.4 渲染。
+			try {
+				if (sidebarEntryRegistry) {
+					ctx.slots.inject("plugins.bundle.settings", function () {
+						return ctx.slots.register({
+							name: "plugins.bundle.settings",
+							id: "host-compat-settings",
+							order: 80,
+							inject: function () { return { registry: sidebarEntryRegistry, runtime: entryRuntime }; }
+						}, HostCompatBundleSettings);
+					});
+				}
+			} catch (e) { /* 0.3 无此槽: 静默跳过 */ }
+
+			// 3) 0.4 原生槽：详情页标题旁适配状态徽标（0.3 无此槽 ⇒ 静默跳过）
+			try {
+				ctx.slots.inject("plugins.detail.badge", function () {
+					return ctx.slots.register({
+						name: "plugins.detail.badge",
+						id: "host-compat-badge",
+						order: 80,
+						inject: function () { return {}; }
+					}, HostCompatDetailBadge);
+				});
+			} catch (e) { /* 0.3 无此槽: 静默跳过 */ }
 		}
 
 		exports.inject = inject;

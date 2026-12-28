@@ -1,4 +1,5 @@
 # @ericality/dsh-bg-image
+> 2026-12-28（v8.1.28）：适配 dsh 0.4；左栏插件页配置项已下线（配置统一在左栏插件页）；含 0.4 锚点与跨哈希兜底。
 
 Full-page wallpaper with daily, folder-shuffle and custom image modes plus frosted-glass overlay controls.
 

@@ -1,4 +1,15 @@
 # 更新日志
+## 0.13.0（2026-12-28，dsh 0.4 适配）
+
+- 320② 运行时通知类型自注册：服务端 `registerNotifyType(def)` 同源更新 `NOTIFY_TYPES` / `TYPE_MAP` / `DEFAULT_OFF_TYPES`；默认 `defaultOff:true`（不推、不回落 `routeDefault`）；注册类型进入设置页 `get.types`，可逐 type 配渠（`routes[type]`）或关（`[]`）。
+- 暴露口：模块导出 `registerNotifyType`/`listNotifyTypes`；`notifyHub` 服务新增 `registerType`/`listTypes`；RPC `get` 同通道新增 `registerType` 端点（`/api/notify-hub/registerType`；channelFace eps 同步）。内置 18 项不可覆盖；同 type 重复注册幂等。
+- line-guard 0.1.10 注册 `line-guard.hardline`（group=DSH-任务、level=timeSensitive、hasProducer=true、defaultOff=true）；旧 notify 无 `registerType` 时静默跳过（走 `FALLBACK_TYPE_SPEC` 兜底）。
+- 客户端兜底同源：`TYPES_FALLBACK` 仍为内置 18 项、与 `NOTIFY_TYPES` 内置项逐字一致；运行时注册类型只由服务端 `get.types` 下发（不在客户端硬编码）。
+- 详情页配置项下线：不再注册 `plugins.bundle.config`；左栏页与入口开关原分工不变。
+- VM 冒烟修正（客户端）：默认不推类型（defaultOff，如 `line-guard.hardline` / `team.member.done` / `task.aborted`）在「默认」态直接点「自选」时因 effective 为空会落成 off、无法选设备；现回退到默认路由解析结果（与「关闭→自选」同起点），逐 type 自选可达。
+- 判据：`node --check lib/*.js`；`probes/notify-type-register-test.mjs` 13/0（含 RPC 端点、幂等、内置不可覆盖、默认不推、坏 level 拒绝）。
+- 未核：0.4 真宿主/真浏览器设置页逐 type 配渠与推送路由；R9 禁真实测试推送未发；`line-guard.hardline` 实际送达读数待 VM。
+
 ## 0.12.24 关闭整页强调色底（2026-12-16）
 
 ### 变更

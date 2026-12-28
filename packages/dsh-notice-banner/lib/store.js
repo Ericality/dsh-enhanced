@@ -507,10 +507,11 @@ const ROW_RULES = new Map([
 	["assistant/message", { defKind: "assistant-step", filter: (ev) => ev?.surfaceOp === "append", turnOf: (d) => (Number.isInteger(d?.turn) ? d.turn : null), idOf: (d) => (Number.isInteger(d?.turn) && Number.isInteger(d?.step) ? `${d.turn}:${d.step}` : null) }]
 ]);
 
-/** 官方 `isCompactionCheckpoint`（`source.kind === "plugin" && source.plugin === "compact"` 的 `user/message`） */
+/** 官方 `isCompactionCheckpoint`：0.4/0.3 实际为 `source.kind === "compact-checkpoint"`（`compaction/src/types.ts:19`，
+ *  ui-chat `conversation-nodes/message.ts` 同判据）；保留旧 `{kind:"plugin",plugin:"compact"}` 兼容。 */
 function isCompactionCheckpointEvent(ev) {
 	const s = ev?.data?.source;
-	return !!(s && typeof s === "object" && s.kind === "plugin" && s.plugin === "compact");
+	return !!(s && typeof s === "object" && (s.kind === "compact-checkpoint" || (s.kind === "plugin" && s.plugin === "compact")));
 }
 
 /** `slotId = conversationContextKey(defKind, id)` —— **逐字**照官方 `${kind.length}:${kind}${id}`（设计稿 §10.2 钉死） */
@@ -619,6 +620,17 @@ export const KNOWN_NON_ROW_EVENT_TYPES = [
 	//   且**无 `seq`**、chat 面无 definition（`ui-chat` 命中全是 `kind/scope:"session"` 字符串）⇒ **非行**。
 	//   ⇒ 入「已知非行清单」（`#A71` 的"无 seq 事件按类型每会话一次"仍生效；本项使其不再计入未知）。
 	, "session"
+	// ★ 0.4 新事件（2026-12-28，dsh 0.4.0-rc.1 源码核对）：以下 4 类在 0.4 为 `KNOWN_SESSION_EVENT_TYPES` 成员，
+	//   但 chat 面定义（`packages/client/ui-chat` conversation-nodes 及全包 grep）**0 引用** ⇒ 无行身份：
+	//   · `environment/change`：`packages/session/session-environment/src/index.ts:33,174`（`{id}`，会话环境投影；仅 ui-session-panel 环境行）
+	//   · `workspace-root/change`：`packages/session/working-directory/src/index.ts:84,213`（`{cwd,host?}`，工作目录投影）
+	//   · `team/mode`：`packages/team/agent-team/src/index.ts:118`（`{enabled}`，团队模式投影）
+	//   · `action-cards/decision`：`packages/interaction/action-cards/src/index.ts:354`（卡片决策状态；卡片由 ui-action-cards 的 turnTail/fence 渲染，非行）
+	//   ⇒ 入「已知非行清单」：不建行、不计 `unknownRowTypes`；依据同步见 docs/plugins/dsh-notice-banner.md。
+	, "environment/change"
+	, "workspace-root/change"
+	, "team/mode"
+	, "action-cards/decision"
 ];
 const KNOWN_NON_ROW = new Set(KNOWN_NON_ROW_EVENT_TYPES);
 

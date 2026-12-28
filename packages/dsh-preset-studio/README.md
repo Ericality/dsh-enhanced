@@ -5,10 +5,10 @@
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-preset-studio@0.1.30
+dsh plugin --profile web add @ericality/dsh-preset-studio@0.2.0
 ```
 
-依赖 `@ericality/dsh-host-compat` >=0.1.24（随装自动带入）；兼容 DSH 宿主 `^0.2.2-rc.1 || ^0.3.0-rc.1`。
+依赖 `@ericality/dsh-host-compat` >=0.1.24（随装自动带入）；兼容 DSH 宿主 `^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1`。
 
 ## 用途
 
@@ -28,7 +28,9 @@ dsh plugin --profile web add @ericality/dsh-preset-studio@0.1.30
   - **tag 分组**：联网 / 读取 / 写入 / 执行 / 交互与展示 / 团队与子代理 / 任务与作业 / 插件族（队列、费用、记忆、文件、运维）/ MCP 分组（按 `mcp__<server>__` 动态）/ 其它。点 tag 批量开关，展开后可对单个工具覆盖。
   - 生效方式：预设作用域守卫（`tool-guard` 行）每 ≤2 秒读一次 preset.json，对话中新一步即按最新策略收窄/放开工具面；插件本体不卸载，其它预设不受影响。
   - 旧宿主「助手模式」开关（host-compat ui.json 的 assistant.allowed）在首次升级读取预设时一次性迁移：插件包与 MCP 组会并入 assistant 的 allowTools/allowTags。
-- 首发内容：问答助手（规则、预算与工具策略可改；工具出厂白名单与原「助手模式」一致；0.1.27 起带官方日期上下文 time-context）。
+- 首发内容：问答助手（规则、预算与工具策略可改；工具出厂白名单与原「助手模式」一致；0.1.27 起带官方日期上下文 time-context；0.2.0 起对齐 0.4 工具行：progress-updates、agent-instructions、tool-jobs、tool-schedule、skill-filesystem、tool-skill、command-goal、tool-goal、tool-subagent-control、tool-todo 与 compaction 组 tool-result-pruner）。
+- 详情页配置项：2026-12-28 起不注册 plugins.bundle.config；左栏「预设工作室」页与入口开关是唯一配置入口。
+- 宿主适配探测：0.2.0 起向 host-compat 上报分片（id dsh-preset-studio，探测 rpcHandle/tools），面板不再 NOT-INSTRUMENTED；未装 host-compat 时按降级分片如实上报。
 
 ## 数据位置
 

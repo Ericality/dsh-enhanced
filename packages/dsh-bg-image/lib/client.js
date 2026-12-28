@@ -2971,6 +2971,22 @@ body {
 			//   above  中窄屏: 输入框固定在底部但右侧没空位 → 介绍放输入框上方,
 			//               同时给消息列表底部预留空间, 最后一条消息不会被盖住
 			//   corner 其他 (输入框不在底部/无输入框): 右下角 bottom:10px
+			/** 0.4 语义锚点优先：`data-composer-seat`（0.4 `ConversationContent.tsx` 稳定属性）；跨哈希回落 `_composerSeat` 类后缀/旧哈希 `.wSkVaW_composerSeat`。 */
+			function findComposerSeat() {
+				try {
+					return document.querySelector("[data-composer-seat]")
+						|| document.querySelector("[class$='_composerSeat'], [class*='_composerSeat ']")
+						|| document.querySelector(".wSkVaW_composerSeat");
+				} catch (e) { return null; }
+			}
+			/** 0.4 会话滚动/正文区锚点：`data-conversation-scroll` 优先；跨哈希回落 `_viewArea` 类后缀/旧哈希 `.wSkVaW_viewArea`。 */
+			function findViewArea() {
+				try {
+					return document.querySelector("[data-conversation-scroll]")
+						|| document.querySelector("[class$='_viewArea'], [class*='_viewArea ']")
+						|| document.querySelector(".wSkVaW_viewArea");
+				} catch (e) { return null; }
+			}
 			function layoutCredit() {
 				if (!creditEl) return;
 				const vh = window.innerHeight || document.documentElement.clientHeight;
@@ -2980,7 +2996,7 @@ body {
 				let mode = "corner";
 				let reserve = false;
 				try {
-					const seat = document.querySelector(".wSkVaW_composerSeat");
+					const seat = findComposerSeat();
 					if (seat) {
 						const r = seat.getBoundingClientRect();
 						// sticky bottom:0 → 输入框底边贴住视口底
@@ -3012,7 +3028,7 @@ body {
 				creditEl.style.maxWidth = mode === "gutter" ? maxWidth + "px" : "";
 				creditEl.setAttribute("data-credit-mode", mode);
 				// above 模式: 消息列表底部预留介绍高度, 避免遮挡最后一条消息
-				const view = document.querySelector(".wSkVaW_viewArea");
+				const view = findViewArea();
 				if (view) {
 					const visible = creditEl.style.display !== "none"
 						&& getComputedStyle(creditEl).display !== "none"; // 兼容手机 CSS 隐藏
@@ -3023,7 +3039,7 @@ body {
 			let creditObserver = null;
 			function attachCreditObserver() {
 				if (typeof ResizeObserver === "undefined") return;
-				const seat = document.querySelector(".wSkVaW_composerSeat");
+				const seat = findComposerSeat();
 				// 已绑定且节点仍在文档中 → 不用重绑
 				if (!seat || (creditObserver && creditObserver._seat && creditObserver._seat.isConnected)) return;
 				if (creditObserver) creditObserver.disconnect();
@@ -3152,12 +3168,7 @@ body {
 				load: function () { return entryRuntime.refresh(); },
 				set: function (on) { return entryRuntime.save({ sidebarEntry: on === true }); }
 			});
-			ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({
-				name: "plugins.bundle.config",
-				key: "@ericality/dsh-bg-image",
-				locale: NS,
-				inject: cardInjected
-			}, BgImageCardWrapped));
+			// 2026-12-28（8.1.28）详情页配置项下线：不再注册 plugins.bundle.config；左栏页与入口开关原分工不变。
 
 			// ── 左侧栏入口 + 独立页面 (v7.4.0) ──
 			// 图标进 sidebar.panellist, 页面进 main (key 与图标 id 一致, 宿主按此配对)。

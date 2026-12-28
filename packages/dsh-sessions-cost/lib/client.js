@@ -765,14 +765,7 @@ window.__ModuleLoader__.load({
 			ctx.slots.inject("main", function () {
 				return ctx.slots.register({ name: "main", key: PANEL_ID, locale: PANEL_NS, inject: cardInjected }, PanelPage);
 			});
-			ctx.slots.inject("plugins.bundle.config", function () {
-				return ctx.slots.register({
-					name: "plugins.bundle.config",
-					key: PKG,
-					locale: NS,
-					inject: cardInjected
-				}, ConfigCardWithEntry);
-			});
+			// 2026-12-28（0.3.32）详情页配置项下线：不再注册 plugins.bundle.config；左栏页与入口开关原分工不变。
 		}
 
 		exports.inject = inject;

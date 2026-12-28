@@ -2049,6 +2049,7 @@ export async function reorderDevices(payload) {
 			case "saveDevice": return { ok: true, value: await saveDevice(payload) };
 			case "deleteDevice": return { ok: true, value: await deleteDevice(payload) };
 			case "setRoutes": return { ok: true, value: await setRoutes(payload) };
+			case "registerType": return { ok: true, value: registerNotifyType(payload) };
 			case "setOptions": return { ok: true, value: await setOptions(payload) };
 			case "reorderDevices": return { ok: true, value: await reorderDevices(payload) };   // ★件F：渠道排序（仅同类型组内）
 			case "saveTemplate": return { ok: true, value: await saveTemplate(payload) };       // v0.9.1：模板库新增/编辑
@@ -2262,6 +2263,36 @@ function emptySeps() {
  *  2026-12-08（通知中断状态，用户口径方案甲）：加入 `task.aborted`（取消类回合默认静默，
  *  与真实完成严格区分；想收时在设置页单独选渠道）。`task.failed`（出错类）不在此集合 ⇒ 跟随 routeDefault。 */
 export const DEFAULT_OFF_TYPES = new Set(["team.member.done", "task.aborted"]);
+
+/**
+ * 2026-12-28（0.13.0，320②）：**运行时通知类型自注册**。
+ *   - 服务端目录 `NOTIFY_TYPES` / 路由 `TYPE_MAP`（setRoutes 接受该 type）/ 分组与级别 / 默认不推 `DEFAULT_OFF_TYPES` 同源更新；
+ *   - 默认 `defaultOff:true` ⇒ 未显式配 `routes[type]` 时 `resolveRouteIds` 返回 []（不推，不回落 routeDefault）；
+ *     设置页按 `types[]` 渲染该行，可逐 type 配渠（写入 `routes[type]`）或关（写 `[]`）。
+ *   - 暴露口：本模块导出 `registerNotifyType` + `ctx.provide("notifyHub").registerType` + RPC `/api/notify-hub/registerType`；
+ *   - 幂等：同 type 重复注册返回当前目录（插件重载/多次 apply 安全）；内置 18 项不可覆盖。
+ */
+const REGISTERED_TYPES = new Set();
+export function listNotifyTypes() {
+	return NOTIFY_TYPES.map((t) => ({ type: t.type, label: t.label, group: t.group, level: t.level, hasProducer: t.hasProducer === true }));
+}
+export function registerNotifyType(def) {
+	const d = def && typeof def === "object" ? def : {};
+	const type = String(d.type ?? "").trim();
+	if (!type) throw new HubError("bad-request", "registerType.type 必填");
+	if (REGISTERED_TYPES.has(type)) return { ok: true, already: true, type: { ...TYPE_MAP.get(type) }, types: listNotifyTypes() };
+	if (TYPE_MAP.has(type)) throw new HubError("bad-request", `通知类型 "${type}" 为内置类型，不可覆盖`);
+	const group = String(d.group ?? "DSH-任务");
+	const level = String(d.level ?? "active");
+	if (!["passive", "active", "timeSensitive"].includes(level)) throw new HubError("bad-request", `registerType.level 非法: ${level}`);
+	const rec = { type, label: String(d.label ?? type), group, level, hasProducer: d.hasProducer !== false };
+	NOTIFY_TYPES.push(rec);
+	TYPE_MAP.set(type, rec);
+	REGISTERED_TYPES.add(type);
+	if (d.defaultOff !== false) DEFAULT_OFF_TYPES.add(type);
+	debug(`notify-hub: registerType ${type} group=${group} level=${level} defaultOff=${d.defaultOff !== false}`);
+	return { ok: true, type: { ...rec }, types: listNotifyTypes() };
+}
 
 /**
  * 2026-11-24（task-10）：turn/end 的 type 判定（纯函数；离线判据与在线发射同源）。
@@ -3684,7 +3715,7 @@ export async function apply(ctx, config) {
 		// ★`#A57`：先试官方 Fetch 面（`/api/notify-hub/<ep>`）
 		try {
 			if (typeof seams?.channelFace === "function") {
-				const eps = ["get", "saveDevice", "deleteDevice", "setRoutes", "setOptions", "reorderDevices", "saveTemplate", "deleteTemplate", "setTemplates", "preview", "test", "ui.get", "ui.set"];
+				const eps = ["get", "saveDevice", "deleteDevice", "setRoutes", "setOptions", "reorderDevices", "saveTemplate", "deleteTemplate", "setTemplates", "preview", "test", "ui.get", "ui.set", "registerType"];
 				const face = seams.channelFace(ctx, channel, eps, handler);
 				if (face?.ok) { rpcRegistered.add(channel); return { ok: true, via: "fetch", routes: face.routes }; }
 			}
@@ -3790,7 +3821,7 @@ export async function apply(ctx, config) {
 	// 服务名 notifyHub (§2.3; G6/RD-31): **`sendNotification(type, payload)` 是插件间唯一入口** ——
 	// 生产者一律 `ctx.get("notifyHub")` 后优先调 `sendNotification`; `send` 是同一函数的别名
 	// (**additive**, 行为逐字不变, 老调用方不受影响)。
-	try { ctx.provide?.("notifyHub", { send: sendNotification, sendNotification }); }
+	try { ctx.provide?.("notifyHub", { send: sendNotification, sendNotification, registerType: registerNotifyType, listTypes: listNotifyTypes }); }
 	catch (e) { ctx.logger?.warn?.(`dsh-notify: notifyHub 服务注册失败: ${sanitize(e?.message ?? e)}`); }
 
 	// 回合计时: sessionId -> { turn, startTs }

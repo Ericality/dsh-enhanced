@@ -27,6 +27,8 @@ import {
 	sanitizeRequestForJournal, selfCheck, sha256Hex, toolSchemaOf, toErrorInfo
 } from "./install.js";
 import { toServiceQuestions, questionAnswerText, mergePendingQuestions, dropPendingQuestion, isValidPendingQuestion } from "./questions.js";
+import { collectLiveJobs, buildJobRoster, formatJobRosterLines } from "./jobs-roster.js";
+import { createFiberRuntime } from "./fiber-runtime.js";
 export { cleanSettings, validateSettings, DEFAULT_CONTINUATION_TEXT, RESUME_SOURCE_KIND } from "./settings.js";
 export { pickAnchorFromIndex } from "./anchor.js";
 
@@ -583,6 +585,13 @@ async function reportCapability(ctx) {
 }
 
 export const apply = (ctx) => {
+	// 0.4 Fiber 精选：用 ctx.fiber.signal 在卸载/重载时取消轮询与等待；ctx.fiber.task 登记在飞任务供卸载等待落定。
+	//   0.3 无 ctx.fiber / signal / task 时由 createFiberRuntime 回退旧行为（定时器经 effect 清理，任务直接执行）。
+	const fiberRt = createFiberRuntime(ctx);
+	const runFiberTask = (label, fn) => fiberRt.task(fn).catch((err) => {
+		debug(`fiber task ${label} failed: ${String(err?.stack ?? err?.message ?? err)}`);
+		return null;
+	});
 	registerConfigApi(ctx);
 	// ★`#A193` 件③（2026-09-23 obs3S7；用户令「有问题就修问题，不要藏起来」）：**补 host-compat 申报面**。
 	//   本插件此前 **0 处 `requires`** ⇒ 不参加能力探测 ⇒ 「拿不到 `sessionEvents`（工具面行身份的唯一来源）」是**静默的**。
@@ -666,17 +675,35 @@ export const apply = (ctx) => {
 		return out;
 	};
 	const jobsService = () => { try { return ctx.get?.("jobs") ?? null; } catch { return null; } };
-	const isJobLive = (j) => j && (j.status === "running" || j.status === "stopping");
-	/** 计划 l 节：等待结束模式等后台 bash 作业跑完；立即重启模式打断并保留记录。 */
+	/** 计划 l 节：等待结束模式等后台作业跑完；立即重启模式打断并保留记录。
+	 *  0.4：无参 list() 只含无主作业，有主作业按 live agent 的 session id 逐个 list(sid) 汇总去重；
+	 *  同时读取 JobView.attached（true＝前台等待作业，缺省/false＝detached）；0.3 缺字段时按 detached 降级。 */
 	function liveJobs() {
-		try { const js = jobsService(); const list = js?.list ? js.list() : []; return list.filter(isJobLive); } catch { return []; }
+		try {
+			const agentIds = liveAgents().map((a) => String(a?.id ?? "")).filter(Boolean);
+			return collectLiveJobs(jobsService(), agentIds);
+		} catch { return []; }
+	}
+	function jobRoster() {
+		try { return buildJobRoster(liveJobs()); } catch { return { total: 0, attached: [], detached: [] }; }
+	}
+	/** 确认/强制确认卡：有运行中作业时用已登记的 lines 键展示「立即重启将打断」清单；无作业不产出空行/空壳。 */
+	function confirmBannerExtra(phase, base = {}) {
+		const extra = { phase, ...base };
+		if (phase === PHASE.CONFIRM || phase === PHASE.CONFIRM_FORCE) {
+			try {
+				const lines = formatJobRosterLines(jobRoster());
+				if (lines.length) extra.lines = lines;
+			} catch { /* 清单组装失败不挡确认卡 */ }
+		}
+		return extra;
 	}
 	function killLiveJobs(reason) {
 		let killed = 0;
 		try {
 			const js = jobsService();
 			for (const job of liveJobs()) {
-				try { js.kill(job.id, undefined, reason); killed++; debug(`job kill ${job.id} kind=${job.kind} owner=${String(job.owner ?? "")}`); }
+				try { js.kill(job.id, undefined, reason); killed++; debug(`job kill ${job.id} kind=${job.kind} attached=${job.attached === true} owner=${String(job.owner ?? "")}`); }
 				catch (err) { debug(`job kill fail ${job.id}: ${String(err?.message ?? err)}`); }
 			}
 		} catch { /* 能力缺失 ⇒ 如实降级（不打断、不静默：debug 留痕） */ }
@@ -757,12 +784,12 @@ export const apply = (ctx) => {
 		});
 	}
 
-	function clearConfirmTimer() { if (confirmTimer) { clearInterval(confirmTimer); confirmTimer = null; } }
+	function clearConfirmTimer() { if (confirmTimer) { fiberRt.clearInterval(confirmTimer); confirmTimer = null; } }
 	function clearGateTimers() {
 		clearConfirmTimer();
-		if (intent?.pollTimer) { clearInterval(intent.pollTimer); intent.pollTimer = null; }
-		if (intent?.quietTimer) { clearInterval(intent.quietTimer); intent.quietTimer = null; }
-		if (immediateWatchdog) { clearInterval(immediateWatchdog); immediateWatchdog = null; }
+		if (intent?.pollTimer) { fiberRt.clearInterval(intent.pollTimer); intent.pollTimer = null; }
+		if (intent?.quietTimer) { fiberRt.clearInterval(intent.quietTimer); intent.quietTimer = null; }
+		if (immediateWatchdog) { fiberRt.clearInterval(immediateWatchdog); immediateWatchdog = null; }
 	}
 	function releaseGate(reject) {
 		if (!gate) return;
@@ -807,21 +834,33 @@ export const apply = (ctx) => {
 	}
 
 	/** 恢复一条提问：按原 questions 原样重问；回答到达后把「原提问＋回答」注入会话让任务继续。
-	 *  用户放弃（ASK_CANCELLED）⇒ 注入「已放弃」说明；无应答器/客户端断开 ⇒ 10s 重试；重试用尽保留待下次开机。 */
+	 *  用户放弃（ASK_CANCELLED）⇒ 注入「已放弃」说明；无应答器/客户端断开 ⇒ 10s 重试；重试用尽保留待下次开机。
+	 *  0.4 Fiber：等待与提问可被卸载/重载中止（pending-questions.json 不动，留待下次开机重问）。 */
 	async function restoreOneQuestion(record) {
 		const sid = String(record?.sessionId ?? "");
-		if (!sid) return;
+		if (!sid || fiberRt.isCancelled()) return;
 		const uq = svc("userQuestions");
 		if (!uq || typeof uq.ask !== "function") {
 			debug(`restore question: userQuestions 能力不可用 ⇒ 保留待下次开机（sid=${sid.slice(0, 12)}）`);
 			return;
 		}
 		for (let attempt = 1; attempt <= QUESTION_RESTORE_MAX_ATTEMPTS; attempt++) {
+			if (fiberRt.isCancelled()) { debug(`restore question: 卸载/重载中，停止重试（保留待下次开机）sid=${sid.slice(0, 12)}`); return; }
 			let agent = null;
 			try { const r = await svc("sessionController")?.resolveAgent?.(sid); agent = r?.agent ?? null; } catch { agent = null; }
-			if (!agent) { await waitMs(QUESTION_RESTORE_RETRY_MS); continue; }
+			if (!agent) {
+				const w = await fiberRt.wait(QUESTION_RESTORE_RETRY_MS);
+				if (w === "aborted" || fiberRt.isCancelled()) return;
+				continue;
+			}
+			const askAbort = new AbortController();
+			const offAbort = fiberRt.onAbort(() => { try { askAbort.abort(); } catch { /* ignore */ } });
 			try {
-				const res = await uq.ask({ questions: record.questions, agent, signal: new AbortController().signal });
+				const res = await uq.ask({ questions: record.questions, agent, signal: askAbort.signal });
+				if (fiberRt.isCancelled() || askAbort.signal.aborted) {
+					debug(`restore question: 卸载/重载中，放弃本次回答（保留待下次开机）sid=${sid.slice(0, 12)}`);
+					return;
+				}
 				removePendingQuestion(sid, record.callId);
 				try {
 					agent.followup(createUserMessage({ content: [{ type: "text", text: questionAnswerText(record, res?.answers) }], source: { kind: RESUME_QUESTION_SOURCE, form: "notice", summary: RESUME_QUESTION_SUMMARY } }));
@@ -829,6 +868,10 @@ export const apply = (ctx) => {
 				} catch (err) { debug(`restore question followup fail sid=${sid.slice(0, 12)}: ${String(err?.message ?? err)}`); }
 				return;
 			} catch (err) {
+				if (fiberRt.isCancelled() || askAbort.signal.aborted) {
+					debug(`restore question: 卸载/重载中止提问（保留待下次开机）sid=${sid.slice(0, 12)}`);
+					return;
+				}
 				const code = String(err?.code ?? "");
 				if (code === "ASK_CANCELLED") {
 					removePendingQuestion(sid, record.callId);
@@ -839,7 +882,10 @@ export const apply = (ctx) => {
 					return;
 				}
 				debug(`restore question attempt ${attempt} sid=${sid.slice(0, 12)} code=${code || "?"} ${String(err?.message ?? err).slice(0, 120)}`);
-				await waitMs(QUESTION_RESTORE_RETRY_MS);
+				const w = await fiberRt.wait(QUESTION_RESTORE_RETRY_MS);
+				if (w === "aborted" || fiberRt.isCancelled()) return;
+			} finally {
+				offAbort();
 			}
 		}
 		debug(`restore question: 重试用尽 ⇒ 保留待下次开机（sid=${sid.slice(0, 12)}）`);
@@ -847,12 +893,13 @@ export const apply = (ctx) => {
 
 	/** 恢复待恢复提问（开机调用；onlySids 限定本次要恢复的会话）。 */
 	function restorePendingQuestions(onlySids) {
+		if (fiberRt.isCancelled()) { debug("restore pending questions: 卸载/重载中，跳过（保留待下次开机）"); return 0; }
 		const items = readPendingQuestions();
 		let n = 0;
 		for (const item of items) {
 			if (onlySids && !onlySids.has(item.sessionId)) continue;
 			n++;
-			void restoreOneQuestion(item);
+			void runFiberTask("restoreQuestion", () => restoreOneQuestion(item));
 		}
 		debug(`restore pending questions: ${n}/${items.length}`);
 		return n;
@@ -1118,8 +1165,8 @@ export const apply = (ctx) => {
 		if (!OVERRIDABLE_PHASES.has(intent.phase)) return { ok: false, error: { code: "stale", message: `当前相位 ${intent.phase}，不能选择立即重启` } };
 		const from = intent.phase;
 		clearConfirmTimer();
-		if (intent.pollTimer) { clearInterval(intent.pollTimer); intent.pollTimer = null; }
-		if (intent.quietTimer) { clearInterval(intent.quietTimer); intent.quietTimer = null; }
+		if (intent.pollTimer) { fiberRt.clearInterval(intent.pollTimer); intent.pollTimer = null; }
+		if (intent.quietTimer) { fiberRt.clearInterval(intent.quietTimer); intent.quietTimer = null; }
 		intent.mode = "immediate";
 		intent.userOk = true;
 		intent.phase = PHASE.DRAINING;
@@ -1129,7 +1176,7 @@ export const apply = (ctx) => {
 		const asked = interruptQuestionWaits("immediate");
 		debug(`choose immediate mode (from ${source}, 原相位 ${from}) jobs-killed=${killed} questions-interrupted=${asked} agents=${liveAgents().length}`);
 		pushBanner({ phase: PHASE.DRAINING, statusNote: `已拦截新请求；后台作业已打断 ${killed} 个${asked ? `；用户提问已打断 ${asked} 个（重启后按原提问重问）` : ""}` });
-		immediateWatchdog = setInterval(() => { void immediateTick(); }, 200);
+		immediateWatchdog = fiberRt.setInterval(() => { void runFiberTask("immediateTick", () => immediateTick()); }, 200);
 		intent.pollTimer = immediateWatchdog;
 		return { ok: true, value: { mode: "immediate", phase: PHASE.DRAINING, from } };
 	}
@@ -1139,9 +1186,9 @@ export const apply = (ctx) => {
 	function beginConfirmPhase(force = false) {
 		intent.phase = force ? PHASE.CONFIRM_FORCE : PHASE.CONFIRM;
 		if (force) intent.mode = "immediate"; // 待确认的强制重启（不确认不执行）
-		pushBanner({ phase: intent.phase, statusNote: CONFIRM_NOTE[intent.phase] }, true);
+		pushBanner(confirmBannerExtra(intent.phase, { statusNote: CONFIRM_NOTE[intent.phase] }), true);
 		clearConfirmTimer();
-		confirmTimer = setInterval(() => {
+		confirmTimer = fiberRt.setInterval(() => {
 			if (!intent || !CONFIRM_PHASES.has(intent.phase)) { clearConfirmTimer(); return; }
 			if (Date.now() > intent.cutoffMs) {
 				debug(`confirm phase timeout ⇒ cancelled (${intent.phase})`);
@@ -1160,7 +1207,7 @@ export const apply = (ctx) => {
 			debug(`reshow existing: awaiting manual restart why=${why}`);
 			return { ok: true, value: { phase: intent.phase, mode: intent.mode ?? null, existing: true, awaiting: true } };
 		}
-		pushBanner({ phase: intent.phase }, true);
+		pushBanner(confirmBannerExtra(intent.phase), true);
 		debug(`reshow existing card phase=${intent.phase} why=${why}`);
 		return { ok: true, value: { phase: intent.phase, mode: intent.mode ?? null, existing: true } };
 	}
@@ -1168,6 +1215,7 @@ export const apply = (ctx) => {
 	/** 立即重启的停稳判定与开火。 */
 	async function immediateTick() {
 		if (!intent || intent.phase !== "draining" || !gate || gate.fired) return;
+		if (fiberRt.isCancelled()) { debug("immediateTick: fiber 卸载/重载中，跳过本次停稳判定"); return; }
 		try {
 			const agents = liveAgents();
 			// 2026-12-09：停稳期间才落地的用户提问（模型请求已在飞、工具随后才到）⇒ 立刻打断并记录待重问。
@@ -1202,12 +1250,13 @@ export const apply = (ctx) => {
 			// 强退后仍不收敛（cancel 无效/仍有在跑）⇒ 硬上限直接开火，绝不再永久停在 draining。
 			if (gate.timedOutAt && Date.now() - gate.timedOutAt > 10000) {
 				debug("immediate: hard fire after timeout fallback");
+				if (fiberRt.isCancelled()) return;
 				await fireImmediate();
 				return;
 			}
 			if (busy.length === 0) {
 				gate.stable++;
-				if (gate.stable >= 3) await fireImmediate();
+				if (gate.stable >= 3 && !fiberRt.isCancelled()) await fireImmediate();
 			} else gate.stable = 0;
 		} catch (err) {
 			debug(`immediateTick error: ${String(err?.stack ?? err?.message ?? err)}`);
@@ -1229,8 +1278,8 @@ export const apply = (ctx) => {
 		gate.fired = true;
 		if (IS_DESKTOP) gate.manualHold = true;
 		intent.phase = "exiting";
-		if (immediateWatchdog) { clearInterval(immediateWatchdog); immediateWatchdog = null; }
-		if (intent.pollTimer) { clearInterval(intent.pollTimer); intent.pollTimer = null; }
+		if (immediateWatchdog) { fiberRt.clearInterval(immediateWatchdog); immediateWatchdog = null; }
+		if (intent.pollTimer) { fiberRt.clearInterval(intent.pollTimer); intent.pollTimer = null; }
 		const settings = await readSettings().catch(() => ({ ...SETTINGS_DEFAULTS }));
 		const scheduleId = intent.scheduleId;
 		const touched = new Set([...heldSessions(gate), ...gate.cancelled]);
@@ -1405,8 +1454,9 @@ export const apply = (ctx) => {
 	 *  ⚠️ v0.1.5: 进观察前必须先停本 timer, 否则 polling 与 observing 双 timer 竞态
 	 *  (每 2s 重复 new 观察 timer + 覆盖 phase → 10s 窗口永远被重置, 卡死)。 */
 	function startPolling() {
-		const timer = setInterval(() => {
-			if (!intent) { clearInterval(timer); return; }
+		if (fiberRt.isCancelled()) return;
+		const timer = fiberRt.setInterval(() => {
+			if (!intent) { fiberRt.clearInterval(timer); return; }
 			if (Date.now() > intent.cutoffMs) {
 				intent.phase = "timedout";
 				pushBanner({ phase: "timedout", statusNote: timeoutNote("未完成等待") });
@@ -1421,7 +1471,7 @@ export const apply = (ctx) => {
 			}
 			if (allAgentsIdle()) {
 				if (intent.userOk) {
-					clearInterval(timer); // v0.1.5: 先停 polling, 再进观察
+					fiberRt.clearInterval(timer); // v0.1.5: 先停 polling, 再进观察
 					intent.pollTimer = null;
 					startQuietObservation();
 					return;
@@ -1446,13 +1496,14 @@ export const apply = (ctx) => {
 	 *  (confirm handler 与 startPolling 内部都先 clearInterval 再调本函数)。 */
 	function startQuietObservation() {
 		if (!intent || intent.quietTimer) return;
-		if (intent.pollTimer) { clearInterval(intent.pollTimer); intent.pollTimer = null; } // 兜底停 polling
+		if (fiberRt.isCancelled()) return;
+		if (intent.pollTimer) { fiberRt.clearInterval(intent.pollTimer); intent.pollTimer = null; } // 兜底停 polling
 		intent.phase = "observing";
 		intent.quietSince = null; // null = 尚未全 idle, 不开始计时
 		// v0.1.8: 确认即进观察; 若此刻仍有活动, 通知"等待所有会话空闲" (不开始倒计时)
 		pushBanner({ phase: "observing", statusNote: allAgentsIdle() ? "" : "等待所有会话空闲…" });
-		const timer = setInterval(() => {
-			if (!intent) { clearInterval(timer); return; }
+		const timer = fiberRt.setInterval(() => {
+			if (!intent) { fiberRt.clearInterval(timer); return; }
 			if (Date.now() > intent.cutoffMs) {
 				intent.phase = "timedout";
 				pushBanner({ phase: "timedout", statusNote: timeoutNote("未完成等待") });
@@ -1476,10 +1527,10 @@ export const apply = (ctx) => {
 				return;
 			}
 			if (Date.now() - intent.quietSince >= (intent.quietWindowMs ?? QUIET_WINDOW_MS)) {
-				clearInterval(timer);
+				fiberRt.clearInterval(timer);
 				if (IS_DESKTOP) {
 					// Desktop（Windows/macOS）：停稳后不退出宿主，抑制全部会话并等待用户手动完全退出重开。
-					if (intent.pollTimer) { clearInterval(intent.pollTimer); intent.pollTimer = null; }
+					if (intent.pollTimer) { fiberRt.clearInterval(intent.pollTimer); intent.pollTimer = null; }
 					intent.quietTimer = null;
 					intent.phase = PHASE.AWAITING_RESTART;
 					intent.awaitingSince = Date.now();
@@ -1540,6 +1591,7 @@ export const apply = (ctx) => {
 	 *  取不到 ⇒ `null`（**不猜**）⇒ 该卡如实无行身份，由写入闸门如实处理（撤族级豁免后＝拒收 ＋ 面板可见）。 */
 	function schedule(reason, sessionId, confirmedByAgent, row = null, settings = null, mode = null) {
 		if (isInstallActive()) throw new Error(installBusyText());
+		if (fiberRt.isCancelled()) throw new Error("插件卸载/重载中，无法新建重启排程");
 		lastIntentSummary = null; // 新排程开始：旧的终态摘要作废（回退横幅只看当前排程）
 		const quietWindowMs = Math.max(1000, Math.round((Number(settings?.quietWindowSec) || SETTINGS_DEFAULTS.quietWindowSec) * 1000));
 		const timeoutMs = Math.max(60000, Math.round((Number(settings?.timeoutMin) || SETTINGS_DEFAULTS.timeoutMin) * 60000));
@@ -2971,7 +3023,8 @@ export const apply = (ctx) => {
 				return { ok: false, error: { code: "busy", message: "优雅安装进行中，暂不能操作重启；等待安装结束或 /graceful-install cancel" } };
 			}
 			switch (endpoint) {
-			case "status":
+			case "status": {
+				const roster = jobRoster();
 				return { ok: true, value: intent ? {
 					reason: intent.reason,
 					phase: intent.phase,
@@ -3000,7 +3053,9 @@ export const apply = (ctx) => {
 					heldCount: gate ? heldSessions(gate).size : 0,
 					heldRequests: gate ? heldRequestCount(gate) : 0,
 					cancelledCount: gate ? gate.cancelled.size : 0,
-					liveJobs: liveJobs().length,
+					liveJobs: roster.total,
+					// 0.4 jobs 视图清单：将被「立即重启」打断的 live 作业（attached/detached 分组；无作业时为空数组）。
+					interruptedJobs: roster,
 					busyCount: liveBusyAgentCount(),
 					gateText: gate ? gateStatusText() : undefined,
 					desktop: IS_DESKTOP,
@@ -3015,6 +3070,7 @@ export const apply = (ctx) => {
 					// 0.6.0 简版回退横幅：取消/超时/错误后短暂显示终态（客户端只展示约 8s；服务端保留 2 分钟）。
 					last: (lastIntentSummary && Date.now() - lastIntentSummary.at <= LAST_SUMMARY_TTL_MS) ? lastIntentSummary : null
 				} };
+			}
 			// 2026-12-08：confirm 保持向后兼容 = 选择「确认（等待重启）」（现役逻辑）；wait 为同义端点。
 			case "confirm":
 			case "wait": {
@@ -3246,6 +3302,7 @@ export const apply = (ctx) => {
 		return { attempted: targets.length, ok, mode: "failure" };
 	}
 	async function recoverImmediate(journal) {
+		if (fiberRt.isCancelled()) { debug("recover: skipped (fiber cancelled before start)"); return; }
 		const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		const settings = await readSettings().catch(() => ({ ...SETTINGS_DEFAULTS }));
 		const text = journal.continuationText || settings.continuationText || DEFAULT_CONTINUATION_TEXT;
@@ -3364,7 +3421,7 @@ export const apply = (ctx) => {
 		writeLastContinue({ at: Date.now(), seq: ++resumeSeq, scheduleId: journal.scheduleId ?? null, results, text, summary: RESUME_SUMMARY, sourceKind: RESUME_SOURCE_KIND, cardPlanned: journal.cardPlanned === true, resumedCardOk: cardsOk, resumedCardEmit: cardResult, restoreFailCount: failCount });
 		// 互斥复核（只读、只记日志）：12s 后回看，若同会话同时出现原生续跑消息 ⇒ 记双续跑风险
 		if (results.some((r) => r.via === "resolve-followup")) {
-			const audit = setTimeout(() => {
+			const audit = fiberRt.setTimeout(() => {
 				const raced = [];
 				for (const r of results) {
 					if (r.via !== "resolve-followup") continue;
@@ -3424,14 +3481,14 @@ export const apply = (ctx) => {
 				debug(`boot: journal belongs to current process (HMR reload) ⇒ rehydrate awaiting hold rows=${rows0.length}`);
 			} else {
 				debug(`boot: restart journal found rows=${journal0.sessions.length} scheduleId=${pendingImmediateScheduleId ?? ""}`);
-				setTimeout(() => { void recoverImmediate(journal0); }, IMMEDIATE_RESUME_DELAY_MS);
+				fiberRt.setTimeout(() => { void runFiberTask("recoverImmediate", () => recoverImmediate(journal0)); }, IMMEDIATE_RESUME_DELAY_MS);
 			}
 		} else {
 			// 件C：没有恢复清单但仍有待重问的用户提问（上一轮恢复未完成/连续重启）⇒ 开机照样按原提问重问。
 			const pending0 = readPendingQuestions();
 			if (pending0.length) {
-				debug(`boot: pending questions found=${pending0.length}（无恢复清单）⇒ 开机重问`);
-				setTimeout(() => { void restorePendingQuestions(); }, IMMEDIATE_RESUME_DELAY_MS);
+				debug(`boot: pending questions=${pending0.length}（无恢复清单）⇒ 开机重问`);
+				fiberRt.setTimeout(() => { void restorePendingQuestions(); }, IMMEDIATE_RESUME_DELAY_MS);
 			}
 		}
 	}
@@ -3523,22 +3580,26 @@ export const apply = (ctx) => {
 		return actionable;
 	}
 	function selfScanTick() {
+		if (fiberRt.isCancelled()) return;
 		try {
 			const pending = selfScanOnce();
 			selfScanAttempts++;
 			if (pending === 0) { debug(`自扫: 记账为空 ⇒ 零 emit（第 ${selfScanAttempts} 轮）`); return; }
 			if (selfScanAttempts >= SELF_SCAN_MAX_ATTEMPTS) { debug(`自扫: 到重试上限仍未清空（如实降级，留待下次开机）attempts=${selfScanAttempts}`); return; }
-			setTimeout(selfScanTick, SELF_SCAN_RETRY_MS);
+			fiberRt.setTimeout(selfScanTick, SELF_SCAN_RETRY_MS);
 		} catch (err) {
 			debug(`自扫 error: ${String(err?.message ?? err)}`);
 		}
 	}
-	// 插件卸载 / HMR 重载 / 宿主退出：拒绝仍被闸门挂住的模型请求，避免 shutdown 等待悬挂请求；恢复清单保留不动。
+	// 插件卸载 / HMR 重载 / 宿主退出：清空定时器（含 confirm/poll/quiet/immediateWatchdog/恢复延时/自扫重试），
+	//   拒绝仍被闸门挂住的模型请求，避免 shutdown 等待悬挂请求；恢复清单保留不动。
+	//   0.4：ctx.fiber.signal abort 已提前清定时器；本清理在 Cordis 等待在飞 fiber.task 落定后执行，兜底 0.3 无 fiber 情况。
 	try {
 		if (typeof ctx.effect === "function") {
 			ctx.effect(() => () => {
+				try { fiberRt.dispose(); } catch { /* ignore */ }
 				try { if (gate) { releaseGate(true); gate = null; } } catch { /* ignore */ }
-				debug("gate cleanup: held requests rejected; journal kept");
+				debug("fiber cleanup: timers cleared; held requests rejected; journal kept");
 			}, "ui-graceful-restart: hold gate cleanup");
 		}
 	} catch { /* ignore */ }

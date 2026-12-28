@@ -791,7 +791,7 @@ export async function apply(ctx) {
 	// 契约 r8/§2.3：host-compat 可用 ⇒ report()；不可用 ⇒ 自写分片兜底（禁静默）；永不 throw、不影响主通道。
 	void (async () => {
 		const HC_ID = "dsh-sessions-cost";
-		const HC_VERSION = "0.3.31";
+		const HC_VERSION = "0.3.32";
 		try {
 			const hcSeams = await import("@ericality/dsh-host-compat/seams").catch(() => null);
 			const hcCompat = await import("@ericality/dsh-host-compat").catch(() => null);
@@ -928,7 +928,7 @@ async function latestTurnOf(sid) {
 
 			const ok = await appendBanner(session, {
 				kind: "costs",
-				priority: 3, foldable: false, family: "costs",
+				priority: 3, foldable: false, defaultCollapsed: settings.defaultCollapsed === true, family: "costs",
 				// ★`#A193` 件①（2026-09-23 obs3S7；用户已签「有问题就修问题，不要藏起来」）：
 				//   **命令↔行配对键** —— 本族由 `/sessions-cost` 命令触发，此前只带 `turn`（回合级）⇒ 落回合尾行、与其它回合卡"堆积"。
 				//   命令面取宿主发放的同源 `commandId`（与 `command/done.data.commandId` 逐字同值；`invocation` 由本 handler 作用域提供）；

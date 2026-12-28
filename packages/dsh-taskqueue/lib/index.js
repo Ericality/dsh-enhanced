@@ -60,6 +60,16 @@ import {
 	normalizeControlJournal,
 	publicCause
 } from "./control.js";
+import {
+	resolveWorkspaceSelection,
+	workspaceById,
+	workspaceMainDirectory,
+	workspacesByMainDirectory,
+	resolveExplicitWorkspace,
+	resolveNewSessionTarget,
+	applyNewSessionTargetToTask,
+} from "./ws-binding.js";
+import { createFiberRuntime, createTickLoop } from "./fiber-runtime.js";
 
 /** 数据根：DSH_HOME（缺省 ~/.dsh）；本插件自有数据落 <root>/plugin-data/taskqueue/。 */
 const DSH_HOME = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
@@ -1027,6 +1037,7 @@ export const PAUSE_RELEASE_REASONS = Object.freeze({
 	exempt: { title: "▶ 已恢复执行 · 本会话已豁免错峰", detail: "本会话错峰豁免已生效（同时不再暂停）" },
 	"pause-exempt": { title: "▶ 已恢复执行 · 本会话暂停豁免", detail: "本会话暂停豁免已生效" },
 	abort: { title: "▶ 已恢复执行 · 你点了停止", detail: "回合被停止（abort）" },
+	"plugin-unload": { title: "▶ 已恢复执行 · 插件卸载/重载", detail: "任务队列插件已卸载或重载，等待中的回合全部放行" },
 	"ask-allow-turn": { title: "▶ 已恢复执行 · 提问卡选继续到本回合结束", detail: "提问卡选择：继续到本回合结束" },
 	"ask-exempt": { title: "▶ 已恢复执行 · 提问卡选豁免本会话", detail: "提问卡选择：豁免本会话（持久）" },
 	error: { title: "▶ 已恢复执行 · 模式读取异常安全放行", detail: "模式读取异常，按 fail-open 放行" },
@@ -1675,6 +1686,8 @@ export function wrapRpcHandler(handler) {
 
 export async function apply(ctx, config) {
 	await initTaskqueueStorage(ctx);
+	// v0.25.0（0.4 Fiber 精选）：卸载/重载时 ctx.fiber.signal 中止、ctx.fiber.task 排空；无 fiber 回退旧行为。
+	const fiberRuntime = createFiberRuntime(ctx);
 	// ================= host-compat 适配闸门 (阶段 1; 契约 §2/§3/§4/§10) =================
 	// 加载强制: 动态 import + try/catch (§2.3)。§10.1 禁静态 import host-compat/共享包 —
 	// 缺包 ⇒ 模块加载失败 ⇒ 容器崩溃循环。§10.2 禁 legacy 直连兜底双路径 ⇒ 缺能力即停用 + 上报。
@@ -2069,7 +2082,7 @@ async function ensureDispatchSession(state, task, settings) {
 		delete task.confirmMessageId;
 	}
 	const eff = settings === undefined ? dispatchModelOf(task, normalizeDispatchSettings(null)) : dispatchModelOf(task, settings);
-	const created = await createTaskSession(task.cwd || process.cwd(), eff.source === "none" ? null : eff);
+	const created = await createTaskSession(resolveTaskDispatchBinding(task), eff.source === "none" ? null : eff);
 	task.sessionId = created.sessionId;
 	task.ownSession = true;
 	task.taskSession = true;
@@ -2127,7 +2140,8 @@ function buildNextRepeatTask(state, task, plan) {
 		seriesId: task.seriesId ?? null,
 		seriesTotal: task.seriesTotal ?? (task.repeat.count ?? null),
 		seriesBaseAt: task.seriesBaseAt ?? task.scheduledAt,
-		cwd: task.cwd ?? process.cwd()
+		cwd: task.cwd ?? process.cwd(),
+		...(task.workspaceId ? { workspaceId: task.workspaceId } : {})
 	};
 	if ((mode === "new_once" || mode === "session") && task.sessionId) {
 		next.sessionId = task.sessionId;
@@ -2183,6 +2197,37 @@ async function renameQueueSessionForCancel(task) {
 }
 
 	async function createTaskSession(cwd, model = null) {
+		const spec = typeof cwd === "string" ? { cwd, workspaceId: null } : (cwd && typeof cwd === "object" ? cwd : {});
+		let registry = null;
+		try { registry = ctx.get?.("workspaceRegistry") ?? null; } catch { registry = null; }
+		let workspace = null;
+		let sessionCwd = typeof spec.cwd === "string" && spec.cwd.length > 0 ? spec.cwd : null;
+		if (spec.workspaceId && registry) {
+			try { workspace = workspaceById(registry, spec.workspaceId); } catch { workspace = null; }
+			if (workspace) {
+				const main = workspaceMainDirectory(registry, workspace);
+				if (main && !sessionCwd) sessionCwd = main;
+			}
+		}
+		if (!workspace && registry && sessionCwd) {
+			try {
+				let matches = [];
+				if (typeof registry.findByMainDirectory === "function") {
+					const found = await registry.findByMainDirectory(sessionCwd);
+					if (Array.isArray(found)) matches = found;
+				}
+				if (!matches.length) matches = workspacesByMainDirectory(registry, sessionCwd);
+				if (matches.length === 1) workspace = matches[0];
+				else if (matches.length > 1) {
+					ctx.logger?.warn?.(`dsh-taskqueue: 专属会话 cwd=${sessionCwd} 命中 ${matches.length} 个同目录/同名工作区（无显式 workspaceId），不猜归属，保持未分组`);
+				} else if (typeof registry.resolveByPath === "function") {
+					workspace = (await registry.resolveByPath(sessionCwd)) ?? null; // 旧宿主兜底（唯一路径匹配）
+				}
+			} catch (err) {
+				ctx.logger?.warn?.(`dsh-taskqueue: 解析 cwd=${sessionCwd} 对应 workspace 失败: ${String(err?.message ?? err)}`);
+			}
+		}
+		if (!sessionCwd) sessionCwd = process.cwd();
 		const sessionId = `session-${randomUUID()}`;
 		// v0.16.0: 派发模型覆盖时把 provider/model/reasoningEffort 带进 agentOptions（未覆盖则沿用宿主新会话默认）。
 		const defaultModel = hostDefaultSelection() ?? {};
@@ -2202,24 +2247,22 @@ async function renameQueueSessionForCancel(task) {
 				...(chosen.reasoningEffort ? { reasoningEffort: chosen.reasoningEffort } : {})
 			},
 			meta: {
-				cwd,
+				cwd: sessionCwd,
 				...(agentPreset === void 0 ? {} : { agentPreset })
 			},
 			setup: async (agentCtx) => {
 				if (presets) await presets.mount(agentCtx);
 			}
 		});
-		// attach 到 cwd 对应 workspace (与宿主 sessions.create 一致): 否则会话落在未分组
+		// attach 到解析出的 workspace（显式 workspaceId/唯一主目录优先；多工作区同目录不猜）: 否则会话落在未分组
 		try {
-			const workspaces = ctx.get?.("workspaceRegistry");
-			const workspace = workspaces && cwd ? await workspaces.resolveByPath(cwd) : void 0;
 			if (workspace) await workspace.attachSession(sessionId);
-			else ctx.logger?.warn?.(`dsh-taskqueue: 专属会话 ${shortSession(sessionId)} 未找到 cwd=${cwd} 对应 workspace, 将显示在未分组`);
+			else ctx.logger?.warn?.(`dsh-taskqueue: 专属会话 ${shortSession(sessionId)} 未找到 cwd=${sessionCwd} 对应 workspace, 将显示在未分组`);
 		} catch (err) {
 			ctx.logger?.warn?.(`dsh-taskqueue: 专属会话 ${shortSession(sessionId)} attach workspace 失败: ${String(err?.message ?? err)}`);
 		}
 		taskSessionHandles.set(sessionId, handle);
-		return { sessionId, agent: handle.agent };
+		return { sessionId, agent: handle.agent, cwd: sessionCwd, workspaceId: workspace?.id ?? null };
 	}
 	/** 取消任务时销毁其专属会话 (释放 agent), 失败仅告警不阻塞 */
 	async function disposeTaskSession(sessionId) {
@@ -2258,18 +2301,65 @@ async function renameQueueSessionForCancel(task) {
 			const registry = ctx.get?.("workspaceRegistry");
 			const list = registry && typeof registry.list === "function" ? registry.list() : [];
 			if (Array.isArray(list) && list.length === 1) {
-				const path = list[0]?.path;
+				const ws = list[0];
+				// 0.4 workspace v3：优先读 environments.mainDirectory(defaultEnvironmentId)（0.3 无此字段 ⇒ 回落 path）
+				try {
+					if (ws?.defaultEnvironmentId && registry.environments && typeof registry.environments.mainDirectory === "function") {
+						const dir = registry.environments.mainDirectory(ws.defaultEnvironmentId);
+						if (typeof dir === "string" && dir.length > 0) return dir;
+					}
+				} catch { /* 0.4 环境不可取 ⇒ 回退旧字段 */ }
+				const path = ws?.path;
 				if (typeof path === "string" && path.length > 0) return path;
 			}
 		} catch { /* 无工作区服务 ⇒ 不猜 */ }
 		return null;
 	}
-	function resolveTaskCwd(contextSessionId, fallback) {
+	function resolveTaskTarget(contextSessionId, fallbackCwd, explicitWorkspaceId = null) {
+		let registry = null;
+		try { registry = ctx.get?.("workspaceRegistry") ?? null; } catch { registry = null; }
 		const fromSession = contextSessionCwd(contextSessionId);
-		if (fromSession) return fromSession;
-		const fromWorkspace = onlyWorkspaceCwd();
-		if (fromWorkspace) return fromWorkspace;
-		return fallback ?? process.cwd();
+		// 无会话线索时保留仅唯一工作区兜底（0.4 主目录；0.3 path）
+		const onlyCwd = (!explicitWorkspaceId && !contextSessionId && !fromSession) ? onlyWorkspaceCwd() : null;
+		const r = resolveNewSessionTarget(registry, {
+			explicitWorkspaceId,
+			sessionId: contextSessionId,
+			fromSessionCwd: fromSession,
+			fallbackCwd,
+			onlyWorkspaceCwd: onlyCwd,
+		});
+		return {
+			cwd: r.cwd || fallbackCwd || process.cwd(),
+			workspaceId: r.workspaceId || null,
+			workspace: r.workspace || null,
+			source: r.source || "fallback",
+			ambiguous: r.ambiguous === true,
+			...(r.missingWorkspaceId ? { missingWorkspaceId: r.missingWorkspaceId } : {}),
+		};
+	}
+	function resolveTaskCwd(contextSessionId, fallback) {
+		return resolveTaskTarget(contextSessionId, fallback).cwd;
+	}
+	function applyNewSessionTarget(t, contextSessionId, fallbackCwd, explicitWorkspaceId = null) {
+		let registry = null;
+		try { registry = ctx.get?.("workspaceRegistry") ?? null; } catch { registry = null; }
+		const fromSession = contextSessionCwd(contextSessionId);
+		const onlyCwd = (!explicitWorkspaceId && !contextSessionId && !fromSession) ? onlyWorkspaceCwd() : null;
+		const target = applyNewSessionTargetToTask(t, registry, {
+			explicitWorkspaceId,
+			sessionId: contextSessionId,
+			fromSessionCwd: fromSession,
+			fallbackCwd: fallbackCwd || process.cwd(),
+			onlyWorkspaceCwd: onlyCwd,
+		});
+		return target;
+	}
+	/** 派发时解析任务的新会话绑定：显式 workspaceId 优先；无则按 task.cwd 主目录匹配（唯一才绑定）。 */
+	function resolveTaskDispatchBinding(task) {
+		let registry = null;
+		try { registry = ctx.get?.("workspaceRegistry") ?? null; } catch { registry = null; }
+		const r = resolveWorkspaceSelection(registry, { workspaceId: task?.workspaceId ?? null, cwd: task?.cwd ?? null });
+		return { cwd: r.cwd || task?.cwd || process.cwd(), workspaceId: r.workspaceId || null };
 	}
 
 	// ---------- 会话日志读取 (v0.8.4, 0.1.2 适配) ----------
@@ -3314,7 +3404,9 @@ async function renameQueueSessionForCancel(task) {
 
 	// ---------- 定时检查 ----------
 	async function tick() {
+		if (fiberRuntime.isAborted()) return;
 		await serialized(async () => {
+			if (fiberRuntime.isAborted()) return;
 			const state = await readState();
 			// ★批一 b.1 失败安全: 读模式/窗口严格化 —— 任一步失败 ⇒ 本轮自动派发**一条都不发**
 			//   （任务保持 pending + 可见诊断 dispatch.gate-unavailable），降级绝不变成误发。
@@ -3438,6 +3530,7 @@ async function renameQueueSessionForCancel(task) {
 			else if (!gate.ok) reportGateUnavailable(gate.reason);
 			let blockedBound = 0, blockedTarget = 0;
 			for (const task of due) {
+				if (fiberRuntime.isAborted()) break;
 				try {
 					if (!gate.ok) break; // 失败安全: 状态不确定 ⇒ 一条都不发（上面已留诊断）
 					const atTask = typeof task.scheduledAt === "string" && task.scheduledAt;
@@ -3711,19 +3804,27 @@ async function renameQueueSessionForCancel(task) {
 				}
 			}
 			// v0.21.0 错峰步数宽限: 低谷释放 active / 续跑 pending（与任务派发同 tick 串行，避免同刻双 followup）
-			try { await stepBudgetTick({ mode: gate.ok ? gate.mode : null, peakEff: gate.ok ? gate.peakEff : null }); }
-			catch (err) { void appendDiag({ event: "step-budget.tick-error", error: String(err?.message ?? err).slice(0, 160) }); }
+			if (!fiberRuntime.isAborted()) {
+				try { await stepBudgetTick({ mode: gate.ok ? gate.mode : null, peakEff: gate.ok ? gate.peakEff : null }); }
+				catch (err) { void appendDiag({ event: "step-budget.tick-error", error: String(err?.message ?? err).slice(0, 160) }); }
+			}
 			// v0.24.0 taskqueueControl: 公共重续（offpeak 条目等低谷；now 条目失败后重试；与 taskqueue 任务派发串行）
-			try { await controlTick({ peakEff: gate.ok ? gate.peakEff : null }); }
-			catch (err) { void appendDiag({ event: "control.tick-error", error: String(err?.message ?? err).slice(0, 160) }); }
+			if (!fiberRuntime.isAborted()) {
+				try { await controlTick({ peakEff: gate.ok ? gate.peakEff : null }); }
+				catch (err) { void appendDiag({ event: "control.tick-error", error: String(err?.message ?? err).slice(0, 160) }); }
+			}
 		});
 	}
 
-	// v0.19.0：定时回调返回 tick promise（setInterval 忽略返回值；测试夹具可 await 回调消除「静默期猜完成」抖动）
-	const timer = setInterval(() => tick().catch(() => {}), CHECK_INTERVAL_MS);
-	timer.unref?.();
-	setTimeout(() => { void tick().catch(() => {}); }, 3000);
-	ctx.effect(() => () => clearInterval(timer));
+	// v0.25.0（Fiber 精选）：定时器由 createTickLoop 统一接管 —— tick 单飞（在飞时跳过重叠触发）、
+	// fiber.task 登记（卸载等待在飞 tick 落定）、fiber.signal abort 自动停表；无 fiber 时回退旧定时器行为。
+	// v0.19.0 兼容：测试夹具仍可 await tickLoop.invoke() 消除「静默期猜完成」抖动。
+	const tickLoop = createTickLoop({ runtime: fiberRuntime, run: tick, intervalMs: CHECK_INTERVAL_MS, initialDelayMs: 3000 });
+	if (typeof ctx.effect === "function") {
+		ctx.effect(() => { tickLoop.start(); return () => { tickLoop.stop(); }; }, "dsh-taskqueue: dispatcher timer");
+	} else {
+		tickLoop.start();
+	}
 
 	// ================= v0.9.0: 高峰暂停闸门 (+ v0.10.0 规格 v2) =================
 	// 挂点: `ctx.on("agent/pre-step", async (payload, next) => …)` —— 每一步开始前的**瀑布中间件**。
@@ -3835,12 +3936,14 @@ async function renameQueueSessionForCancel(task) {
 	}
 
 	function stopPauseTimerIfIdle() {
-		if (pauseTimer && pauseWaiters.size === 0) { clearInterval(pauseTimer); pauseTimer = null; }
+		if (pauseTimer && (pauseWaiters.size === 0 || fiberRuntime.isAborted())) { clearInterval(pauseTimer); pauseTimer = null; }
 	}
 
 	function ensurePauseTimer() {
-		if (pauseTimer || pauseGateReason) return;
-		pauseTimer = setInterval(() => { void checkPauseWaiters(); }, PAUSE_POLL_MS);
+		if (pauseTimer || pauseGateReason || fiberRuntime.isAborted()) return;
+		pauseTimer = setInterval(() => {
+			void fiberRuntime.task(() => checkPauseWaiters()).catch(() => {});
+		}, PAUSE_POLL_MS);
 		pauseTimer.unref?.();
 	}
 
@@ -3877,6 +3980,7 @@ async function renameQueueSessionForCancel(task) {
 
 	/** 共享轮询器: 一轮读完模式/窗口, 再逐个判定释放 (单会话异常不影响其他等待者) */
 	async function checkPauseWaiters() {
+		if (fiberRuntime.isAborted()) { releaseAllForReason("plugin-unload"); return; }
 		if (pauseWaiters.size === 0) { stopPauseTimerIfIdle(); return; }
 		let mode = null, ws = null, err = null;
 		try { mode = await readMode(); ws = await resolveWindows(); } catch (e) { err = e; }
@@ -3964,6 +4068,7 @@ async function renameQueueSessionForCancel(task) {
 
 	/** 进入暂停: 登记等待者 + 横幅 + diag + 提问卡 + abort 监听; 返回的 promise 在释放时 resolve */
 	async function waitForPause(info) {
+		if (fiberRuntime.isAborted()) return;
 		const sessionId = info.sessionId ?? `agent:${randomUUID()}`;
 		const previous = pauseWaiters.get(sessionId);
 		if (previous) releaseWaiter(previous, "replaced"); // 同会话重复进入(理论不会) ⇒ 先放行旧的, 防悬挂
@@ -5119,6 +5224,7 @@ async function renameQueueSessionForCancel(task) {
 	 * v0.21.0: 返回非空 = 步数宽限接管（{messages} 放行并注入；{kill} 到边界杀）；null = 走暂停/常规放行。
 	 */
 	async function pauseGate(payload) {
+		if (fiberRuntime.isAborted()) return null;
 		const sessionId = payload?.agent?.session?.id ? String(payload.agent.session.id) : null;
 		const step = Number(payload?.step) || 1;
 		const turn = Number(payload?.turn) || 0;
@@ -5221,6 +5327,11 @@ async function renameQueueSessionForCancel(task) {
 		void appendDiag({ event: "pause.install-failed", reason: pauseGateReason });
 		ctx.logger?.warn?.(`dsh-taskqueue: [fail-safe] 高峰暂停闸门未安装 — ${pauseGateReason} (仅暂停路径停用; 入队/派发/豁免等其余功能照旧)`);
 	}
+	// Fiber 卸载/重载：放行所有暂停等待者并停掉共享轮询器，避免 pre-step 悬挂在已卸载插件上。
+	fiberRuntime.onAbort(() => {
+		try { releaseAllForReason("plugin-unload"); } catch { /* 忽略 */ }
+		if (pauseTimer) { clearInterval(pauseTimer); pauseTimer = null; }
+	});
 	// ================= v0.19.x（#423 第3项 C1）: 空 turn 转正 =================
 	// 背景：blank 会话入队时 followup 确认消息，目的是让宿主落一次 `turn/start` 把会话从 blank 翻成
 	//   正式会话（侧栏可见、不被 connectWorkspace 当「新会话」复用）。旧实现让该确认消息跑完整模型 turn，
@@ -5675,13 +5786,14 @@ async function renameQueueSessionForCancel(task) {
 	// ---------- 模型工具 (不依赖客户端斜杠命令, 自然语言即可调用) ----------
 	ctx.tools.register(defineTool({
 		name: "queue_add",
-		description: "把任务加入低谷时段任务队列: 默认 target=\"session\" 绑当前会话执行, 等官方低谷价时段(动态解析官方页)自动派发; target=\"new_once\" 新建会话并复用整条序列, target=\"new_each\" 每次派发新建会话 (新会话在低谷派发时创建, cwd 取当前会话)。也可用 at 指定时间(北京时区 HH:mm 或 YYYY-MM-DD HH:mm), 或用 when=\"restart\" 指定容器重启后(且在低谷时段)自动派发; draft=true 则只加为待办(不设下发条件、不占序列号、不自动派发, 之后可指定条件或立即派发)。可选细项与面板/RPC 同语义: model={provider,model,reasoningEffort?} 指定派发模型(缺省继承当前会话/宿主默认); template={prefix?,suffix?} 任务级头尾模板(缺省继承类型/全局配置, 入队前按任务>类型>全局组合校验); repeat={intervalMs,count?} 仅配合 at 的重复(缺省 count=null 始终重复); deferToOffpeak=true 仅配合 at 的推迟到低谷; attachments=[{type:\"image\"|\"file\", data:<base64>, mediaType?, name?}] 附件(图片需 mediaType), 均与 target 三态可组合",
+		description: "把任务加入低谷时段任务队列: 默认 target=\"session\" 绑当前会话执行, 等官方低谷价时段(动态解析官方页)自动派发; target=\"new_once\" 新建会话并复用整条序列, target=\"new_each\" 每次派发新建会话 (新会话在低谷派发时创建, cwd 取当前会话)。也可用 at 指定时间(北京时区 HH:mm 或 YYYY-MM-DD HH:mm), 或用 when=\"restart\" 指定容器重启后(且在低谷时段)自动派发; draft=true 则只加为待办(不设下发条件、不占序列号、不自动派发, 之后可指定条件或立即派发)。可选细项与面板/RPC 同语义: workspaceId 显式指定新建会话所属工作区(仅 target=new_once/new_each 生效, 按工作区 id 精确绑定, 不猜同名/同目录归属); model={provider,model,reasoningEffort?} 指定派发模型(缺省继承当前会话/宿主默认); template={prefix?,suffix?} 任务级头尾模板(缺省继承类型/全局配置, 入队前按任务>类型>全局组合校验); repeat={intervalMs,count?} 仅配合 at 的重复(缺省 count=null 始终重复); deferToOffpeak=true 仅配合 at 的推迟到低谷; attachments=[{type:\"image\"|\"file\", data:<base64>, mediaType?, name?}] 附件(图片需 mediaType), 均与 target 三态可组合",
 		parameters: {
 			content: { type: "string", required: true, description: "任务内容" },
 			at: { type: "string", description: "可选指定时间: HH:mm 或 YYYY-MM-DD HH:mm (北京时区)" },
 			when: { type: "string", description: "可选发送时机: restart=容器重启后自动派发 (v0.8.5 起同样遵循错峰: 重启发生在高峰时等到低谷再执行; 每次重启尝试一次, 失败等下次重启; 默认缺省=等低谷时段自动派发)" },
 			draft: { type: "boolean", description: "v0.16.7: true=只作为待办加入（不设下发条件、不占序列号、一直不自动派发；可之后指定下发条件或立即派发）" },
 			target: { type: "string", description: "可选目标三态: session(默认,绑当前会话) / new_once(新建会话并复用) / new_each(每次派发新建); 用于「交接并布置错峰任务, 让新对话继续」时选 new_once" },
+			workspaceId: { type: "string", description: "可选目标工作区 id（仅 target=new_once/new_each 生效）: 显式绑定新建会话到该工作区，cwd 取该工作区主目录；不传则按当前会话/唯一工作区推断，同名/多目录工作区不猜归属；不存在的 id 报错" },
 			model: {
 				type: "object", additionalProperties: false,
 				description: "可选派发模型覆盖 {provider, model, reasoningEffort?}; 缺省继承当前会话/宿主默认; reasoningEffort 留空=跟随模型默认",
@@ -5748,6 +5860,14 @@ async function renameQueueSessionForCancel(task) {
 			} else if (targetRaw === "session") {
 				targetMode = "session";
 			}
+			const explicitWorkspaceId = typeof args.workspaceId === "string" && args.workspaceId.trim() ? args.workspaceId.trim() : null;
+			if (explicitWorkspaceId) {
+				if (targetMode !== "new_once" && targetMode !== "new_each") throw new Error("workspaceId 仅对 target=new_once / new_each 生效（指定会话目标用 target=session）");
+				let registry = null;
+				try { registry = ctx.get?.("workspaceRegistry") ?? null; } catch { registry = null; }
+				const wsCheck = resolveExplicitWorkspace(registry, explicitWorkspaceId);
+				if (!wsCheck.workspace) throw new Error(`workspaceId 不存在: ${explicitWorkspaceId}`);
+			}
 			// v0.21.0 对齐面板/RPC add: repeat / deferToOffpeak / model / template / attachments 一律在入队前校验
 			// （失败抛 Error、不写 state；模板按 任务>类型>全局 组合后 validateDispatchTemplates）。
 			const hasRepeat = Object.prototype.hasOwnProperty.call(args, "repeat");
@@ -5804,7 +5924,7 @@ async function renameQueueSessionForCancel(task) {
 				const t = state.tasks.find((x) => x.id === r.id);
 				if (t && targetMode) {
 					t.targetMode = targetMode;
-					if (targetMode !== "session") t.cwd = t.cwd ?? resolveTaskCwd(createdBySessionId);
+					if (targetMode !== "session") applyNewSessionTarget(t, createdBySessionId, t.cwd ?? process.cwd(), explicitWorkspaceId);
 				}
 				return { id: r.id, text: draft ? `已加入待办（未设下发条件；可用队列面板指定条件或立即派发）` : `任务 #${r.id} 已入队` };
 			});
@@ -6003,6 +6123,9 @@ async function renameQueueSessionForCancel(task) {
 					sessionId: t.sessionId ?? null,
 					// v0.16.0: targetMode 三值（旧 "new" 读作 new_once；无该字段按有无 sessionId 归一）
 					targetMode: normalizeTargetMode(t),
+					// v0.25.0（0.4 显式工作区）：新建会话目标显式绑定的工作区与解析出的 cwd（additive）
+					workspaceId: t.workspaceId ?? null,
+					cwd: t.cwd ?? null,
 					// v0.21.0: 活动分栏只读 provenance（additive；缺省显式 null，形状恒在）
 					createdBySessionId: t.createdBySessionId ?? null,
 					createdByKind: t.createdByKind ?? null,
@@ -6162,8 +6285,9 @@ async function renameQueueSessionForCancel(task) {
 				const hasTemplate = !!payload && Object.prototype.hasOwnProperty.call(payload, "template");
 				// v0.19.0（#423）：attachments 可选（全量列表：keep 保留原附件 + 新上传）；不传 = 不改附件
 				const hasAttachments = !!payload && Object.prototype.hasOwnProperty.call(payload, "attachments");
-				if (!hasContent && !hasTrigger && !hasTarget && !hasRepeat && !hasDefer && !hasModel && !hasTemplate && !hasAttachments) {
-					return { ok: false, error: { code: "bad-request", message: "需要 content / trigger / target / repeat / deferToOffpeak / model / template / attachments 至少一项" } };
+				const hasWorkspaceId = !!payload && Object.prototype.hasOwnProperty.call(payload, "workspaceId");
+				if (!hasContent && !hasTrigger && !hasTarget && !hasRepeat && !hasDefer && !hasModel && !hasTemplate && !hasAttachments && !hasWorkspaceId) {
+					return { ok: false, error: { code: "bad-request", message: "需要 content / trigger / target / workspaceId / repeat / deferToOffpeak / model / template / attachments 至少一项" } };
 				}
 				let content = null;
 				if (hasContent) {
@@ -6181,8 +6305,15 @@ async function renameQueueSessionForCancel(task) {
 					if (targetRes.error) return { ok: false, error: { code: "bad-request", message: targetRes.error } };
 				}
 				// v0.18.5: 面板编辑同样把入队会话 id 作为新建会话目标的 cwd 线索（指定会话目标不受影响）
-				const contextSessionId = payload?.sessionId && targetRes.target && targetRes.target.mode !== "session"
+				const contextSessionId = payload?.sessionId && ((targetRes.target && targetRes.target.mode !== "session") || (!targetRes.target && hasWorkspaceId))
 					? String(payload.sessionId) : null;
+				const explicitWorkspaceId = typeof payload?.workspaceId === "string" && payload.workspaceId.trim() ? payload.workspaceId.trim() : null;
+				if (explicitWorkspaceId) {
+					let registry = null;
+					try { registry = ctx.get?.("workspaceRegistry") ?? null; } catch { registry = null; }
+					const wsCheck = resolveExplicitWorkspace(registry, explicitWorkspaceId);
+					if (!wsCheck.workspace) return { ok: false, error: { code: "bad-request", message: `workspaceId 不存在: ${explicitWorkspaceId}` } };
+				}
 				let repeatRes = { repeat: null, error: null };
 				if (hasRepeat) {
 					repeatRes = normalizeRepeatPayload(payload.repeat);
@@ -6260,10 +6391,12 @@ async function renameQueueSessionForCancel(task) {
 						// 换触发方式 ⇒ 重复与推迟只对指定时间有意义，一并清掉（如实不残留死字段）
 						if (trigRes.trigger !== "at") { delete t.repeat; delete t.occurrence; delete t.skipped; delete t.seriesId; delete t.seriesTotal; delete t.seriesBaseAt; delete t.deferToOffpeak; }
 					}
+					let workspaceApplied = false;
 					if (targetRes.target) {
 						if (targetRes.target.mode === "session") {
 							t.sessionId = targetRes.target.sessionId;
 							t.targetMode = "session";
+							delete t.workspaceId; // 指定会话目标不再保留新建会话的工作区绑定
 						} else {
 							delete t.sessionId;
 							delete t.ownSession;
@@ -6271,8 +6404,13 @@ async function renameQueueSessionForCancel(task) {
 							delete t.taskSession;
 							delete t.sessionSerial;
 							t.targetMode = targetRes.target.mode; // new_once | new_each
-							t.cwd = resolveTaskCwd(contextSessionId, t.cwd);
+							// 显式 workspaceId 优先；无则入队会话/唯一工作区兜底；多工作区同目录不猜。
+							applyNewSessionTarget(t, contextSessionId, t.cwd ?? process.cwd(), explicitWorkspaceId);
+							workspaceApplied = true;
 						}
+					}
+					if (hasWorkspaceId && !workspaceApplied && (!targetRes.target || targetRes.target.mode !== "session") && normalizeTargetMode(t) !== "session") {
+						applyNewSessionTarget(t, contextSessionId, t.cwd ?? process.cwd(), explicitWorkspaceId);
 					}
 					if (hasRepeat) {
 						if (repeatRes.repeat) {
@@ -6318,6 +6456,8 @@ async function renameQueueSessionForCancel(task) {
 						trigger: t.trigger ?? null, scheduledAt: t.scheduledAt ?? null,
 						draft: isDraftTask(t),
 						targetMode: normalizeTargetMode(t), sessionId: t.sessionId ?? null,
+						workspaceId: t.workspaceId ?? null,
+						cwd: t.cwd ?? null,
 						repeat: t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,
 						deferToOffpeak: t.deferToOffpeak === true,
 						model: t.model ?? null,
@@ -6602,6 +6742,15 @@ async function renameQueueSessionForCancel(task) {
 				if (targetRes.error) return { ok: false, error: { code: "bad-request", message: targetRes.error } };
 				const trigRes = normalizePanelTrigger(payload);
 				if (trigRes.error) return { ok: false, error: { code: "bad-request", message: trigRes.error } };
+				// v0.25.0（0.4 显式工作区）：新建会话目标可带显式 workspaceId；仅按 id 精确解析，不按目录/标题猜。
+				const explicitWorkspaceId = typeof payload?.workspaceId === "string" && payload.workspaceId.trim() ? payload.workspaceId.trim() : null;
+				const newSessionTarget = !!(targetRes.target && targetRes.target.mode !== "session");
+				if (explicitWorkspaceId && newSessionTarget) {
+					let registry = null;
+					try { registry = ctx.get?.("workspaceRegistry") ?? null; } catch { registry = null; }
+					const wsCheck = resolveExplicitWorkspace(registry, explicitWorkspaceId);
+					if (!wsCheck.workspace) return { ok: false, error: { code: "bad-request", message: `workspaceId 不存在: ${explicitWorkspaceId}` } };
+				}
 				const legacySessionId = typeof payload?.sessionId === "string" ? payload.sessionId : null;
 				const sessionId = targetRes.target
 					? (targetRes.target.mode === "session" ? targetRes.target.sessionId : null)
@@ -6699,7 +6848,8 @@ async function renameQueueSessionForCancel(task) {
 							delete t.ownSession;
 							delete t.taskSession;
 							delete t.confirmMessageId;
-							t.cwd = t.cwd ?? resolveTaskCwd(contextSessionId);
+							// 显式 workspaceId 优先；无则入队会话所属工作区/唯一工作区兜底；多工作区同目录不猜归属。
+							applyNewSessionTarget(t, contextSessionId, t.cwd ?? process.cwd(), explicitWorkspaceId);
 						}
 					}
 					// v0.8.4: 回传 engaged (blank 会话已发转正确认 turn) —— 客户端诊断用, 也可远程确证防串台机制生效
@@ -6709,6 +6859,8 @@ async function renameQueueSessionForCancel(task) {
 						
 						draft: draft === true,
 						targetMode: t ? normalizeTargetMode(t) : null,
+						workspaceId: t?.workspaceId ?? null,
+						cwd: t?.cwd ?? null,
 						repeat: t && t.repeat ? { intervalMs: t.repeat.intervalMs, count: t.repeat.count ?? null } : null,
 						deferToOffpeak: t ? t.deferToOffpeak === true : false,
 						model: t?.model ?? null,

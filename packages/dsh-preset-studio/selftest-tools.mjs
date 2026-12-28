@@ -93,6 +93,9 @@ check('P1d MCP 前缀 → mcp:memory', tags.tagOfTool('mcp__memory__memory_searc
 check('P1e 裸 memory_* → mcp:memory（实测部分部署去掉前缀）', tags.tagOfTool('memory_distill') === 'mcp:memory');
 check('P1f 未登记工具 → other', tags.tagOfTool('mystery_tool') === 'other');
 check('P1g 未知 MCP server 动态成组', tags.tagOfTool('mcp__foo__bar') === 'mcp:foo');
+check('P1h 0.4 新增读取类工具归 read（lsp/list_workspace/list_session）', ['lsp', 'list_workspace', 'list_session'].every((name) => tags.tagOfTool(name) === 'read'));
+check('P1i 已移除工具 workflow/ralph 不再归 jobs（落 other）', tags.tagOfTool('workflow') === 'other' && tags.tagOfTool('ralph') === 'other');
+check('P1j 0.4 定时/团队工具归组（schedule_*/wait_agent/team_task_*）', tags.tagOfTool('schedule_create') === 'jobs' && tags.tagOfTool('wait_agent') === 'agent' && tags.tagOfTool('team_task_create') === 'agent');
 
 // ---------------------------------------------------------------- P2 标签目录
 console.log('\n=== P2 标签目录 ===');
@@ -314,6 +317,36 @@ const impCtx = { logger: { info: () => {}, warn: () => {}, error: () => {} } };
 const imp1 = await studio.__test.handle(impCtx, 'file.import', { id: 'assistant', filename: 'crlf.md', text: 'line1\r\nline2\r\n' });
 const imp2 = await studio.__test.handle(impCtx, 'file.import', { id: 'assistant', filename: 'crlf.md', text: 'line1\nline2\n' });
 check('P10f file.import 去重前统一换行（CRLF↔LF 复用同一文件）', imp1?.ok === true && imp2?.ok === true && imp2.value?.reused === true && imp2.value?.path === 'rules/crlf.md' && !existsSync(join(asstDir, 'rules', 'crlf-2.md')), JSON.stringify({ imp1: imp1?.value, imp2: imp2?.value }));
+
+// ---------------------------------------------------------------- P11 R9 0.4 seed 对齐与 host-compat probe
+console.log('\n=== P11 R9 0.4 seed 对齐与 host-compat probe ===');
+const seedMod = await import(pathToFileURL(join(PKG, 'lib', 'seed.js')).href);
+const seedAsst = seedMod.SEED_PRESETS.assistant.plugins;
+const seedNames = seedAsst.flatMap((row) => Array.isArray(row.config) ? row.config.map((sub) => sub.name) : [row.name]);
+check('P11a seed 含 0.4 新工具行', ['progress-updates', 'tool-jobs', 'tool-schedule', 'tool-goal', 'tool-subagent-control', 'tool-skill'].every((id) => seedAsst.some((row) => row.id === id || row.name === `@deepseek-ai/dsh-${id}`)), JSON.stringify(seedAsst.map((row) => row.id)));
+check('P11b seed 含配套行（skill-filesystem/command-goal/agent-instructions/tool-todo）', ['@deepseek-ai/dsh-skill-filesystem', '@deepseek-ai/dsh-command-goal', '@deepseek-ai/dsh-agent-instructions', '@deepseek-ai/dsh-tool-todo'].every((name) => seedNames.includes(name)), JSON.stringify(seedNames));
+const compSeed = seedAsst.find((row) => row.id === 'compaction');
+check('P11c compaction 组含 tool-result-pruner 与 toolResultPruner isolate', compSeed?.config?.some((row) => row.name === '@deepseek-ai/dsh-compaction-tool-result-pruner') === true && compSeed?.isolate?.toolResultPruner === true);
+const oldPlugins = [
+	{ id: 'time-context', name: '@deepseek-ai/dsh-time-context' },
+	{ id: 'tool-web', name: '@deepseek-ai/dsh-tool-web', config: { fetch: true, searchTimeoutMs: 1234 } },
+	{ id: 'compaction', name: 'cordis:group', group: true, isolate: { compaction: true }, config: [{ id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic' }, { id: 'command-compact', name: '@deepseek-ai/dsh-command-compact' }] }
+];
+const changed1 = studio.__test.ensureAssistantSeedRows('assistant', oldPlugins);
+const addedNames = oldPlugins.map((row) => row.name);
+check('P11d 存量 assistant 只补缺失行并保留用户行配置', changed1 === true && oldPlugins.find((row) => row.name === '@deepseek-ai/dsh-tool-web')?.config?.searchTimeoutMs === 1234 && ['@deepseek-ai/dsh-progress-updates', '@deepseek-ai/dsh-tool-jobs', '@deepseek-ai/dsh-tool-schedule', '@deepseek-ai/dsh-tool-goal', '@deepseek-ai/dsh-tool-subagent-control', '@deepseek-ai/dsh-tool-skill'].every((name) => addedNames.includes(name)), JSON.stringify(addedNames));
+check('P11e compaction 组补入 tool-result-pruner', oldPlugins.find((row) => row.id === 'compaction')?.config?.some((row) => row.name === '@deepseek-ai/dsh-compaction-tool-result-pruner') === true);
+const again = JSON.parse(JSON.stringify(oldPlugins));
+check('P11f 第二次补齐幂等（无变更）', studio.__test.ensureAssistantSeedRows('assistant', again) === false && JSON.stringify(again) === JSON.stringify(oldPlugins));
+const customPlugins = [{ id: 'x', name: '@x/y' }];
+check('P11g 非 assistant 预设不补 0.4 行', studio.__test.ensureAssistantSeedRows('custom', customPlugins) === false && customPlugins.length === 1);
+const okEntry = studio.__test.composeCompatEntry({ probe: { state: 'OK', missing: [], blocked: [] }, hasFace: true });
+const degEntry = studio.__test.composeCompatEntry({ probe: { state: 'OK', missing: [], blocked: [] }, hasFace: false });
+const missEntry = studio.__test.composeCompatEntry({ probe: { state: 'DEGRADED', missing: ['rpcHandle', 'unknownKey'], blocked: [] }, hasFace: true });
+check('P11h probe 条目 id/version/state 与降级语义', okEntry.id === 'dsh-preset-studio' && okEntry.version === '0.2.0' && okEntry.state === 'OK' && degEntry.state === 'DEGRADED' && degEntry.note.includes('channelFace') && missEntry.missing.join() === 'rpcHandle' && missEntry.state === 'DEGRADED', JSON.stringify({ okEntry, degEntry, missEntry }));
+const shardFile = join(COMPAT, 'compat-status.d', 'dsh-preset-studio.json');
+const rep = await studio.__test.reportCompat({ logger: { warn: () => {} }, get: () => null });
+check('P11i reportCompat 落 host-compat 分片（不再 NOT-INSTRUMENTED）', rep?.id === 'dsh-preset-studio' && existsSync(shardFile) && readJson(shardFile).version === '0.2.0', JSON.stringify({ rep, exists: existsSync(shardFile) }));
 
 rmSync(TMP, { recursive: true, force: true });
 console.log(`\nRESULT pass=${pass} fail=${fail}`);

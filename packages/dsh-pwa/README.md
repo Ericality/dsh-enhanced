@@ -4,12 +4,12 @@ Adds home-screen installation for mobile browsers with live-generated icons and 
 
 移动端主屏安装：为 iOS Safari 与移动浏览器提供主屏图标、独立窗口与实时生成的 PWA 清单。
 
-在手机上把 DSH 网页添加到主屏幕后，可以像独立应用一样全屏打开。图标、名称、主题色与显示方式都在插件页配置卡中调整，保存后下一次请求即生效，不需要重启。三套主屏图标随包发布，不依赖外部资源。
+在手机上把 DSH 网页添加到主屏幕后，可以像独立应用一样全屏打开。图标、名称、主题色与显示方式都在左栏「添加到主屏幕」页调整（详情页配置项 2026-12-28 起下线），保存后下一次请求即生效，不需要重启。三套主屏图标随包发布，不依赖外部资源。
 
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-pwa@0.3.28
+dsh plugin --profile web add @ericality/dsh-pwa@0.3.29
 ```
 
 需要先安装共享底座 @ericality/dsh-host-compat。
@@ -19,7 +19,7 @@ dsh plugin --profile web add @ericality/dsh-pwa@0.3.28
 - 添加到主屏幕：在移动浏览器分享菜单选择添加到主屏幕，之后以独立窗口打开。
 - 三套主屏图标：sky、lav、mint 三套配色，各带 180 与 512 两档尺寸。
 - 实时清单：名称、简称、主题色、背景色与显示方式按当前配置生成，改完刷新即变。
-- 插件页配置卡：选择图标、填写名称与简称、挑选主题色与背景色、选择显示方式，保存即生效。
+- 左栏页：选择图标、填写名称与简称、挑选主题色与背景色、选择显示方式，保存即生效。
 - 图标同步：插件页卡片与左栏入口图标随所选配色同步更新。
 - 页头注入：自动注入主题色与主屏图标链接，iOS 与主流移动浏览器均可识别。
 
@@ -43,7 +43,7 @@ dsh plugin --profile web add @ericality/dsh-pwa@0.3.28
 
 ## 兼容性
 
-- DSH 宿主：`^0.2.2-rc.1`。
+- DSH 宿主：`^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1`。
 - @ericality/dsh-host-compat：>=0.1.1 <0.2.0。
 - Node.js：>= 24.9.0。
 - 客户端 bundle：包含，平台为 web。

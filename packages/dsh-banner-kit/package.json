@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-banner-kit",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "description": "横幅共享库：事件类型幂等注册、条幅类型注册表、唯一 rev 语义与发送助手，零第三方依赖，顶层不抛异常。",
   "type": "module",
   "main": "lib/index.js",
@@ -14,14 +14,14 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0"
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0 || ~4.3.0"
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1",
     "seams": [
       "sessionEvents",
       "sessionAppend",

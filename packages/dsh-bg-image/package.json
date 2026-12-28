@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-bg-image",
-  "version": "8.1.27",
+  "version": "8.1.28",
   "description": "页面背景壁纸：每日图片、文件夹随机与自定义图片，服务端保存且各浏览器一致。",
   "type": "module",
   "main": "lib/index.js",
@@ -34,12 +34,12 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1",
-    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0",
-    "@deepseek-ai/schemastery": "~3.19.0 || ~3.20.0",
+    "@deepseek-ai/dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1",
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0 || ~4.3.0",
+    "@deepseek-ai/schemastery": "~3.19.0 || ~3.20.0 || ~3.21.0",
     "react": "^18.2.0 || ^19.3.1"
   },
   "peerDependenciesMeta": {
@@ -48,7 +48,7 @@
     }
   },
   "dshCompat": {
-    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1",
+    "host": "^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1",
     "seams": [
       "rpcHandle"
     ],

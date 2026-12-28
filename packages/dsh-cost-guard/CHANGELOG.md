@@ -1,4 +1,6 @@
 # 更新日志
+## 0.3.15 dsh 0.4 兼容（2026-12-28）：engines.dsh / peerDependencies / dshCompat.host 追加 `^0.4.0-rc.1`，cordis 追加 `~4.3.0`（保留原范围）；仅声明与 README/手册同步；生产保持停用（不入 profile bundles、不重启），未启用/未做 0.4 实机。
+
 ## 0.3.14 关闭整页强调色底（2026-12-16）：内核 `--pp-l0` 深浅默认改为 0%（页面整块强调色遮罩关闭，透出壁纸/宿主底）；卡片/输入框描边、行底、界面透明度不变；功能、配置键、RPC 不变。 另同步内核 v12 入口行段 6 条（停用包，保持单一源一致）。
 
 ## 0.3.13 dsh 0.3.0-rc.1 兼容（2026-12-14）：engines.dsh / peerDependencies / dshCompat.host 声明扩为「^0.2.2-rc.1 || ^0.3.0-rc.1」（cordis ~4.1.0 || ~4.2.0、dsh-tools 0.2.2-rc.1 || 0.3.0-rc.1，宿主包 peer 与 engines 同步双口径）；无功能、UI 与默认值变化。

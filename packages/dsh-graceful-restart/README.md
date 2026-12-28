@@ -9,13 +9,14 @@ Schedules a graceful host restart that waits for all sessions and teammates to g
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-graceful-restart@0.7.1
+dsh plugin --profile web add @ericality/dsh-graceful-restart@0.7.2
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例；横幅卡片由 @ericality/dsh-notice-banner 渲染。
 
 ## 功能
 
+- **0.7.2（dsh 0.4 适配）**：turn-trigger 覆盖层对齐 0.4 宿主来源集合与图标（webhook/github、schedule、tool-jobs、cordis-host-runner、team-message、subagent-settled 各 stopReason、重启续跑等；未知 source 保持通用「收到执行请求」，不误归因）；插件详情页配置卡下线（不再注册 `plugins.bundle.config`），配置表单与入口开关只在左栏「优雅重启」页，入口关闭时经左侧栏「更多」菜单进入；`engines.dsh`/peer 声明含 0.4.0-rc.1。另补 jobs attached/detached 清单：`status` 增 `interruptedJobs`（`{total, attached, detached}`，作业摘要含 id/kind/label/owner/status/attached），确认/强制确认卡用 `lines` 展示将被立即重启打断的作业（无作业/旧宿主不渲染空壳），立即重启 kill 与等待判忙覆盖 attached+detached；接入 0.4 `Fiber.signal/task`：卸载/重载时取消轮询/停稳/恢复等待并清定时器，在飞任务经 `fiber.task` 登记并在卸载时等待落定，无 fiber（0.3）回退旧行为。
 - **置顶卡与优雅安装卡（0.7.0，方案 B）**：配合 notice-banner 0.13.0+（服务端 `capabilities.pinned` + 客户端请求过类型表），重启卡与优雅安装卡（`kind:"install"`、`family:"restart"`、与 restart 同色同图标 + InstallPanel）走置顶表面（标题栏下方，不随会话流/折叠/滚动移动）；终态 resumed/cancelled/timedout/invalid 与安装 done/failed/cancelled 立即隐藏并保留历史，**error（退出失败）按用户 2026-12-22 裁定保留显示**（「优雅重启 · 退出失败；请手动重启」，直到手动重启/刷新）；旧客户端/旧服务端自动降级（restart 卡照旧流程内显示；install 卡仅在新客户端发，旧端保持仅文本命令）。`/graceful-install` 新增 RPC `/graceful-install`（`status`/`cancel`，供安装面板查询与取消）。
 - 命令排程：/graceful-restart [原因] 登记正常重启并弹出确认卡（取消 / 确认（等待重启）/ 立即重启）；已有排程时再次发起不报错，会重新显示同一张卡（同样的进度、新的卡片）。
 - 卡面按钮：用户发起＝取消 / 确认（等待重启）/ 立即重启；等待中＝取消 / 立即重启（可手动覆盖成强制重启）；直接发起强制重启＝取消 / 选择等待重启 / 确认（执行强制重启）；停稳中仅取消。
@@ -26,7 +27,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.7.1
 - 打断后必继续重启：停稳超过 120 秒仍未收敛 ⇒ 一次性强退在跑会话；强退后 10 秒仍未开火 ⇒ 直接开火。绝不停在「正在停稳」等人工取消（0.3.x 该分支会永久卡住，0.4.0 已修）。
 - 取消重启恢复：取消时先放行被闸门拦住的请求（正常继续），再把提问会话按原提问重问、其余被强制打断的会话注入「重启已取消，请从当前进度继续」续跑消息。
 - 续跑文案：设置页可改（默认「服务已按计划重启，请从当前进度继续；先核对已完成步骤，不要重复有副作用的操作。」，清空保存恢复默认）。
-- 通知条专用文案：客户端覆盖 turn-trigger 渲染，重启续跑消息显示「服务重启 · 断点续跑」；插件未适配/槽不可用时如实降级为默认「收到执行请求」并在配置卡与日志注明。
+- 通知条专用文案：客户端覆盖 turn-trigger 渲染，重启续跑消息显示「服务重启 · 断点续跑」；其它来源逐项复刻 0.4 宿主标题与图标（未知来源走通用「收到执行请求」）；插件未适配/槽不可用时如实降级为默认「收到执行请求」并在左栏页与日志注明。
 - 静默观察（等待结束模式）：进入观察后一段无活动时间，期间有新消息或新任务会重置倒计时。
 - 超时自动取消：确认卡在配置的时长内未选择会自动取消，不会一直挂着，也绝不会自动执行；超时时长可配置（设置项「确认/等待超时」，默认 15 分钟，范围 1–120），卡上显示剩余有效时间。
 - 模型工具：graceful_restart 工具供 agent 调用（默认正常重启 mode=wait；显式 mode=immediate 直接发起强制重启并出确认卡），调用前必须先询问用户；调用即视为已确认。已有排程时不重复排新程：重发同一张卡或按 mode 覆盖。
@@ -45,7 +46,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.7.1
 - 两条升级路径：registry/git 用 `pluginManager.updateBundle`（需 `--version`，git 的 `package` 传固定 40 位 commit 的 spec；失败由 updateBundle 自带 restore，guard 再核对并补回滚）；本地 tgz/目录升级由 guard 做 `removeBundle→installBundle(新)`，失败装回 `--rollback` 旧包（本地升级缺 `--rollback` 在 preflight 拒绝）。新装走 `installBundle`，验证失败则 `removeBundle`。`restart-required`、`pendingBuilds`（需审批）与异常一律按失败回滚，不自动批准构建脚本。
 - 指纹：模型（provider/model/reasoningEffort）+ 系统提示 + 按序工具表（name/description/parameters）的 sha256；优先 `systemPrompt.assemble`，取不到标 `unknown` 不猜。`affectedWarmSessions` 列出指纹变化的热会话；`requireSameFingerprint: true` 时变化或不可确认即回滚。
 - 记账：`plugin-data/graceful-restart/install-journal.json`（每步原子写、0600、保留最近历史摘要）；`logs/graceful-restart/debug.log`（`DSH_GR_DEBUG=1`）。P1 不自动恢复崩溃中的事务，开机只读取并留痕。
-- 面板说明：插件设置页与侧栏「优雅重启」页的设置卡底部（保存按钮下方）有「优雅安装（P1）」说明块（命令、流程、超时默认值、settings.json 键）；0.5.1 新增、0.5.2 下移到保存按钮下方以保证生产首屏完整可见；不新增安装控件，安装相关开关/超时仍走 settings.json 或命令参数。
+- 面板说明：侧栏「优雅重启」页的设置卡底部（保存按钮下方）有「优雅安装（P1）」说明块（命令、流程、超时默认值、settings.json 键）；0.5.1 新增、0.5.2 下移到保存按钮下方以保证生产首屏完整可见；不新增安装控件，安装相关开关/超时仍走 settings.json 或命令参数。
 - 已知边界（P1）：`llm/stream` 挂点在系统提示装配之后，被挂住的那一次请求携带安装前的工具表/系统提示（放行时按旧表发出，新表从下一步生效）；quiesce 期间到达的新会话同理。结果与 journal 的 `heldRequests.staleToolTable` 如实记录数量。canary、plugin-data 回滚、自动杀后台 jobs、崩溃开机对账与专用 UI 卡属于 P2。
 - 跨平台本地 spec（0.7.1）：`file:///C:/...`、`file:/abs`、`file:./rel` 经标准库 `fileURLToPath` 解析（`file:./rel` 保留按 cwd 解析）；Windows 盘符目录、反斜杠相对路径与 `~\pkg` 不再被误归 registry。离线 `probes/install-pure-test.mjs` 83/0（含旧码负控 8 FAIL）；Windows 真机 `/graceful-install` 复验待 DeskTopSHA 回执。
 
@@ -63,7 +64,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.7.1
 | installTimeoutMs | 300000 | applying 上限（10 秒到 60 分钟）；请求可用 `--install-timeout-ms` 覆盖 |
 | installTotalTimeoutMs | 600000 | 整次安装总超时（10 秒到 60 分钟）；请求可用 `--total-timeout-ms` 覆盖 |
 
-保存后下一次排程即按新配置执行，不需要重启；已在排程中的重启不会因改配置被取消。
+保存后下一次排程即按新配置执行，不需要重启；已在排程中的重启不会因改配置被取消。0.7.2 起配置卡只在左侧栏「优雅重启」页（及入口收起后的「更多」菜单入口）渲染，插件详情页不再显示配置卡；旧版本已保存的 settings.json 键与默认值不变。
 
 ## 与其他插件的关系
 
@@ -73,7 +74,7 @@ dsh plugin --profile web add @ericality/dsh-graceful-restart@0.7.1
 
 ## 兼容性
 
-- DSH 宿主：`^0.2.2-rc.1`。
+- DSH 宿主：`^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1`（0.7.2 起含 0.4.0-rc.1；cordis 4.1–4.3、schemastery 3.x、react ^19.3.1）。
 - @ericality/dsh-host-compat：>=0.1.1 <0.2.0。
 - Node.js：>= 24.9.0。
 - 客户端 bundle：包含，平台为 web。
