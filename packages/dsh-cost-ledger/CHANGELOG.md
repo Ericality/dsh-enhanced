@@ -1,4 +1,9 @@
 # 更新日志
+
+## 0.7.4 兼容 host-compat 0.2.0（2026-12-29）
+
+- 依赖声明：`@ericality/dsh-host-compat` 范围放宽为 `>=0.1.1 <0.3.0`，以兼容 host-compat 0.2.0（默认停写汇总镜像，方案 A）；仅元数据/版本声明，无运行时代码变化。
+
 ## 0.7.3（2026-12-28，dsh 0.4 适配）
 
 - 117：ledger 卡 payload 新增 additive 字段 `defaultCollapsed: settings.defaultCollapsed === true`；保留 `foldable: settings.defaultCollapsed === true` 兼容旧渲染方。与 notice-banner 0.14.0 `nbInitialCollapsed` 对齐：有 `defaultCollapsed` 按它初始折叠，缺省回落旧 kind 规则。

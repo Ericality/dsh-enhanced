@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.2.0] - 2026-12-29
+
+### 变更（弃汇总镜像结构迁移阶段 1，方案 A；用户 2026-12-29 拍板扩批）
+
+- **默认停写/停自愈 `compat-status.json`**：`report()` / `status` / `dismiss` 不再写汇总镜像，boot 稳定刷新、事件/TTL 刷新与 status 读端自愈默认关闭；真源为 `host-compat.db` + status RPC，分片 DB 与分片镜像 `compat-status.d/<id>.json` 保留，`mergeFallbackShards` 不变。
+- **过渡开关**：设 `DSH_HOST_COMPAT_LEGACY_AGGREGATE=1` 才恢复旧汇总写/刷新/自愈（默认关；1–2 个版本后删除）。`status.mirror` 键集保留，默认 `ok:null,writes:0,lastReason:"disabled"`。
+- **导出与回滚**：`probes/state-migrate.mjs export` 按真实状态（`state` / `probedAt` / 排序后的 `plugins` / `dismiss`，可选 `--host-version`）生成旧格式；`rollback` 可回灌旧 JSON。新增只读查询 helper `probes/state-query.mjs`（DB 只读打开，DB 不可用时才回落旧 JSON 并标注 source），以及 `lib/state-store.js` 的 `readStatusSnapshot()`。
+- **消费插件范围扩批**：同批把 20 个消费插件的 `@ericality/dsh-host-compat` 依赖范围放宽到 `>=0.1.1 <0.3.0`（`dsh-preset-studio` 保留 `>=0.1.24` 下界），各自仅升 patch 版本/元数据；避免安装 0.2.0 时嵌套 0.1.56 多实例。`report()` / `status` 载荷与 `compat-status.d` 分片契约不改，消费插件无运行时代码变化。
+- **验证**：`no-aggregate-mirror-test.mjs` 16/0（默认停写负控、旧汇总不被覆盖、只读 helper、过渡开关正控、export/rollback）；`aggregate-selfheal-test.mjs` 21/0（过渡开关路径）；`host-compat-state-sqlite-test.mjs` 29/0；`host-compat-selftest.mjs` 113/0；`host-drift-sim.mjs` 无新增红。证据见 `evidence/2026-12-29-host-compat弃镜像结构迁移/`。
+
 ## [0.1.56] - 2026-12-29
 
 ### 修复（聚合主册动态刷新+自愈、幽灵行去重；遗留 331）

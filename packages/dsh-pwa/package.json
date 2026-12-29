@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-pwa",
-  "version": "0.3.29",
+  "version": "0.3.30",
   "description": "移动端主屏安装：提供三套图标、实时生成的 PWA 清单与插件页配置卡。",
   "type": "module",
   "main": "lib/index.js",
@@ -72,6 +72,6 @@
     "note": "仅经 seams.channelFace 注册通道（纯函数面，无 §3 服务键）"
   },
   "dependencies": {
-    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.3.0"
   }
 }

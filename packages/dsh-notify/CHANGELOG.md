@@ -1,4 +1,9 @@
 # 更新日志
+
+## 0.13.1 兼容 host-compat 0.2.0（2026-12-29）
+
+- 依赖声明：`@ericality/dsh-host-compat` 范围放宽为 `>=0.1.1 <0.3.0`，以兼容 host-compat 0.2.0（默认停写汇总镜像，方案 A）；仅元数据/版本声明，无运行时代码变化。
+
 ## 0.13.0（2026-12-28，dsh 0.4 适配）
 
 - 320② 运行时通知类型自注册：服务端 `registerNotifyType(def)` 同源更新 `NOTIFY_TYPES` / `TYPE_MAP` / `DEFAULT_OFF_TYPES`；默认 `defaultOff:true`（不推、不回落 `routeDefault`）；注册类型进入设置页 `get.types`，可逐 type 配渠（`routes[type]`）或关（`[]`）。

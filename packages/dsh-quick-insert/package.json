@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-quick-insert",
-  "version": "0.1.34",
+  "version": "0.1.35",
   "description": "输入框上方的快捷插入按钮行，点击把文本插入光标处；按钮列表在插件配置页维护。",
   "type": "module",
   "main": "lib/index.js",
@@ -74,6 +74,6 @@
     "note": "仅经 seams.channelFace 注册通道（纯函数面，无 §3 服务键）"
   },
   "dependencies": {
-    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.3.0"
   }
 }

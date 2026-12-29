@@ -1,4 +1,9 @@
 # 更新日志
+
+## 0.3.33 兼容 host-compat 0.2.0（2026-12-29）
+
+- 依赖声明：`@ericality/dsh-host-compat` 范围放宽为 `>=0.1.1 <0.3.0`，以兼容 host-compat 0.2.0（默认停写汇总镜像，方案 A）；仅元数据/版本声明，无运行时代码变化。
+
 ## 0.3.32（2026-12-28，dsh 0.4 适配）
 
 - 117：costs 卡 payload 新增 additive 字段 `defaultCollapsed: settings.defaultCollapsed === true`；保留 `foldable: false`（不参与折叠族）；此前 `defaultCollapsed` 配置未落到渲染面。

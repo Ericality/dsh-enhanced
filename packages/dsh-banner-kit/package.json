@@ -1,6 +1,6 @@
 {
   "name": "@ericality/dsh-banner-kit",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "横幅共享库：事件类型幂等注册、条幅类型注册表、唯一 rev 语义与发送助手，零第三方依赖，顶层不抛异常。",
   "type": "module",
   "main": "lib/index.js",
@@ -49,6 +49,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@ericality/dsh-host-compat": ">=0.1.1 <0.2.0"
+    "@ericality/dsh-host-compat": ">=0.1.1 <0.3.0"
   }
 }

@@ -13,7 +13,7 @@ A shared compatibility base that probes host capabilities and reports capability
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-host-compat@0.1.56
+dsh plugin --profile web add @ericality/dsh-host-compat@0.2.0
 ```
 
 其余插件把本包列为普通依赖（安装时自动带入代码，无需先手动预装）；同一 profile 内共用同一份实装，保持单实例。也可先显式安装本包以钉版本。
@@ -30,11 +30,12 @@ const result = probe(["eventTypeRegistry"], "my-plugin", "0.1.0");
 ## 功能
 
 - 注册自愈（0.1.25）：`compatBus` 端点注册表与就绪订阅状态存于进程级单例，本包被热重载/换代后会自动收养旧端点并补挂 `/api/host-compat/*` Fetch 路由；消费方无需重注册，也无需重启。新增 `unregisterEndpoint(name)` / `busStats()` 只读面，`status` 载荷含 `bus` 读数。
-- 聚合主册动态+自愈（0.1.56）：`compat-status.json` 作为兼容镜像，启动后等 loader 稳定自动补写、运行期按 loader/fiber 事件与 TTL 去抖刷新；`status` RPC 发现镜像缺失或落后时一次调用内重建，写失败不抛并在 `status.mirror` 标记；同一 loader 失败只补 1 行（不再全名/短名重复计）。
+- 汇总镜像退场（0.2.0，方案 A）：默认不再写/刷新/自愈 `compat-status.json`，真源为 `host-compat.db` 与 status RPC；分片 DB 与分片镜像保留。需回滚/旧脚本过渡时设 `DSH_HOST_COMPAT_LEGACY_AGGREGATE=1` 恢复旧汇总写/自愈（1–2 个版本后删除）。`status.mirror` 键集保留，默认 `lastReason:"disabled"`。
+- 只读查询与导出（0.2.0）：`probes/state-query.mjs` 只读查询 DB 快照（`status|shards|dismiss|plugins`；DB 不可用时回落旧 JSON 并标注 source）；`probes/state-migrate.mjs export --out <dir> [--host-version <v>]` 生成旧版兼容 JSON，`rollback` 可回灌。
 - 能力探测：检查宿主是否提供会话事件、命令、工具、团队等能力，并区分必需项与可选项。
 - 三态降级：缺失必需能力报 BLOCKED，缺失可选能力报 DEGRADED，全部就绪为 OK。
 - 状态汇总：把各插件登记的适配状态合并为一份总览，按最差状态呈现。
-- 状态持久化（0.1.52）：`host-compat.db`（SQLite，KV）为真源，承接 ui 配置、适配分片、dismiss、assistant-guard 诊断与回填汇总；旧 JSON 继续作为兼容镜像写出，helper 缺失/坏库时退回旧 JSON 并如实降级。
+- 状态持久化（0.1.52/0.2.0）：`host-compat.db`（SQLite，KV）为真源，承接 ui 配置、适配分片、dismiss、assistant-guard 诊断与回填汇总；分片镜像 `compat-status.d/` 继续写出，旧 `compat-status.json` 0.2.0 默认停写；helper 缺失/坏库时退回旧 JSON 并如实降级。
 - 详情页展示（0.1.50 起仅本包详情页）：在宿主适配层自己的插件详情页查看「适配开关 / 适配状态」两 tab；官方插件、其它自研插件、行/条目详情页不再注入适配段，也不拉取状态。逐插件适配状态改在左栏「宿主适配层」页的「已接入插件」清单查看。
 - 0.4 原生槽（0.1.55）：在 0.4 插件管理双栏下，每个自研 bundle 的「设置」tab 原生显示「宿主适配层」段（该包左侧栏入口开关、适配状态徽标、打开宿主适配层），详情页标题旁显示适配状态徽标；左栏清单每行可点「详情」深链到该包详情页。0.3 无这些槽/服务时自动跳过，行为不变。
 - 接入清单：在左栏宿主适配层页列出全部已接入插件与状态，可筛选、搜索、刷新，区分插件、共享库与未加载条目。

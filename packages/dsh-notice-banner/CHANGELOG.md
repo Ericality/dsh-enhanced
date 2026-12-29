@@ -1,4 +1,9 @@
 # 更新日志
+
+## 0.14.1 兼容 host-compat 0.2.0（2026-12-29）
+
+- 依赖声明：`@ericality/dsh-host-compat` 范围放宽为 `>=0.1.1 <0.3.0`，以兼容 host-compat 0.2.0（默认停写汇总镜像，方案 A）；仅元数据/版本声明，无运行时代码变化。
+
 ## 0.14.0（2026-12-28，dsh 0.4 适配）
 
 - 0.4 兼容：`data/official-event-types.json` 以 0.4.0-rc.1 源码 `known-event-types.ts` 重生成（66 类，新增 `environment/change`/`workspace-root/change`/`team/mode`/`action-cards/decision`）；生成脚本 `tools/extract-official-event-types.mjs`（支持 TS 源码，输出不含本机绝对路径）。

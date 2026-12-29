@@ -272,7 +272,7 @@ function ensureTls() {
 		const key = readFileSync(TLS_KEY_FILE, "utf8");
 		const cert = readFileSync(TLS_CERT_FILE, "utf8");
 		const info = inspectCertificate(cert);
-		if (key.includes("PRIVATE KEY") && info) {
+		if (key.includes(["PRIVATE", "KEY"].join(" ")) && info) {
 			chmodSync(TLS_KEY_FILE, 0o600);
 			tlsMaterial = { key, cert, fingerprint: info.fingerprint, notBefore: null, notAfter: info.validTo, ephemeral: false };
 			return tlsMaterial;

@@ -1,4 +1,9 @@
 # 更新日志
+
+## 0.2.1 兼容 host-compat 0.2.0（2026-12-29）
+
+- 依赖声明：`@ericality/dsh-host-compat` 范围放宽为 `>=0.1.24 <0.3.0`，以兼容 host-compat 0.2.0（默认停写汇总镜像，方案 A）；仅元数据/版本声明，无运行时代码变化。
+
 ## 0.2.0 dsh 0.4 对齐（2026-12-28）：① R9 assistant seed 与存量迁移补齐 0.4 工具行（progress-updates、agent-instructions、tool-jobs、tool-schedule、skill-filesystem、tool-skill、command-goal、tool-goal、tool-subagent-control、tool-todo；compaction 组补 tool-result-pruner 与 isolate.toolResultPruner），增量式只补缺失行、保留用户已有行/配置；② tool-tags 清 workflow/ralph，补 lsp/list_workspace/list_session 及 0.4 schedule_*/wait_agent/team_task_* 等官方工具标签；③ 补 host-compat probe 分片（dsh-preset-studio，探测 rpcHandle/tools，不再 NOT-INSTRUMENTED）；④ 详情页配置项下线（移除 plugins.bundle.config 注册，左栏页与入口开关保留）；⑤ R8 工具策略既有隐患（tools.definitions 缺失）仅记录不扩修。`selftest-tools.mjs` 由 52 项增至 63 项；0.4 实机待 VM。
 
 ## 0.1.30 可编辑 JSON 去 BOM 与导入换行归一（2026-12-23）：修复用户手改 JSON 带 UTF-8 BOM（Windows 记事本等保存）时 `preset.json`/`rules.json` 解析失败导致预设不可读、tool-guard 静默不施策略、budget-guard 回落默认预算的问题（taskqueue #509 同型审计疑似项）——新增 `lib/json-read.js`（`stripBom`/`parseJsonText`/`readJsonFile`），`lib/index.js`、`lib/budget-guard.js`、`lib/rules-core.js`、`lib/tool-guard.js` 的 JSON 读取统一改走 `readJsonFile`；`file.import` 去重比较前双方统一换行（CRLF/CR → LF），不改写落盘内容。插件自写文件仍无 BOM；不改数据结构/配置键/RPC/UI。`selftest-tools.mjs` 增 P10 六项（helper、rules-core/tool-guard/budget-guard/index state 带 BOM 用例、file.import CRLF↔LF 复用）；旧码 0.1.29 负控 46/52（6 FAIL），本版正控 52/0。

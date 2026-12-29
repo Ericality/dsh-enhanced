@@ -1,4 +1,9 @@
 # 更新日志
+
+## 8.1.29 兼容 host-compat 0.2.0（2026-12-29）
+
+- 依赖声明：`@ericality/dsh-host-compat` 范围放宽为 `>=0.1.1 <0.3.0`，以兼容 host-compat 0.2.0（默认停写汇总镜像，方案 A）；仅元数据/版本声明，无运行时代码变化。
+
 ## 8.1.28（2026-12-28，dsh 0.4 适配）
 
 - R1 锚点：`lib/client.js` 新增 `findComposerSeat()` / `findViewArea()`，优先 0.4 语义锚点 `[data-composer-seat]` / `[data-conversation-scroll]`，跨哈希回落 `_composerSeat` / `_viewArea` 类后缀，最后回落旧哈希 `.wSkVaW_composerSeat` / `.wSkVaW_viewArea`；三处调用（`layoutCredit` 两处、`attachCreditObserver` 一处）全部改走 helper；`ensureHostCanvas` 既有 `[class$='_frame']` 兜底保留。

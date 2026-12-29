@@ -289,7 +289,7 @@ export function putShardEntry(entry) {
 }
 
 /** 生成旧版兼容 JSON 文件（export / 回滚 / 对照用）。 */
-export function exportLegacyStateToDir(outDir, { root = compatRoot(), fromLegacy = false } = {}) {
+export function exportLegacyStateToDir(outDir, { root = compatRoot(), fromLegacy = false, host = null } = {}) {
 	const dir = outDir || join(root, `export-${stamp()}`);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	mkdirSync(join(dir, "compat-status.d"), { recursive: true, mode: 0o700 });
@@ -318,16 +318,33 @@ export function exportLegacyStateToDir(outDir, { root = compatRoot(), fromLegacy
 		write0600(join(dir, "compat-status.d", `${id}.json`), entry);
 		shardCount += 1;
 	}
-	// 聚合文件按旧版结构（含 dismiss）落一份，供旧版/取证读取。
+	// 聚合文件按旧版结构落一份（0.2.0 起真实状态，不再写死 OK），供旧版/回滚/取证读取。
+	const rows = Object.values(data.shards || {}).map((e) => ({
+		id: e.id,
+		version: e.version,
+		kind: e.kind || "plugin",
+		state: e.state,
+		missing: Array.isArray(e.missing) ? e.missing : [],
+		blocked: Array.isArray(e.blocked) ? e.blocked : [],
+		note: e.note || ""
+	})).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+	let state = "OK";
+	const rank = { OK: 0, DEGRADED: 1, BLOCKED: 2 };
+	for (const row of rows) {
+		if (row.state === "NOT-INSTRUMENTED" || row.state === "DISABLED-BY-PREFLIGHT") continue;
+		if ((rank[row.state] ?? 1) > (rank[state] ?? 0)) state = row.state;
+	}
+	let probedAt = data.backfill?.at || null;
+	for (const e of Object.values(data.shards || {})) if (e.probedAt && (!probedAt || e.probedAt > probedAt)) probedAt = e.probedAt;
 	write0600(join(dir, "compat-status.json"), {
 		schema: 1,
-		host: null,
-		probedAt: data.backfill?.at || null,
-		state: "OK",
-		plugins: Object.values(data.shards || {}).map((e) => ({ id: e.id, version: e.version, kind: "plugin", state: e.state, missing: e.missing, blocked: e.blocked, note: e.note })),
+		host: typeof host === "string" && host ? { version: host, detectedAt: null } : (host || null),
+		probedAt,
+		state,
+		plugins: rows,
 		dismiss: data.dismiss || null
 	});
-	return { ok: true, dir, files: { ui: !!data.ui, guard: !!data.guard, backfill: !!data.backfill, shards: shardCount, aggregate: true } };
+	return { ok: true, dir, files: { ui: !!data.ui, guard: !!data.guard, backfill: !!data.backfill, shards: shardCount, aggregate: true }, aggregate: { state, probedAt, rows: rows.length } };
 }
 
 /** 回滚：把导出目录（或当前 DB）的 JSON 写回原数据根；可选保留 DB 文件不动。 */
@@ -387,4 +404,54 @@ export function verifyAgainstLegacy(legacyDir = compatRoot()) {
 	const dbBackfill = readStateDoc(STATE_KEYS.backfill, null);
 	if (JSON.stringify(dbBackfill.value ?? null) !== JSON.stringify(legacy.backfill ?? null)) diffs.push("compat-backfill");
 	return { ok: diffs.length === 0, diffs, dbFile: rt.dbFile, legacyRoot: legacyDir };
+}
+
+/**
+ * 只读状态快照（0.2.0：status RPC 之外的 DB / 离线读端；绝不写盘、不迁移、不建库）。
+ * 优先只读打开 DB；DB 不存在/不可用且 legacy=true 时回落旧 JSON（A 兼容回落，source 标注）。
+ * 注：快照来自 DB 的分片/dismiss/ui 文档，不含 loader 实时行；完整运行态仍以 status RPC 为准。
+ */
+export function readStatusSnapshot({ root = compatRoot(), legacy = true } = {}) {
+	const dbFile = compatDbFile(root);
+	const helper = loadHelper();
+	const nonAggregating = new Set(["NOT-INSTRUMENTED", "DISABLED-BY-PREFLIGHT"]);
+	const rank = { OK: 0, DEGRADED: 1, BLOCKED: 2 };
+	const summarize = (shards, backfill) => {
+		const plugins = Object.values(shards || {}).map((s) => normalizeShard(s, s?.id)).filter(Boolean)
+			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+		let worst = "OK";
+		let probedAt = null;
+		for (const p of plugins) {
+			if (!nonAggregating.has(p.state) && (rank[p.state] ?? 1) > (rank[worst] ?? 0)) worst = p.state;
+			if (p.probedAt && (!probedAt || p.probedAt > probedAt)) probedAt = p.probedAt;
+		}
+		return { plugins, state: worst, probedAt: probedAt || backfill?.at || null };
+	};
+	if (helper.ok) {
+		let store = null;
+		try {
+			store = helper.mod.openStore({ file: dbFile, appId: APP_ID, schemaVersion: SCHEMA_VERSION, migrations: [], timeoutMs: 5000, readOnly: true, onError: () => {} });
+			if (store?.ok) {
+				const read = (key, fallback = null) => { const r = store.kv.get(key); return r.ok && r.found ? r.value : fallback; };
+				const rawShards = read(STATE_KEYS.shards, {});
+				const shards = {};
+				for (const [id, entry] of Object.entries(rawShards && typeof rawShards === "object" && !Array.isArray(rawShards) ? rawShards : {})) {
+					const n = normalizeShard(entry, id);
+					if (n) shards[n.id] = n;
+				}
+				const dismiss = read(STATE_KEYS.dismiss, null);
+				const ui = read(STATE_KEYS.ui, null);
+				const guard = read(STATE_KEYS.guard, null);
+				const backfill = read(STATE_KEYS.backfill, null);
+				const meta = read(STATE_KEYS.meta, null);
+				const sum = summarize(shards, backfill);
+				return { ok: true, mode: "sqlite", source: "sqlite", readOnly: true, root, dbFile, shards, ...sum, dismiss, ui, guard, backfill, meta };
+			}
+		} catch { /* 只读打开失败 → 按 legacy 回落 */ }
+		finally { try { store?.close?.(); } catch { /* ignore */ } }
+	}
+	if (!legacy) return { ok: false, mode: "degraded", source: "none", readOnly: true, root, dbFile, shards: {}, plugins: [], state: "OK", probedAt: null, dismiss: null, ui: null, guard: null, backfill: null, meta: null, error: helper.ok ? "只读打开 DB 失败" : `SQLite helper 不可用：${helper.error}` };
+	const l = readLegacyState(root);
+	const sum = summarize(l.shards, l.backfill);
+	return { ok: true, mode: "legacy-json", source: "legacy-json", readOnly: true, root, dbFile, shards: l.shards, ...sum, dismiss: l.dismiss, ui: l.ui, guard: l.guard, backfill: l.backfill, meta: null };
 }

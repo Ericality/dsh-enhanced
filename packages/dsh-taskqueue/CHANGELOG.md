@@ -1,4 +1,9 @@
 # 更新日志
+
+## 0.25.1 兼容 host-compat 0.2.0（2026-12-29）
+
+- 依赖声明：`@ericality/dsh-host-compat` 范围放宽为 `>=0.1.1 <0.3.0`，以兼容 host-compat 0.2.0（默认停写汇总镜像，方案 A）；仅元数据/版本声明，无运行时代码变化。
+
 ## 0.25.0 DSH 0.4 适配（H3 / R6 / 工作区绑定 / 两个 0.4 槽 / Fiber / 详情页下线）（2026-12-28）
 
 - H3 硬断点：`onlyWorkspaceCwd()` 改读 0.4 `registry.environments.mainDirectory(workspace.defaultEnvironmentId)`（0.3 无该字段回落 `path`）；无上下文会话且仅唯一工作区时新任务 cwd 取工作区主目录，不再回退 `process.cwd()`。
