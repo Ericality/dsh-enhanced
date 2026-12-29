@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.1.56] - 2026-12-29
+
+### 修复（聚合主册动态刷新+自愈、幽灵行去重；遗留 331）
+
+- **聚合镜像动态刷新**：`compat-status.json` 不再只在 `report()` / `dismiss` 写。启动后轮询 loader 到已知条目非 pending/loading（或超时）补写一次；运行期监听 `internal/status`、`internal/plugin`、`loader/entry-init`、`loader/partial-dispose` 事件，200ms 去抖 + 1s 最小间隔，另有 60s TTL 兜底；内容对撞（忽略 `host.detectedAt`），状态未变不写。真源仍是 `host-compat.db` 与 `status` RPC，本包保持单写者。
+- **读端自愈**：`status` RPC 一次调用内检查镜像缺失/被改旧/`probedAt` 或行状态落后于 DB/loader，按实时 `buildStatus()` 重建并写回；写失败不抛，`status` 追加 `mirror` 读数（`ok/writes/writtenAt/checkedAt/lastReason/lastError`）如实标记降级。镜像文件保持 strict §5 六键（`schema/host/probedAt/state/plugins/dismiss`）。
+- **幽灵行去重**：`loaderEntryPhases()` 全名/短名双键指向同一 loader entry/fiber；`buildStatus()` 幽灵行改按记录对象去重，同一失败只补 1 行（保留全名 id 与既有展示语义），不再把 1 条失败显示成「2 项阻断」；两条不同失败仍各计 1 行。
+- 验证：新增 `probes/aggregate-selfheal-test.mjs` 21 通过/0 失败（含改旧/删镜像自愈、写失败降级、loader 稳定/超时补写、6 连事件去抖为 1 次、TTL 重建、幽灵行单条/两条负控与已有分片行不重复）；`scripts/host-compat-state-sqlite-test.mjs` 25/0；`scripts/host-compat-envelope-details-test.mjs` PASS；`selftest-selfheal.mjs` 21/0。
+- 回滚：装回 0.1.55；纯代码/镜像逻辑，无数据迁移，DB 与旧 JSON 兼容面不变。
+
 ## [0.1.55] - 2026-12-28
 
 ### 新增（0.4 推荐批精选：原生槽迁移；仅客户端，服务端仅版本常量）

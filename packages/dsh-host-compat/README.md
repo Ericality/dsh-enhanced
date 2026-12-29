@@ -13,7 +13,7 @@ A shared compatibility base that probes host capabilities and reports capability
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-host-compat@0.1.55
+dsh plugin --profile web add @ericality/dsh-host-compat@0.1.56
 ```
 
 其余插件把本包列为普通依赖（安装时自动带入代码，无需先手动预装）；同一 profile 内共用同一份实装，保持单实例。也可先显式安装本包以钉版本。
@@ -30,6 +30,7 @@ const result = probe(["eventTypeRegistry"], "my-plugin", "0.1.0");
 ## 功能
 
 - 注册自愈（0.1.25）：`compatBus` 端点注册表与就绪订阅状态存于进程级单例，本包被热重载/换代后会自动收养旧端点并补挂 `/api/host-compat/*` Fetch 路由；消费方无需重注册，也无需重启。新增 `unregisterEndpoint(name)` / `busStats()` 只读面，`status` 载荷含 `bus` 读数。
+- 聚合主册动态+自愈（0.1.56）：`compat-status.json` 作为兼容镜像，启动后等 loader 稳定自动补写、运行期按 loader/fiber 事件与 TTL 去抖刷新；`status` RPC 发现镜像缺失或落后时一次调用内重建，写失败不抛并在 `status.mirror` 标记；同一 loader 失败只补 1 行（不再全名/短名重复计）。
 - 能力探测：检查宿主是否提供会话事件、命令、工具、团队等能力，并区分必需项与可选项。
 - 三态降级：缺失必需能力报 BLOCKED，缺失可选能力报 DEGRADED，全部就绪为 OK。
 - 状态汇总：把各插件登记的适配状态合并为一份总览，按最差状态呈现。

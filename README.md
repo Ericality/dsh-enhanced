@@ -46,6 +46,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.14.0   # 可选：�
 - 2026-12-22 新增：`dsh-graceful-restart` 0.7.0：立即重启收尾补发 notify 会话卡（修错会话与 stale 残留）；新增 graceful-install 卡（仅新客户端+新服务端发，与回退条互斥）；`/graceful-install` 新增 `status`/`cancel` RPC。
 - 2026-12-28 新增：`dsh-mesh-panel` 0.7.4 设备标识与重复授权修复（独立设备标识 cookie，备注名按设备持久化不再按 UA 哈希共享；同一设备重新扫码替换旧会话；旧 UA 哈希会话首次访问迁移；门禁拒绝与扫码失败节流审计；保留真实 IP 绑定）并补 DSH 0.4.0-rc.1 兼容声明；`dsh-host-compat` 0.1.54 补 DSH 0.4.0-rc.1 兼容声明与 `ADAPTED_HOSTS`（仅兼容声明与版本匹配，无新功能、无数据面变化）。
 - 2026-12-28 批（DSH 0.4.0-rc.1 适配版）：26 个在维护包（21 个公开包 + 5 个私有包）完成 DSH 0.4.0-rc.1 兼容：`engines.dsh`、`peerDependencies` 与 `dshCompat.host` 扩为 `^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1`，cordis 扩为 `~4.1.0 || ~4.2.0 || ~4.3.0`，dsh-tools/dsh-llm 扩为 `0.2.2-rc.1 || 0.3.0-rc.1 || 0.4.0-rc.1`。15 个可安装插件下线详情页配置卡（配置仍在左栏插件页）；`dsh-host-compat` 0.1.55 新增 0.4 原生槽（设置 tab 适配段、详情标题徽标、`pluginNavigation.openBundle` 深链）；`dsh-taskqueue` 0.25.0 适配 0.4 工作区主目录、显式 `workspaceId`、工作区/会话面板槽与 Fiber 生命周期；`dsh-graceful-restart` 0.7.2 对齐 0.4 turn-trigger、新增运行中作业 attached/detached 清单并接入 Fiber；`dsh-notice-banner` 0.14.0 对齐 0.4 事件全集（66 类）与折叠卡初始态（`defaultCollapsed`）；`dsh-notify` 0.13.0 支持通知类型运行时自注册与默认不推类型自选入口；`dsh-preset-studio` 0.2.0 补齐 0.4 工具行与标签；`dsh-bg-image` 8.1.28 优先 0.4 语义锚点并跨哈希回落。0.4.0-rc.1 已在 VM 冒烟验证；Windows 待用户升级后复测。详见各包 CHANGELOG。
+- 2026-12-29 补丁：`dsh-host-compat` 0.1.56：`compat-status.json` 改为动态刷新+读端自愈（启动后 loader 稳定或超时补写一次；运行期按 loader/fiber 事件去抖刷新并加 TTL 兜底；`status` RPC 发现镜像缺失/被改旧/`probedAt` 或行状态落后时一次调用内重建，写失败不抛并在 `status.mirror` 如实标记；镜像保持 strict §5 六键）；同一 loader 失败按 entry/fiber 去重只补 1 行（保留全名 id，不再全名/短名重复计）；真源仍为 `host-compat.db` 与 `status` RPC。
 
 ## 可安装插件
 
@@ -57,7 +58,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.14.0   # 可选：�
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏；持久化迁 SQLite（自动迁移旧 JSON、legacy-json 只读、导出/回滚）；117 `defaultCollapsed` 初始折叠 | 0.7.3 |
 | `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.29 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。未装或不可用横幅插件时提供会话内 56px 简版回退横幅（回合进行中可见可操作、与 notice-banner 互斥）。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具。0.7.0 起 restart/install 卡走 notice-banner pinned 置顶表面（标题栏下方、终态立即隐藏；error 退出失败保留），旧客户端/旧服务端回落会话内 flow；立即重启收尾补发 notify 会话卡；0.7.2 对齐 0.4 turn-trigger 并新增运行中作业 attached/detached 清单与 Fiber 接入 | 0.7.2 |
-| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像）；0.1.55 新增 0.4 原生槽（设置 tab 适配段、详情徽标、`pluginNavigation.openBundle` 深链） | 0.1.55 |
+| `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像）；0.1.56 聚合镜像动态刷新+自愈与幽灵行去重；0.1.55 新增 0.4 原生槽（设置 tab 适配段、详情徽标、`pluginNavigation.openBundle` 深链） | 0.1.56 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化；设备标识/重复授权修复；0.4.0-rc.1 兼容声明 | 0.7.4 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应；0.2.0 补齐 0.4 工具行与标签 | 0.2.0 |
 | `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡；0.13.0 起消费条幅类型注册表并新增 pinned 置顶表面（restart/graceful-install）；0.14.0 对齐 0.4 事件全集与 `defaultCollapsed` 初始折叠 | 0.14.0 |

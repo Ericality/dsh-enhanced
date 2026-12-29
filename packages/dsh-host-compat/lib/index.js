@@ -58,7 +58,7 @@ export const name = "dsh-host-compat";
 /** 宿主服务依赖：RPC 注册 + 客户端连接（apply 在 connection 就绪后执行，保证 §4.6 注册成功） */
 export const inject = ["connection", "webServer"];
 
-const VERSION = "0.1.55"; // 0.1.55（2026-12-28，0.4 推荐批精选：原生槽迁移）——仅客户端新增三类 0.4 原生槽接入，服务端仅版本常量与注释：① plugins.bundle.settings：在 @ericality/ 与 @local/ bundle 的「设置」tab 原生渲染「宿主适配层」段（左侧栏入口开关 + 适配状态 + 打开宿主适配层）；② plugins.detail.badge：详情页标题徽标显示该包宿主适配状态；③ pluginNavigation.openBundle：清单行「详情」与设置段「打开宿主适配层」深链。0.3 无此槽/服务 ⇒ 不注册或按钮隐藏，行为与 0.1.54 一致；保留 0.1.51 隐藏 CSS 作旧包兜底。沿革：0.1.54（2026-12-28，0.4.0-rc.1 兼容，仅兼容声明与版本匹配，无新功能/无数据面变化）：① package.json 的 engines.dsh、peerDependencies["@deepseek-ai/dsh"]、dshCompat.host 均追加 `|| ^0.4.0-rc.1`，peerDependencies["@deepseek-ai/cordis"] 追加 `|| ~4.3.0`（保留原范围），其他依赖不变（0.1.53 只覆盖 0.2/0.3，在 0.4.0-rc.1 下会被整包跳过）；② ADAPTED_HOSTS 补 0.4.0-rc.1，两个版本门控适配开关（旧内核弹层修复、新会话默认团队协作）默认值保持不变，升级后面板不再显示未适配；③ 客户端两处适配开关文案与服务端注释、团队默认日志同步为 0.2.2-rc.5 / 0.3.0-rc.1 / 0.3.0-rc.2 / 0.4.0-rc.1 默认开启；探测逻辑、能力键、seam、RPC 载荷、UI 结构与数据面均不变；无 0.4 实机，仅静态评估+现有离线测试。0.1.53（2026-12-21）：helper 加载改顶层 await import（修 0.1.52 同步 require(esm) 与其它插件并发 import 的竞态；状态层不再降级）；0.1.52（2026-12-21，遗留 315 批）：① 状态层迁 SQLite——host-compat.db 为真源（KV：ui/shards/dismiss/assistant-guard/compat-backfill/meta），旧 JSON 保留为兼容镜像/回滚面；helper 缺失或坏库退回旧 JSON 并如实降级；② makeEnvelopeFetch 网关自造错误与 handler 失败结果统一补 `details:{}`（已有 record details 保留；code/message 归一为 string；成功回包原样；非法 handler 结果归为 gateway/internal），防宿主客户端 parseConnectionResponse 抛 invalid server-response failure；纯服务端 lib/seams.js + lib/state-store.js 改动，无能力键/UI/RPC 载荷变化。0.1.51（2026-12-17，任务 #440，详情页配置项隐藏）：仅客户端全局样式追加一条规则——装了宿主适配层时，隐藏 @ericality/ 包的 bundle 详情页里的 plugins.bundle.config 配置段与 data-hc-detail 适配段；没装宿主适配层时无此样式，各插件自己的配置界面与入口开关照旧自管；开关分工、配置真源、RPC、左栏页与入口汇总条均不变；无新增能力键、无服务端逻辑变化。0.1.50（2026-12-17，任务 #439，详情段隔离）：仅客户端 plugins.detail.section 注入收窄——HostCompatDetailSection 只在本包（@ericality/dsh-host-compat）的 bundle 详情页渲染，官方插件、其它自研插件、row/item 与无 subject 一律直接返回 null 且不拉 /api/host-compat/status；本包详情页两 tab、左栏「宿主适配层」页与入口汇总条不变；无新增能力键、无 RPC 载荷/面板改动。0.1.48（2026-12-15，0.3.0-rc.2 前置）：ADAPTED_HOSTS 补 0.3.0-rc.2，两个版本门控适配开关（旧内核弹层修复、新会话默认团队协作）默认值保持不变；客户端两处开关说明同步为 0.2.2-rc.5 / 0.3.0-rc.1 / 0.3.0-rc.2 默认开启；无新增能力键、无 UI 结构变化。0.1.47（2026-12-13，0.3.0-rc.1 兼容）：① 会话能力探测按宿主 loader 解析面取 Session 类——0.3.0 把 Session 从 dsh-session 迁到 dsh-session-store，旧探测恒判缺 sessionEvents/sessionAppend（连带 5 个插件误报 DEGRADED）；新实现 store 优先、dsh-session 回退，且不替换插件自身 createRequire 目标（上一版直接替换打歪了宿主版本探测）。② ADAPTED_HOSTS 补 0.3.0-rc.1：两个版本门控适配开关（旧内核弹层修复、新会话默认团队协作）默认值保持不变，升级后用户可感知默认值不变。无新增能力键、无 UI 结构变化。0.1.44（2026-12-11：新增 attachments 能力键与 saveAttachments/attachmentLimits seam（任务队列附件支持；用户「可以」批准方向）；仅在 apply 注入惰性解析器，无既有行为变化）。0.1.28（2026-12-08：内部 VERSION 常量对齐 package.json —— 0.1.26 曾未随包升版导致自我上报版本过期、面板版读失准；本版三分类配色为客户端改动，服务端仅此版本常量变更）。0.1.26（2026-12-07 真机热关开修正）：每次 apply 重置 fetchRouteSet（entry 级热重载复用模块实例时不会误判 already 而漏挂路由）。0.1.25（2026-12-07 注册自愈）：compatBus 端点注册表与就绪订阅改为 globalThis 单例，热重载后自动收养旧端点并补挂 Fetch 路由（无需重启、无需消费方重注册）；新增 unregisterEndpoint/busStats additive 键；工具/插件开关迁到「预设工作室」（本包移除助手模式 tab，assistant 端点保留只读迁移用）。0.1.24（2026-12-06 迁移）：问答助手 preset 迁至 @ericality/dsh-preset-studio，本包删除 preset-assistant 声明（导出与 assistant-guard 保留）。0.1.23（2026-12-06 修复）：assistant preset 的 tool-fs 补 applyPatch:false、tool-fs-search 补 sampleOverCapGlobResults:false（与官方 standard preset 同配置，否则 preset 校验失败无法建会话）。0.1.22（2026-12-06，用户补充）：问答助手 preset 实际装入 tool-fs（文件读写/编辑/read_image）、tool-fs-search（glob/grep）、tool-bash、tool-present 与本包 assistant-session-rename（改会话标题）；白名单同步加 write/edit/apply_patch；persona 口径更新。0.1.21（2026-12-06，用户补充）：助手白名单扩容——在联网/抓取/提问外，保留 read/glob/grep/read_image（读文件与查工作区）、bash（跑 python 或生成 SVG）、present（展示文件）、session_rename（改会话标题）；其余宿主工具仍固定屏蔽。0.1.20（2026-12-06，用户要求收窄助手工具面）：助手模式改白名单口径——只保留联网搜索/抓取/提问；插件工具与 MCP 工具（mcp__* 按 server 分组）默认整体屏蔽、可逐组开启；命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标等宿主内建工具固定屏蔽；新增 assistant.get 的 mcp/host 分组载荷。0.1.19（2026-12-06，修复 0.1.18 回归）：逐项开关点击回调失真（把当前屏蔽态当目标态传入，点击后又被重新屏蔽/无法打开）；改回传 !blocked。0.1.18（2026-12-06，用户反馈修正）：助手模式逐项开关语义反转——打开＝在问答助手中启用该插件（此前打开＝开始屏蔽，歧义）；摘要/状态徽标/脚注文案同步；无服务端行为变更。0.1.17（2026-12-06，B 线）：助手模式——ui.json 增 assistant 配置与 /api/host-compat/assistant.get|set 端点（非官方插件清单/默认全屏蔽/逐项开启）；cordis.patch.yml 增 assistant agent preset 与 preset 作用域限制插件 assistant-guard；0.1.16 未改代码、仅发布链路试点；0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
+const VERSION = "0.1.56"; // 0.1.56（2026-12-29，聚合主册动态刷新+自愈与幽灵行去重）：① compat-status.json 不再只在 report/dismiss 写——启动后轮询 loader 稳定（已知条目非 pending/loading）或超时补写一次；运行期按 internal/status、internal/plugin、loader/entry-init、loader/partial-dispose 事件去抖刷新，另有 TTL 兜底；去抖+最小间隔+内容对撞（忽略 host.detectedAt），状态未变不写；② status RPC 读端发现镜像缺失/被改旧/probedAt 或行状态落后于 DB/loader 时一次调用内重建并写回；写失败不抛，status.mirror 如实标记（ok/writes/writtenAt/lastError）；镜像保持 strict §5 六键；③ 幽灵行按 loader entry/fiber 对象去重：同一失败只补 1 行（保留全名 id 语义），全名/短名不重复计。沿革：0.1.55（2026-12-28，0.4 推荐批精选：原生槽迁移）——仅客户端新增三类 0.4 原生槽接入，服务端仅版本常量与注释：① plugins.bundle.settings：在 @ericality/ 与 @local/ bundle 的「设置」tab 原生渲染「宿主适配层」段（左侧栏入口开关 + 适配状态 + 打开宿主适配层）；② plugins.detail.badge：详情页标题徽标显示该包宿主适配状态；③ pluginNavigation.openBundle：清单行「详情」与设置段「打开宿主适配层」深链。0.3 无此槽/服务 ⇒ 不注册或按钮隐藏，行为与 0.1.54 一致；保留 0.1.51 隐藏 CSS 作旧包兜底。0.1.54（2026-12-28，0.4.0-rc.1 兼容，仅兼容声明与版本匹配，无新功能/无数据面变化）：① package.json 的 engines.dsh、peerDependencies["@deepseek-ai/dsh"]、dshCompat.host 均追加 `|| ^0.4.0-rc.1`，peerDependencies["@deepseek-ai/cordis"] 追加 `|| ~4.3.0`（保留原范围），其他依赖不变（0.1.53 只覆盖 0.2/0.3，在 0.4.0-rc.1 下会被整包跳过）；② ADAPTED_HOSTS 补 0.4.0-rc.1，两个版本门控适配开关（旧内核弹层修复、新会话默认团队协作）默认值保持不变，升级后面板不再显示未适配；③ 客户端两处适配开关文案与服务端注释、团队默认日志同步为 0.2.2-rc.5 / 0.3.0-rc.1 / 0.3.0-rc.2 / 0.4.0-rc.1 默认开启；探测逻辑、能力键、seam、RPC 载荷、UI 结构与数据面均不变；无 0.4 实机，仅静态评估+现有离线测试。0.1.53（2026-12-21）：helper 加载改顶层 await import（修 0.1.52 同步 require(esm) 与其它插件并发 import 的竞态；状态层不再降级）；0.1.52（2026-12-21，遗留 315 批）：① 状态层迁 SQLite——host-compat.db 为真源（KV：ui/shards/dismiss/assistant-guard/compat-backfill/meta），旧 JSON 保留为兼容镜像/回滚面；helper 缺失或坏库退回旧 JSON 并如实降级；② makeEnvelopeFetch 网关自造错误与 handler 失败结果统一补 `details:{}`（已有 record details 保留；code/message 归一为 string；成功回包原样；非法 handler 结果归为 gateway/internal），防宿主客户端 parseConnectionResponse 抛 invalid server-response failure；纯服务端 lib/seams.js + lib/state-store.js 改动，无能力键/UI/RPC 载荷变化。0.1.51（2026-12-17，任务 #440，详情页配置项隐藏）：仅客户端全局样式追加一条规则——装了宿主适配层时，隐藏 @ericality/ 包的 bundle 详情页里的 plugins.bundle.config 配置段与 data-hc-detail 适配段；没装宿主适配层时无此样式，各插件自己的配置界面与入口开关照旧自管；开关分工、配置真源、RPC、左栏页与入口汇总条均不变；无新增能力键、无服务端逻辑变化。0.1.50（2026-12-17，任务 #439，详情段隔离）：仅客户端 plugins.detail.section 注入收窄——HostCompatDetailSection 只在本包（@ericality/dsh-host-compat）的 bundle 详情页渲染，官方插件、其它自研插件、row/item 与无 subject 一律直接返回 null 且不拉 /api/host-compat/status；本包详情页两 tab、左栏「宿主适配层」页与入口汇总条不变；无新增能力键、无 RPC 载荷/面板改动。0.1.48（2026-12-15，0.3.0-rc.2 前置）：ADAPTED_HOSTS 补 0.3.0-rc.2，两个版本门控适配开关（旧内核弹层修复、新会话默认团队协作）默认值保持不变；客户端两处开关说明同步为 0.2.2-rc.5 / 0.3.0-rc.1 / 0.3.0-rc.2 默认开启；无新增能力键、无 UI 结构变化。0.1.47（2026-12-13，0.3.0-rc.1 兼容）：① 会话能力探测按宿主 loader 解析面取 Session 类——0.3.0 把 Session 从 dsh-session 迁到 dsh-session-store，旧探测恒判缺 sessionEvents/sessionAppend（连带 5 个插件误报 DEGRADED）；新实现 store 优先、dsh-session 回退，且不替换插件自身 createRequire 目标（上一版直接替换打歪了宿主版本探测）。② ADAPTED_HOSTS 补 0.3.0-rc.1：两个版本门控适配开关（旧内核弹层修复、新会话默认团队协作）默认值保持不变，升级后用户可感知默认值不变。无新增能力键、无 UI 结构变化。0.1.44（2026-12-11：新增 attachments 能力键与 saveAttachments/attachmentLimits seam（任务队列附件支持；用户「可以」批准方向）；仅在 apply 注入惰性解析器，无既有行为变化）。0.1.28（2026-12-08：内部 VERSION 常量对齐 package.json —— 0.1.26 曾未随包升版导致自我上报版本过期、面板版读失准；本版三分类配色为客户端改动，服务端仅此版本常量变更）。0.1.26（2026-12-07 真机热关开修正）：每次 apply 重置 fetchRouteSet（entry 级热重载复用模块实例时不会误判 already 而漏挂路由）。0.1.25（2026-12-07 注册自愈）：compatBus 端点注册表与就绪订阅改为 globalThis 单例，热重载后自动收养旧端点并补挂 Fetch 路由（无需重启、无需消费方重注册）；新增 unregisterEndpoint/busStats additive 键；工具/插件开关迁到「预设工作室」（本包移除助手模式 tab，assistant 端点保留只读迁移用）。0.1.24（2026-12-06 迁移）：问答助手 preset 迁至 @ericality/dsh-preset-studio，本包删除 preset-assistant 声明（导出与 assistant-guard 保留）。0.1.23（2026-12-06 修复）：assistant preset 的 tool-fs 补 applyPatch:false、tool-fs-search 补 sampleOverCapGlobResults:false（与官方 standard preset 同配置，否则 preset 校验失败无法建会话）。0.1.22（2026-12-06，用户补充）：问答助手 preset 实际装入 tool-fs（文件读写/编辑/read_image）、tool-fs-search（glob/grep）、tool-bash、tool-present 与本包 assistant-session-rename（改会话标题）；白名单同步加 write/edit/apply_patch；persona 口径更新。0.1.21（2026-12-06，用户补充）：助手白名单扩容——在联网/抓取/提问外，保留 read/glob/grep/read_image（读文件与查工作区）、bash（跑 python 或生成 SVG）、present（展示文件）、session_rename（改会话标题）；其余宿主工具仍固定屏蔽。0.1.20（2026-12-06，用户要求收窄助手工具面）：助手模式改白名单口径——只保留联网搜索/抓取/提问；插件工具与 MCP 工具（mcp__* 按 server 分组）默认整体屏蔽、可逐组开启；命令/文件编辑/团队任务板/子 agent/任务队列/定时/目标等宿主内建工具固定屏蔽；新增 assistant.get 的 mcp/host 分组载荷。0.1.19（2026-12-06，修复 0.1.18 回归）：逐项开关点击回调失真（把当前屏蔽态当目标态传入，点击后又被重新屏蔽/无法打开）；改回传 !blocked。0.1.18（2026-12-06，用户反馈修正）：助手模式逐项开关语义反转——打开＝在问答助手中启用该插件（此前打开＝开始屏蔽，歧义）；摘要/状态徽标/脚注文案同步；无服务端行为变更。0.1.17（2026-12-06，B 线）：助手模式——ui.json 增 assistant 配置与 /api/host-compat/assistant.get|set 端点（非官方插件清单/默认全屏蔽/逐项开启）；cordis.patch.yml 增 assistant agent preset 与 preset 作用域限制插件 assistant-guard；0.1.16 未改代码、仅发布链路试点；0.1.15（2026-12-06）：团队默认开启覆盖「复用空白会话」的 resume 路径（Web 新会话常在空白会话上 resume，原实现只认 startup 会漏）；插件自身设置页（左栏宿主适配层）也分「适配开关/已接入插件」两 tab；0.1.14（2026-12-06）：插件详情页「适配开关」与「适配状态」分成两个 tab（开关默认落在首 tab，用户要求）；0.1.13（2026-12-06）：适配开关——旧内核弹层定位修复（rc.5）＋新会话默认开启团队协作（rc.5）；均按宿主版本门控，其他版本默认关、可手动开；0.1.12（2026-12-05，批三）: 仅客户端展示层——左栏面板页新增「已接入插件」清单区（摘要/筛选/搜索/刷新/三态），服务端只升版本号；0.1.11（2026-12-03，scroll-exact）: hostScroll 改为「上一次滚动后的真实 slack ≤1px 才补」，删 800ms 闸门/突发合并/25px 近底/selfSend 分支，返回 gated:"reader-off-bottom"；0.1.10: 适配状态分类（kind：plugin/lib/not-loaded；降级只算 DEGRADED/BLOCKED）＋ hostScroll idle 判定（契约 r8，2026-11-29）；0.1.9: 常量对齐包版本；0.1.3: boot 快照假阴根修（W10h，2026-11-25）
 const CHANNEL = "/host-compat"; // §6
 const BANNER_KIND = "compat"; // §8（RD-7）
 const OWN_ID = "dsh-host-compat";
@@ -71,6 +71,40 @@ let logger = null;
 /** §5 内存态（写盘失败时的唯一兜底，绝不跨进程当数据源；不是业务缓存） */
 const memShards = new Map();
 let memDismiss = null;
+
+/* ------------------------------------------------------------------ 0.1.56 聚合镜像动态刷新与自愈
+ * 真源仍是 host-compat.db / status RPC；compat-status.json 只是兼容镜像。
+ * 旧实现只在 report/dismiss 写镜像 ⇒ boot 后无人 report 时停在启动瞬间（含 loader pending 幽灵行）。
+ * 现：① 启动后轮询 loader 稳定（已知条目非 pending/loading）或超时补写一次；② 运行期按
+ * internal/status、internal/plugin、loader/entry-init、loader/partial-dispose 事件去抖刷新，另有
+ * TTL 兜底；③ status RPC 读端发现镜像缺失/内容（含 probedAt）落后于 DB/loader 时一次调用内重建；
+ * ④ 去抖 + 最小间隔 + 内容对撞，状态未变不写，读端写失败不抛并在 status.mirror 如实标记。 */
+const refreshEnvMs = (name, fallback) => {
+	const raw = process.env[name];
+	if (raw === undefined || raw === "") return fallback;
+	const n = Number(raw);
+	return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+const BOOT_STABLE_TIMEOUT_MS = refreshEnvMs("DSH_HOST_COMPAT_BOOT_TIMEOUT_MS", 30000);
+const BOOT_STABLE_POLL_MS = refreshEnvMs("DSH_HOST_COMPAT_BOOT_POLL_MS", 250);
+const REFRESH_DEBOUNCE_MS = refreshEnvMs("DSH_HOST_COMPAT_REFRESH_DEBOUNCE_MS", 200);
+const REFRESH_MIN_INTERVAL_MS = refreshEnvMs("DSH_HOST_COMPAT_REFRESH_MIN_INTERVAL_MS", 1000);
+const REFRESH_TTL_MS = refreshEnvMs("DSH_HOST_COMPAT_REFRESH_TTL_MS", 60000);
+let mirrorState = { ok: null, writes: 0, writtenAt: null, checkedAt: null, lastReason: "", lastError: "" };
+let lastPersistedDismiss = null;
+let refreshTimer = null;
+let bootTimer = null;
+let ttlTimer = null;
+let lastRefreshAt = 0;
+let refreshRun = null;
+const mirrorSnapshot = () => ({
+	ok: mirrorState.ok,
+	writes: mirrorState.writes,
+	writtenAt: mirrorState.writtenAt,
+	checkedAt: mirrorState.checkedAt,
+	lastReason: mirrorState.lastReason,
+	lastError: mirrorState.lastError
+});
 
 const nowIso = () => new Date().toISOString();
 const warn = (message) => {
@@ -595,11 +629,15 @@ function buildStatus() {
 	const _seenKeys = new Set();
 	for (const p of _all) { _seenKeys.add(String(p.id)); _seenKeys.add(String(p.id).split("/").pop()); }
 	const _ghosts = [];
+	// 同一 loader entry/fiber 在 `_phases` 里同时有全名与短名两个键（同值引用）；按记录对象去重，
+	// 保证一条失败只补 1 行，全名/短名不重复计数。首行仍取全名，保持既有行 id 语义。
+	const _ghostSeen = new Set();
 	for (const [nm2, ph] of _phases) {
 		if (!ph || !ph.phase || ph.phase === "active" || ph.disabled) continue;
+		if (_ghostSeen.has(ph)) continue;
+		_ghostSeen.add(ph);
 		const short2 = String(nm2).split("/").pop();
 		if (_seenKeys.has(String(nm2)) || _seenKeys.has(short2)) continue;
-		if (String(nm2).split("/").pop() === short2 && _ghosts.some((g) => g.id === nm2)) continue;
 		const diag2 = [...fiberDiag.entries()].find(([n]) => n === nm2 || n === short2)?.[1];
 		_ghosts.push({
 			id: nm2,
@@ -651,26 +689,173 @@ function buildStatus() {
 		bus: (() => { try { return busStats(); } catch (e) { return null; } })(),
 		// ★自检异常（如实上屏，不静默）
 		issues: selfIssues.slice(),
-		capabilitySignature: capabilitySignature(plugins)
+		capabilitySignature: capabilitySignature(plugins),
+		// ★0.1.56 additive：聚合镜像自愈读数（missing/changed 自愈次数、最近错误）
+		mirror: mirrorSnapshot()
 	};
 }
 
-/** 把当前聚合写回 §5 汇总文件（单写者：只有本包写；失败抛错 → 调用方降级为内存态） */
-function persistAggregate() {
-	const status = buildStatus();
-	if (status.dismiss) {
-		const w = writeStateDoc(STATE_KEYS.dismiss, status.dismiss);
-		if (!w.ok && w.mode === "sqlite") throw new Error(`dismiss 写库失败: ${String(w.error ?? "未知原因")}`);
-	}
-	// 兼容镜像：旧版/取证脚本仍读 compat-status.json；真源在 host-compat.db。
-	writeJson0600(statusPath(), {
+/** 严格 §5 六键兼容镜像（不把 status 的追加字段写进文件） */
+function aggregateMirror(status) {
+	return {
 		schema: status.schema,
 		host: status.host,
 		probedAt: status.probedAt,
 		state: status.state,
 		plugins: status.plugins,
 		dismiss: status.dismiss
-	});
+	};
+}
+
+/** 镜像对撞：`host.detectedAt` 每次 hostInfo 重探会变，但它不是适配状态；仅此变化不重写镜像。 */
+function mirrorEquivalent(existing, mirror) {
+	if (!existing || typeof existing !== "object" || Array.isArray(existing)) return false;
+	const strip = (value) => {
+		if (!value || typeof value !== "object") return value;
+		const host = value.host && typeof value.host === "object" ? { ...value.host } : value.host;
+		if (host && typeof host === "object") delete host.detectedAt;
+		return { ...value, host };
+	};
+	return JSON.stringify(strip(existing)) === JSON.stringify(strip(mirror));
+}
+
+/**
+ * 把当前聚合写回 §5 汇总文件（单写者：只有本包写）。
+ * 与盘上镜像逐字段对撞：相同则不写（防写风暴）；写失败记录 mirrorState 并抛错，
+ * 由 report/dismiss 既有路径降级为内存态，读端自愈路径自行捕获（不抛）。
+ */
+function persistAggregate(opts = {}) {
+	const reason = opts.reason || "report";
+	const writeDismiss = opts.writeDismiss !== false;
+	const status = opts.status || buildStatus();
+	if (writeDismiss && status.dismiss) {
+		const sig = JSON.stringify(status.dismiss);
+		if (sig !== lastPersistedDismiss) {
+			const w = writeStateDoc(STATE_KEYS.dismiss, status.dismiss);
+			if (!w.ok && w.mode === "sqlite") throw new Error(`dismiss 写库失败: ${String(w.error ?? "未知原因")}`);
+			lastPersistedDismiss = sig;
+		}
+	}
+	const mirror = aggregateMirror(status);
+	const existing = readJsonFileSafe(statusPath());
+	if (existing && mirrorEquivalent(existing, mirror)) {
+		mirrorState = { ...mirrorState, ok: true, checkedAt: nowIso(), lastError: "" };
+		return { ok: true, changed: false, status };
+	}
+	try {
+		writeJson0600(statusPath(), mirror);
+		mirrorState = {
+			ok: true,
+			writes: mirrorState.writes + 1,
+			writtenAt: nowIso(),
+			checkedAt: nowIso(),
+			lastReason: reason,
+			lastError: ""
+		};
+		return { ok: true, changed: true, status };
+	} catch (err) {
+		mirrorState = { ...mirrorState, ok: false, checkedAt: nowIso(), lastReason: reason, lastError: String(err?.message ?? err) };
+		warn(`聚合镜像写入失败（${reason}）: ${String(err?.message ?? err)}`);
+		throw err;
+	}
+}
+
+/** 读端/后台刷新：重建或补齐镜像；写失败只记录，不向调用方抛。 */
+function selfHealAggregate(status, reason) {
+	try {
+		return persistAggregate({ reason, status, writeDismiss: false });
+	} catch {
+		return { ok: false, changed: false, status };
+	}
+}
+
+/** 后台刷新（事件/TTL/启动稳定）：同状态不写；异常吞掉并留下 mirrorState 读数。 */
+function refreshAggregateSafe(reason) {
+	lastRefreshAt = Date.now();
+	try {
+		return selfHealAggregate(buildStatus(), reason);
+	} catch (err) {
+		mirrorState = { ...mirrorState, ok: false, checkedAt: nowIso(), lastReason: reason, lastError: String(err?.message ?? err) };
+		warn(`聚合刷新异常（${reason}）: ${String(err?.message ?? err)}`);
+		return { ok: false, changed: false };
+	}
+}
+
+/** 加载器是否已稳定（已知条目均非 pending/loading，或被停用）。取不到 loader ⇒ 视为稳定。 */
+function loaderStable() {
+	try {
+		const loader = rootCtx?.get?.("loader", false);
+		if (!loader || typeof loader.entries !== "function") return true;
+		const phases = loaderEntryPhases();
+		const seen = new Set();
+		for (const ph of phases.values()) {
+			if (!ph || seen.has(ph)) continue;
+			seen.add(ph);
+			if (ph.disabled) continue;
+			// 条目还没建出 fiber（仍在 import）也属未稳定；已 dispose（state=4）不算。
+			if (ph.state === null || ph.phase === "pending" || ph.phase === "loading") return false;
+		}
+		return true;
+	} catch {
+		return true;
+	}
+}
+
+/** 事件刷新：去抖（合并突发）+ 最小间隔限频；状态未变由 persistAggregate 对撞跳过。 */
+function scheduleRefresh(reason = "event", delay = REFRESH_DEBOUNCE_MS) {
+	if (refreshTimer) return;
+	const fire = () => {
+		refreshTimer = null;
+		const wait = Math.max(0, REFRESH_MIN_INTERVAL_MS - (Date.now() - lastRefreshAt));
+		if (wait > 0) {
+			refreshTimer = setTimeout(fire, wait);
+			refreshTimer.unref?.();
+			return;
+		}
+		refreshAggregateSafe(reason);
+	};
+	refreshTimer = setTimeout(fire, Math.max(0, delay));
+	refreshTimer.unref?.();
+}
+
+function stopDynamicRefresh() {
+	if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
+	if (bootTimer) { clearTimeout(bootTimer); bootTimer = null; }
+	if (ttlTimer) { clearInterval(ttlTimer); ttlTimer = null; }
+	refreshRun = null;
+}
+
+/** 启动后等 loader 稳定补写一次；运行期事件/ TTL 刷新；卸载时按世代清理定时器。 */
+function startDynamicRefresh(ctx) {
+	stopDynamicRefresh();
+	const token = {};
+	refreshRun = token;
+	const active = () => refreshRun === token;
+	const onEvent = () => { if (active()) scheduleRefresh("loader-event"); };
+	for (const ev of ["internal/status", "internal/plugin", "loader/entry-init", "loader/partial-dispose"]) {
+		try { ctx.on(ev, onEvent, { global: true }); } catch { /* 旧宿主/桩无该事件 ⇒ 忽略 */ }
+	}
+	const startedAt = Date.now();
+	const poll = () => {
+		if (!active()) return;
+		const stable = loaderStable();
+		if (stable || Date.now() - startedAt >= BOOT_STABLE_TIMEOUT_MS) {
+			bootTimer = null;
+			refreshAggregateSafe(stable ? "boot-stable" : "boot-timeout");
+			return;
+		}
+		bootTimer = setTimeout(poll, BOOT_STABLE_POLL_MS);
+		bootTimer.unref?.();
+	};
+	bootTimer = setTimeout(poll, Math.min(BOOT_STABLE_POLL_MS, BOOT_STABLE_TIMEOUT_MS));
+	bootTimer.unref?.();
+	if (REFRESH_TTL_MS > 0) {
+		ttlTimer = setInterval(() => { if (active()) refreshAggregateSafe("ttl"); }, REFRESH_TTL_MS);
+		ttlTimer.unref?.();
+	}
+	try {
+		ctx.effect?.(() => () => { if (active()) stopDynamicRefresh(); });
+	} catch { /* 旧宿主无 effect ⇒ 定时器已 unref，不阻进程退出 */ }
 }
 
 /* ------------------------------------------------------------------ §4.10 report */
@@ -893,8 +1078,14 @@ const badRequest = (message) => ({ ok: false, error: { code: "bad-request", mess
 function rpcHandler(endpoint, payload) {
 	try {
 		switch (endpoint) {
-		case "status":
-			return { ok: true, value: buildStatus() };
+		case "status": {
+			const status = buildStatus();
+			// 0.1.56 读端自愈：一次 status 调用内发现镜像缺失/落后（含 probedAt 与行状态）即重建；
+			// 写失败不抛（记录在 status.mirror，如实降级，真源 DB/RPC 不受影响）。
+			selfHealAggregate(status, "status-selfheal");
+			status.mirror = mirrorSnapshot();
+			return { ok: true, value: status };
+		}
 		case "dismiss": {
 			const hostVersion = asString(payload?.hostVersion).trim();
 			if (!hostVersion) return badRequest("需要 hostVersion（非空字符串）");
@@ -1530,6 +1721,7 @@ const selfIssues = [];
 export async function apply(ctx) {
 	try {
 		logger = ctx?.logger ?? null;
+		stopDynamicRefresh();
 		// 状态层：SQLite 为真源；helper 缺失/坏库时退回旧 JSON 读写并如实上屏。
 		try {
 			const st = openCompatState();
@@ -1543,6 +1735,7 @@ export async function apply(ctx) {
 		} catch (err) {
 			warn(`状态层初始化异常已忽略: ${String(err?.message ?? err)}`);
 		}
+		try { const d0 = readDismiss(); lastPersistedDismiss = d0 ? JSON.stringify(d0) : null; } catch { lastPersistedDismiss = null; }
 		try {
 			let ws = null;
 			try { ws = ctx?.webServer ?? null; } catch {}
@@ -1702,6 +1895,8 @@ export async function apply(ctx) {
 			//   `state=OK` 却写"缺失 rpcHandle"的自相矛盾）
 			note: `${ownState === "OK" ? "适配层自身能力齐备" : `适配层自身能力缺失: ${[...ownMissing, ...ownBlocked].join(", ") || "(未列明)"}`}｜ ${channelNote}｜ 会话喂入注入点(apply 时快照): ${observeSessionState}｜ 就绪订阅: ${readySubState}${readySubReason ? `(${readySubReason})` : ""}｜ 注册自愈: 第${busState.generation}代${busState.adoptedAtApply > 0 ? `, 收养端点${busState.adoptedAtApply}个/恢复路由${busState.restoredRoutes}条(失败${flushed.failed})` : ""}`
 		});
+		// 0.1.56 动态刷新 + 自愈：loader 稳定后补写一次；运行期事件/ TTL 刷新（状态未变不写）
+		startDynamicRefresh(ctx);
 
 		// ⑤b 0.1.13：静态资源路由（旧内核弹层修复脚本）＋ 团队默认开启钩子
 		try { registerAssetRoutes(); } catch (err) { warn(`资源路由注册异常: ${String(err?.message ?? err)}`); }
