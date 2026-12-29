@@ -51,7 +51,7 @@ import {
 
 export const name = "dsh-preset-studio";
 export const inject = ["agentPresets", "connection"];
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.2";
 
 const CHANNEL = "/preset-studio";
 const ENDPOINTS = ["state", "save", "create", "delete", "reset", "ui.get", "ui.set", "file.import", "tools.get"];

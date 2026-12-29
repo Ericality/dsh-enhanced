@@ -42,7 +42,7 @@ export const name = "dsh-mesh-panel";
 export const inject = ["connection"];
 
 const PLUGIN_ID = "dsh-mesh-panel";
-const VERSION = "0.7.4"; // 0.7.4：设备标识 cookie 区分同 UA 设备；同设备重授权替换旧会话；门禁拒绝审计
+const VERSION = "0.7.6"; // 0.7.4：设备标识 cookie 区分同 UA 设备；同设备重授权替换旧会话；门禁拒绝审计
 const REQUIRES = ["rpcHandle", "webServerPrefix", "webServerUpgrade"];
 const CHANNEL = "/mesh-panel";
 const ENDPOINTS = ["get", "add", "code", "pair", "request", "pair-status", "pending", "approve", "reject", "open", "reconnect", "probe", "wake", "delete", "rename", "settings", "set-settings", "set-address", "trust-check", "trust-cert", "logs", "retry-listen", "ui.get", "ui.set", "lan.get", "lan.qr", "lan.revoke", "lan.rename", "lan.set-settings"];

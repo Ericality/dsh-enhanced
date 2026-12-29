@@ -10,7 +10,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 
 ```sh
 dsh plugin --profile web add @ericality/dsh-taskqueue@0.25.0
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.14.0   # 可选：横幅渲染器
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.14.2   # 可选：横幅渲染器
 ```
 
 共享库由依赖自动带入；若希望钉住共享库版本，也可在 profile 顶层显式安装同一版本（包管理器复用顶层实装，保持单实例）。装完重启 dsh web 或在插件管理页按提示重载；客户端插件需强刷页面后生效。完整发布顺序、依赖关系与单实例约束见 [DEPENDENCIES.md](DEPENDENCIES.md)。
@@ -49,24 +49,26 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.14.0   # 可选：�
 - 2026-12-29 补丁：`dsh-host-compat` 0.1.56：`compat-status.json` 改为动态刷新+读端自愈（启动后 loader 稳定或超时补写一次；运行期按 loader/fiber 事件去抖刷新并加 TTL 兜底；`status` RPC 发现镜像缺失/被改旧/`probedAt` 或行状态落后时一次调用内重建，写失败不抛并在 `status.mirror` 如实标记；镜像保持 strict §5 六键）；同一 loader 失败按 entry/fiber 去重只补 1 行（保留全名 id，不再全名/短名重复计）；真源仍为 `host-compat.db` 与 `status` RPC。
 - 2026-12-29 批：`dsh-host-compat` 0.2.0 弃 `compat-status.json` 汇总镜像（方案 A：默认停写/停自愈，真源 `host-compat.db` + status RPC；过渡开关 `DSH_HOST_COMPAT_LEGACY_AGGREGATE=1` 与 `state-migrate export` 保留；分片与 report/status 载荷不变）；同批 20 个消费插件仅放宽依赖范围到 `<0.3.0` 并升 patch 版本（无运行时功能变化；`dsh-line-guard` 为干净 HEAD 元数据版 0.1.11）。
 
+- 2026-12-29 补丁：消费包内部版本常量对齐（balance 0.2.34、fileserve 0.7.31、mesh-panel 0.7.6、notice-banner 0.14.2、preset-studio 0.2.2、pwa 0.3.31、quick-insert 0.1.36、sessions-cost 0.3.34；私有 auth-mfa 0.3.5、memory-curator 0.4.31）：修复 0.2.0 配套批仅升包版本导致的状态/面板版本陈旧与 fileserve 自检误报 DEGRADED；无功能/配置/RPC/数据变化。
+
 ## 可安装插件
 
 | 包 | 主要功能 | 版本 |
 |---|---|---|
-| `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.33 |
+| `@ericality/dsh-balance` | 余额与费用看板：`/balance`、`/balance-detail` 与 `/cost` | 0.2.34 |
 | `@ericality/dsh-bg-image` | 页面壁纸：每日 Bing、文件夹随机与自定义图片；0.4 语义锚点优先与跨哈希回落 | 8.1.29 |
 | `@ericality/dsh-cost-guard` | 回合结束费用提醒：双阈值、未来回合预测与子 agent 树累计 | 0.3.16 |
 | `@ericality/dsh-cost-ledger` | 会话账本：回合结束自动记账，可折叠明细卡与峰谷分段计价；官方会话面板新增费用账本分栏；持久化迁 SQLite（自动迁移旧 JSON、legacy-json 只读、导出/回滚）；117 `defaultCollapsed` 初始折叠 | 0.7.4 |
-| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.30 |
+| `@ericality/dsh-fileserve` | 只读工作区文件服务与免登录公开区 | 0.7.31 |
 | `@ericality/dsh-graceful-restart` | 优雅重启：默认正常重启（等全空闲）；卡面可选立即重启（强制，停在请求边界并从断点续跑）；重启前阻塞在用户提问的会话会先打断、重启后按原提问原选项重问；与官方原生续跑互斥并留日志；Desktop 端停稳后不自动退出，改为全屏提示等待用户完全退出重开并按清单续跑。未装或不可用横幅插件时提供会话内 56px 简版回退横幅（回合进行中可见可操作、与 notice-banner 互斥）。优雅安装 P1：/graceful-install + gracefulInstall 服务，一次性安装事务（两阶段 hold→卸载/安装→验证→失败回滚→放行），不新增模型工具。0.7.0 起 restart/install 卡走 notice-banner pinned 置顶表面（标题栏下方、终态立即隐藏；error 退出失败保留），旧客户端/旧服务端回落会话内 flow；立即重启收尾补发 notify 会话卡；0.7.2 对齐 0.4 turn-trigger 并新增运行中作业 attached/detached 清单与 Fiber 接入 | 0.7.3 |
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像）；0.1.56 聚合镜像动态刷新+自愈与幽灵行去重；0.1.55 新增 0.4 原生槽（设置 tab 适配段、详情徽标、`pluginNavigation.openBundle` 深链） | 0.2.0 |
-| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化；设备标识/重复授权修复；0.4.0-rc.1 兼容声明 | 0.7.5 |
-| `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应；0.2.0 补齐 0.4 工具行与标签 | 0.2.1 |
-| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡；0.13.0 起消费条幅类型注册表并新增 pinned 置顶表面（restart/graceful-install）；0.14.0 对齐 0.4 事件全集与 `defaultCollapsed` 初始折叠 | 0.14.1 |
+| `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化；设备标识/重复授权修复；0.4.0-rc.1 兼容声明 | 0.7.6 |
+| `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应；0.2.0 补齐 0.4 工具行与标签 | 0.2.2 |
+| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡；0.13.0 起消费条幅类型注册表并新增 pinned 置顶表面（restart/graceful-install）；0.14.0 对齐 0.4 事件全集与 `defaultCollapsed` 初始折叠 | 0.14.2 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由；0.13.0 支持通知类型运行时自注册 | 0.13.1 |
-| `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.30 |
-| `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.35 |
-| `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价；117 `defaultCollapsed` 初始折叠 | 0.3.33 |
+| `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.31 |
+| `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.36 |
+| `@ericality/dsh-sessions-cost` | 多会话费用统计：按时间窗口统计并分峰谷计价；117 `defaultCollapsed` 初始折叠 | 0.3.34 |
 | `@ericality/dsh-taskqueue` | 低谷时段任务队列：错峰入队、定时与重启后续派；入队确认空 turn 转正（不调模型）＋即时入队反馈；自动任务会话重命名提示；运行期启动标识四层回退；官方会话面板队列分栏与「本会话任务」活动分栏；错峰步数宽限；queue_add 目标三态/模型/模板/重复/推迟/附件；面板行修复；持久化迁 SQLite（自动迁移旧 JSON、坏库降级禁派发、导出/回滚；Windows 路径迁移修复）；时间选择器文案与 RPC 错误可读性修复；高峰期前置提示（可配置文本，错峰开启+高峰用户消息前注入）；公共强停/续跑控制面 `taskqueueControl`（供 line-guard 等插件接入，不新建会话；不含 UI）；0.25.0 适配 0.4 工作区主目录、显式 `workspaceId`、工作区/会话面板槽与 Fiber 生命周期 | 0.25.1 |
 
 ## 共享库
@@ -88,11 +90,11 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.14.0   # 可选：�
 
 | 包 | 用途 | 版本 |
 |---|---|---|
-| `@ericality/dsh-auth-mfa` | 登录二次验证（MFA/TOTP）管理卡 | 0.3.4 |
-| `@ericality/dsh-drive-sync` | 工作区自动同步触发：每轮结束把工作区变更同步到 Synology Drive（串行合并、启动补跑、停止前收尾）＋左栏状态页 | 0.2.2 |
+| `@ericality/dsh-auth-mfa` | 登录二次验证（MFA/TOTP）管理卡 | 0.3.5 |
+| `@ericality/dsh-drive-sync` | 工作区自动同步触发：每轮结束把工作区变更同步到 Synology Drive（串行合并、启动补跑、停止前收尾）＋左栏状态页 | 0.3.1 |
 | `@ericality/dsh-guard` | 通用回复自检执行器：回合最终回复后按规则库本机执行脚本与断言，四模式处理与 fail-open | 0.1.8 |
 | `@ericality/dsh-line-guard` | 换线预测与硬线提醒：按历史自动算换线阈值、分级提醒、硬线强停/交接与预算信封只读工具 | 0.1.11 |
-| `@ericality/dsh-memory-curator` | 记忆服务夜间整理：去重合并、消矛盾、抽查、历史会话补录与实体图重建（host-only，判重从严 + 事实保全 + 先写后删） | 0.4.30 |
+| `@ericality/dsh-memory-curator` | 记忆服务夜间整理：去重合并、消矛盾、抽查、历史会话补录与实体图重建（host-only，判重从严 + 事实保全 + 先写后删） | 0.4.31 |
 
 ## 已废弃
 

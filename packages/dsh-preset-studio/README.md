@@ -5,7 +5,7 @@
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-preset-studio@0.2.1
+dsh plugin --profile web add @ericality/dsh-preset-studio@0.2.2
 ```
 
 依赖 `@ericality/dsh-host-compat` >=0.1.24（随装自动带入）；兼容 DSH 宿主 `^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1`。
