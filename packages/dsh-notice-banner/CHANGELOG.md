@@ -1,4 +1,8 @@
 # 更新日志
+## 0.15.1（2027-01-02，迁移工具无 reject-acks 回归修复）
+
+- 修复 `lib/migrate.js` 的 `insertRejectAcks`：旧 `notice-state` 无 `reject-acks.json` 时 `convert` 误报「reject-acks 导入失败：undefined」；缺省改为返回 `{ ok: true, count: 0 }`。运行时代码（store/index/sqlite-store）与 0.15.0 一致，仅迁移工具路径；`NB_CLIENT_VER` 同步 0.15.1。
+
 ## 0.15.0（2027-01-02，SQLite 数据面迁移）
 
 - 数据面：notice-state 从 JSON 文件整体迁至 SQLite `$DSH_HOME/plugin-data/notice-banner/notice-banner.db`（WAL/FULL/0600、`application_id=NBNR`、`user_version=1`、`busy_timeout`），复用 `@ericality/dsh-sqlite-store`（依赖新增 `>=0.1.0 <0.2.0`）；旧 `notice-state` 迁移后归档为 `legacy-json/notice-state`（0400 只读留档）。

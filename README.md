@@ -10,7 +10,7 @@ Plugins and shared libraries for DeepSeek Harness (dsh): cost visibility, gentle
 
 ```sh
 dsh plugin --profile web add @ericality/dsh-taskqueue@0.25.0
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.15.0   # 可选：横幅渲染器
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.15.1   # 可选：横幅渲染器
 ```
 
 共享库由依赖自动带入；若希望钉住共享库版本，也可在 profile 顶层显式安装同一版本（包管理器复用顶层实装，保持单实例）。装完重启 dsh web 或在插件管理页按提示重载；客户端插件需强刷页面后生效。完整发布顺序、依赖关系与单实例约束见 [DEPENDENCIES.md](DEPENDENCIES.md)。
@@ -51,7 +51,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.15.0   # 可选：�
 
 - 2026-12-29 补丁：消费包内部版本常量对齐（balance 0.2.34、fileserve 0.7.31、mesh-panel 0.7.6、notice-banner 0.14.2、preset-studio 0.2.2、pwa 0.3.31、quick-insert 0.1.36、sessions-cost 0.3.34；私有 auth-mfa 0.3.5、memory-curator 0.4.31）：修复 0.2.0 配套批仅升包版本导致的状态/面板版本陈旧与 fileserve 自检误报 DEGRADED；无功能/配置/RPC/数据变化。
 
-- 2027-01-02 批（Harness 会话卡顿修复）：`dsh-host-compat` 0.2.1 新增只读 `sessionCatalog` seam（`listSessionHeaders`/`sessionProjectionRows`，能力键 `sessionCatalog`）；`dsh-notice-banner` 0.15.0 数据面迁 SQLite（`notice-banner.db`，appId `NBNR`，WAL/0600；`notice/list`、stateCards、entries、render、rejected 语义不变；存量 JSON 需停写后经源码仓 `probes/sqlite-migrate.mjs convert` 显式迁移，未迁移时只读应急并如实 DEGRADED）；`dsh-line-guard` 0.1.13 历史会话头/投影行经 host-compat seam 一次载入、活会话直读事件 header、多帧日志只解首帧并新增读计数（私有包）。
+- 2027-01-02 批（Harness 会话卡顿修复）：`dsh-host-compat` 0.2.1 新增只读 `sessionCatalog` seam（`listSessionHeaders`/`sessionProjectionRows`，能力键 `sessionCatalog`）；`dsh-notice-banner` 0.15.1（0.15.0 数据面 + 迁移工具补丁）数据面迁 SQLite（`notice-banner.db`，appId `NBNR`，WAL/0600；`notice/list`、stateCards、entries、render、rejected 语义不变；存量 JSON 需停写后经源码仓 `probes/sqlite-migrate.mjs convert` 显式迁移，未迁移时只读应急并如实 DEGRADED）；`dsh-line-guard` 0.1.13 历史会话头/投影行经 host-compat seam 一次载入、活会话直读事件 header、多帧日志只解首帧并新增读计数（私有包）。
 
 ## 可安装插件
 
@@ -66,7 +66,7 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.15.0   # 可选：�
 | `@ericality/dsh-host-compat` | 插件共享底座：宿主能力探测、三态降级、注册自愈与 seam 中间件；状态存 SQLite（旧 JSON 兼容镜像）；0.2.1 新增只读 `sessionCatalog` seam（`listSessionHeaders`/`sessionProjectionRows`）；0.2.0 弃汇总镜像（方案 A） | 0.2.1 |
 | `@ericality/dsh-mesh-panel` | 多端互联：配对后只读查看对端会话；手机授权会话 SQLite 持久化；设备标识/重复授权修复；0.4.0-rc.1 兼容声明 | 0.7.6 |
 | `@ericality/dsh-preset-studio` | 预设工作室：规则/预算/工具策略可视化编辑，工具按 tag 分组开关，手机屏自适应；0.2.0 补齐 0.4 工具行与标签 | 0.2.2 |
-| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡；0.13.0 起消费条幅类型注册表并新增 pinned 置顶表面（restart/graceful-install）；0.14.0 对齐 0.4 事件全集与 `defaultCollapsed` 初始折叠；0.15.0 数据面迁 SQLite（`notice-banner.db`，显式 `convert` 迁移、未迁移时只读应急并如实降级） | 0.15.0 |
+| `@ericality/dsh-notice-banner` | 把费用、队列、通知、账本等事件渲染成会话横幅卡；0.13.0 起消费条幅类型注册表并新增 pinned 置顶表面（restart/graceful-install）；0.14.0 对齐 0.4 事件全集与 `defaultCollapsed` 初始折叠；0.15.1 数据面迁 SQLite（`notice-banner.db`，显式 `convert` 迁移、未迁移时只读应急并如实降级） | 0.15.1 |
 | `@ericality/dsh-notify` | 通知中枢：Bark 多设备与群晖 Chat 推送，模板与逐类型路由；0.13.0 支持通知类型运行时自注册 | 0.13.1 |
 | `@ericality/dsh-pwa` | 移动端主屏安装：图标、独立窗口与 PWA 清单 | 0.3.31 |
 | `@ericality/dsh-quick-insert` | 输入框上方的快捷插入按钮行 | 0.1.36 |

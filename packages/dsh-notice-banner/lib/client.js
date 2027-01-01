@@ -121,7 +121,7 @@ window.__ModuleLoader__.load({
 		     全部旧行为（旧硬编码 PALETTE/ICONS/BADGES、无 pinned、无 `data-notice-palette`、浅色降级用 inline bg）；
 		     旧卡无 `family` ⇒ 按 `kind` 找族回落；`dsh-notice-legacy-render=1` 回退位**保持旧请求形状**（不带 want）。
 		   · `install` 按用户裁定不新增色板/图标变体：variant 仅 label+renderer，palette/icon 继承认 `restart` 族。 */
-		var NB_CLIENT_VER = "0.15.0";
+		var NB_CLIENT_VER = "0.15.1";
 		try { if (typeof window !== "undefined") window.__DSH_NOTICE_CLIENT_VER__ = NB_CLIENT_VER; } catch (eNBV) { /* 无 window ⇒ 只留模块态 */ }
 		/** 2026-12-08（重启卡选项线）：服务端版本（`notice/list` 的 `want.version` 回包 `serverVersion`）。
 		 *  与 NB_CLIENT_VER 不一致 ⇒ 页面跑的是旧客户端 bundle（浏览器缓存/未刷新）⇒ 重启卡面板内提示刷新。

@@ -1,5 +1,5 @@
 # @ericality/dsh-notice-banner
-> 2027-01-02（v0.15.0）：数据面从 JSON 文件迁至 SQLite（`$DSH_HOME/plugin-data/notice-banner/notice-banner.db`），对外载荷/语义/UI 不变；运行时不自动迁移，已有旧数据的安装须先停写并运行迁移工具。
+> 2027-01-02（v0.15.1）：数据面从 JSON 文件迁至 SQLite（`$DSH_HOME/plugin-data/notice-banner/notice-banner.db`），对外载荷/语义/UI 不变；运行时不自动迁移，已有旧数据的安装须先停写并运行迁移工具；0.15.1 修迁移工具在无 `reject-acks.json` 时的误报。
 > 2026-12-28（v0.14.0）：适配 dsh 0.4；左栏插件页配置项已下线（配置统一在左栏插件页）；含 0.4 事件快照/行规则与 117 `defaultCollapsed` 渲染契约。
 
 Renders cost, queue, notification and ledger events as foldable banner cards inside conversations.
@@ -11,7 +11,7 @@ Renders cost, queue, notification and ledger events as foldable banner cards ins
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.15.0
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.15.1
 ```
 
 依赖自动安装：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit` 与 `@ericality/dsh-sqlite-store` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。

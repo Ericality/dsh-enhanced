@@ -15,7 +15,7 @@ import { _migrateInsertSession } from "./store.js";
 function logOf(logger) { return typeof logger === "function" ? logger : () => {}; }
 
 function insertRejectAcks(store, ack) {
-	if (!ack || !ack.present) return { count: 0 };
+	if (!ack || !ack.present) return { ok: true, count: 0 };
 	const sessions = ack.sessions && typeof ack.sessions === "object" ? ack.sessions : {};
 	const rows = Object.entries(sessions);
 	const tx = store.tx((h) => {
