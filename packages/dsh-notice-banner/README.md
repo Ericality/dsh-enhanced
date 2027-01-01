@@ -1,4 +1,5 @@
 # @ericality/dsh-notice-banner
+> 2027-01-02（v0.15.0）：数据面从 JSON 文件迁至 SQLite（`$DSH_HOME/plugin-data/notice-banner/notice-banner.db`），对外载荷/语义/UI 不变；运行时不自动迁移，已有旧数据的安装须先停写并运行迁移工具。
 > 2026-12-28（v0.14.0）：适配 dsh 0.4；左栏插件页配置项已下线（配置统一在左栏插件页）；含 0.4 事件快照/行规则与 117 `defaultCollapsed` 渲染契约。
 
 Renders cost, queue, notification and ledger events as foldable banner cards inside conversations.
@@ -10,10 +11,17 @@ Renders cost, queue, notification and ledger events as foldable banner cards ins
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0
+dsh plugin --profile web add @ericality/dsh-notice-banner@0.15.0
 ```
 
-依赖自动安装：`@ericality/dsh-host-compat` 与 `@ericality/dsh-banner-kit` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。
+依赖自动安装：`@ericality/dsh-host-compat`、`@ericality/dsh-banner-kit` 与 `@ericality/dsh-sqlite-store` 随本包安装自动带入；profile 顶层若已装会复用，保持单实例。
+
+## 存储与迁移（0.15.0）
+
+- 数据面：运行时读写走 `$DSH_HOME/plugin-data/notice-banner/notice-banner.db`（SQLite，WAL/FULL/0600，`application_id=NBNR`，`user_version=1`），复用 `@ericality/dsh-sqlite-store`；表覆盖会话条目、索引摘要、slots、oplog、拒绝回执与每会话汇总（rollup）。对外载荷、字段顺序、语义与 UI 不变；`notice-history/events.jsonl` 继续留文件。
+- 不自动迁移：运行时不迁移旧数据，也不写旧 JSON。已有 `notice-state` 而库缺失、未迁移或损坏时进入 `legacy-readonly` 只读应急，并如实报 `DEGRADED`（`notice/list` 与 `stateCards` 带 `degraded/reason`）；新装无旧数据时创建空库；无旧数据且库不可用（helper 或 `node:sqlite` 缺失、坏库）时同样报 `DEGRADED`，不静默 0 卡。写路径在只读/降级态返回 `storage-degraded`。
+- 升级已有数据：先停写（停用插件或停服务），再在软件包源码仓运行迁移工具。`convert` 会加迁移锁、检查旧写者锁与旧目录指纹前后对撞、把 `notice-state` 备份到 `backup-sqlite-migration-<UTC>/`（manifest 记 sha256/mode/uid/gid）、导入临时库并逐会话对撞、checkpoint 且 WAL 归零后 rename 落库，最后把旧 JSON 归档到 `legacy-json/notice-state`（0400）。任一步失败不改旧 JSON；已有可打开库时重复 `convert` 返回 `already`（幂等）。
+- 工具与回滚：`node packages/dsh-notice-banner/probes/sqlite-migrate.mjs status|convert|verify|export|rollback`（探针不随 npm 包分发）。`verify` 做结构与旧 0.14.2 读面对撞；`export` 导出旧 JSON 树（保留迁移后增量）；`rollback` 把 DB 三件旁置到 `rollback-<stamp>/`（不删）并恢复旧 JSON，届时装回 0.14.2 可读旧数据面。
 
 ## 功能
 
@@ -37,14 +45,16 @@ dsh plugin --profile web add @ericality/dsh-notice-banner@0.13.0
 
 ## 与其他插件的关系
 
-- 依赖：@ericality/dsh-host-compat 与 @ericality/dsh-banner-kit，均随装自动带入（profile 顶层复用单实例）。
+- 依赖：@ericality/dsh-host-compat、@ericality/dsh-banner-kit 与 @ericality/dsh-sqlite-store（>=0.1.0 <0.2.0），均随装自动带入（profile 顶层复用单实例）。
 - 被依赖：费用、队列、通知、重启与适配状态等插件写入的横幅事件由本包渲染。
 - 可选协同：与 @ericality/dsh-notify 配合时，通知摘要可写入会话横幅（默认关闭）。
 
 ## 兼容性
 
-- DSH 宿主：^0.2.2-rc.1。
-- @ericality/dsh-host-compat：>=0.1.1 <0.2.0。
+- DSH 宿主：^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1。
+- @ericality/dsh-host-compat：>=0.1.1 <0.3.0。
+- @ericality/dsh-banner-kit：>=0.1.0 <0.2.0。
+- @ericality/dsh-sqlite-store：>=0.1.0 <0.2.0。
 - Node.js：>= 24.9.0。
 - 客户端 bundle：包含，平台为 web。
 

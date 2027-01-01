@@ -38,6 +38,7 @@ import {
 	setSessionResolver,
 	setTeamResolvers,
 	setAttachmentsResolver,
+	setSessionCatalogResolvers,
 	setWebServerService,
 	webServerPrefix,
 } from "./seams.js";
@@ -58,7 +59,7 @@ export const name = "dsh-host-compat";
 /** 宿主服务依赖：RPC 注册 + 客户端连接（apply 在 connection 就绪后执行，保证 §4.6 注册成功） */
 export const inject = ["connection", "webServer"];
 
-const VERSION = "0.2.0"; // 0.2.0（2026-12-29，弃汇总镜像结构迁移阶段 1，方案 A）：默认停写/停自愈 compat-status.json，读端统一走 status RPC / host-compat.db；保留默认关闭的过渡开关 DSH_HOST_COMPAT_LEGACY_AGGREGATE=1 与 state-migrate export；分片、report()/status 载荷与消费插件契约不变。0.2.0 需同批将消费插件依赖范围放宽到 >=0.1.1 <0.3.0（用户 2026-12-29 拍板扩批），否则会嵌套 0.1.56。沿革见 CHANGELOG.md。
+const VERSION = "0.2.1"; // 0.2.1（2026-12-31，Harness 会话卡顿修复）：新增只读 sessionCatalog seam（listSessionHeaders/sessionProjectionRows），宿主接触点仍只在本文件；0.2.0 弃汇总镜像结构迁移与消费插件范围不变。沿革见 CHANGELOG.md。
 const CHANNEL = "/host-compat"; // §6
 const BANNER_KIND = "compat"; // §8（RD-7）
 const OWN_ID = "dsh-host-compat";
@@ -1831,6 +1832,15 @@ export async function apply(ctx) {
 		//   服务可能晚到/退出 ⇒ 每次调用现解析，**禁止** apply 期缓存服务引用。
 		try {
 			setAttachmentsResolver(() => { try { return rootCtx?.get?.("attachments") || null; } catch { return null; } });
+		} catch { /* 旧 seams ⇒ 忽略（消费方按缺能力降级） */ }
+
+		// ★2026-12-31 增补（Harness 会话卡顿修复，用户 2027-01-01 确认计划）：只读 sessionCatalog seam。
+		//   同 r6/r7 手法：宿主接触点全在本文件（字面量 ctx.get + 惰性 + try/catch）；seams 零宿主接触。
+		try {
+			setSessionCatalogResolvers({
+				sessionQuery: () => { try { return rootCtx?.get?.("sessionQuery") || null; } catch { return null; } },
+				sessionProjectionCache: () => { try { return rootCtx?.get?.("sessionProjectionCache") || null; } catch { return null; } },
+			});
 		} catch { /* 旧 seams ⇒ 忽略（消费方按缺能力降级） */ }
 
 		const rpc = tryRegisterOwnRpc(); // ③（幂等：成功过即跳过）

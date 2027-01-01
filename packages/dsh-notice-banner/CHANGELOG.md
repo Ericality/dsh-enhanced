@@ -1,4 +1,13 @@
 # 更新日志
+## 0.15.0（2027-01-02，SQLite 数据面迁移）
+
+- 数据面：notice-state 从 JSON 文件整体迁至 SQLite `$DSH_HOME/plugin-data/notice-banner/notice-banner.db`（WAL/FULL/0600、`application_id=NBNR`、`user_version=1`、`busy_timeout`），复用 `@ericality/dsh-sqlite-store`（依赖新增 `>=0.1.0 <0.2.0`）；旧 `notice-state` 迁移后归档为 `legacy-json/notice-state`（0400 只读留档）。
+- schema 与读写：表 `session_rollup`、`session_index`、`session_slots`、`session_entries`、`oplog_events`、`reject_acks` 及 helper `kv`；`appendEntry`/`commit`/`deleteCard`/`observeRow`/`flushSlots`/`rebuildIndex`/`recordRender`/`reportRejected`/`readIndex`/`readSlots`/`readOplog`/`backfillState`/`listEntries`/`readStateCards`/`storeStatus` 等运行期读写全部走库；同一会话写操作事务化并维护 rollup，全局计数改 rollup 加索引化 SQL 聚合（不再 60 秒 TTL 全扫文件、不再多遍整读 oplog）。对外载荷、字段顺序与 UI 不变；`notice-history/events.jsonl` 继续留文件，包内静态数据（legacy-anomalies、official-event-types）继续留文件。
+- 迁移/校验/导出/回滚：新增 `probes/sqlite-migrate.mjs status|convert|verify|export|rollback`（须在源码仓执行，探针不随 npm 包分发）与全量读面对撞入口 `probes/notice-banner-sqlite-collision-test.mjs`。`convert` 必须先停写：迁移锁、旧写者锁、旧目录指纹前后对撞、备份 `notice-state` 到 `backup-sqlite-migration-<UTC>/`（manifest 记 sha256/mode/uid/gid）、临时库导入并逐会话对撞、checkpoint 且 WAL 归零后 rename 落库、旧 JSON 0400 归档；失败不改旧 JSON，已有可打开库时重复 `convert` 幂等。`verify` 做结构与旧 0.14.2 读面对撞；`export` 导出旧 JSON 树；`rollback` 将 DB 三件旁置 `rollback-<stamp>/`（不删）并恢复旧 JSON。
+- 降级：运行时不自动迁移、不写旧 JSON。已有旧 `notice-state` 而库缺失/未迁移/坏库时进入 `legacy-readonly` 只读应急并如实 `DEGRADED`（适配状态、`notice/list` 与 `stateCards` 带降级标记与 reason）；新装无旧数据时创建空库；无旧数据且库不可用（helper 或 `node:sqlite` 缺失、坏库）时为 `degraded` 并如实 `DEGRADED`，不静默 0 卡；只读/降级态写路径返回 `storage-degraded`。
+- 验证读数（离线生产数据副本）：convert 856 会话、556 shards、843 indexes、842 slots、545 oplogs、11303 entries、149032 oplog records、81 reject-acks，备份 2809 文件，失败 0；DB 447M（旧 notice-state 298M）；旧 global 6974.5ms 降至新 34.55ms；readStateCards（843）P50 8.61ms、P95 12.02ms；notice/list 等价流程 P50 8.62ms、P95 11.35ms；verify 结构 7 项（856 会话）与读面 844 会话差异 0（忽略 `at`/`staleMs`/`file`/`rebuilt`/`builtAt`/`officialTypes*` 时序诊断元数据）；rollback 恢复 2787 文件、旧 0.14.2 读面正常；降级模式 `legacy-readonly`、未建库、未写旧 JSON；重复 convert 幂等；既有探针 `dsh04-compat-test` 26/0、`pinned-client-test` 110/0、`row-geometry-test` 24/0、`session-id-resolution-test` 16/0。
+- 未核/边界：生产在役仍为 0.14.2，0.15.0 生产停写迁移与切换尚未执行，完成后回填生产读数；VM .18 真宿主、真浏览器 UI 与跨 60 秒周期采样未做；DB 447M 约为旧 notice-state 298M 的 1.5 倍；迁移工具不随 npm 包分发；运行时不自动迁移。
+
 ## 0.14.2 对齐内部版本常量（2026-12-29）
 
 - 修复 0.14.1 仅升包版本时遗漏的内部版本常量（客户端 NB_CLIENT_VER），使状态/面板上报版本与 `package.json` 一致；无功能/配置/RPC/数据变化。

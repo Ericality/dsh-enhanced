@@ -30,6 +30,9 @@ import { accessSync, appendFileSync, chmodSync, closeSync, constants as FS, copy
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
+import {
+	resolveDbFile, resolveLegacyDir, legacyHasData, openNoticeStore,
+} from "./sqlite-store.js";
 
 /** schema 版本（契约 §12-21 冻结 = 1）。**必须**与 `banner-kit.SCHEMA_VERSION` 相等
  *  （由 `selftest.mjs` 的键集对撞断言；此处为"banner-kit 缺席时降级返回"仍需该字面量而保留）。 */
@@ -264,51 +267,539 @@ function normalizeDropped(raw) {
 	return out;
 }
 
+/* ================================================================== 0.15.0 SQLite 存储核心
+ * 数据面 = `notice-banner.db`（见 lib/sqlite-store.js）；运行时唯一写面为 SQLite。
+ * 降级：DB 缺失/坏库/未迁移/helper 缺失 ⇒ 旧 JSON 只读应急（不写旧 JSON）+ DEGRADED 可见；
+ * 无旧 JSON 且库不可用 ⇒ degraded（不静默 0 卡）。
+ * ================================================================================== */
+const DB = {
+	state: "uninit",       // "uninit" | "sqlite" | "legacy-readonly" | "degraded"
+	store: null,
+	error: "",
+	dbFile: "",
+	legacyRoot: "",
+};
+
+export function ensureStorage() {
+	if (DB.state !== "uninit") return DB;
+	const dbFile = resolveDbFile();
+	const legacyRoot = resolveLegacyDir();
+	DB.dbFile = dbFile;
+	DB.legacyRoot = legacyRoot;
+	let openErr = "";
+	if (existsSync(dbFile)) {
+		const st = openNoticeStore({ file: dbFile, onError: (msg) => { DB.error = String(msg || ""); } });
+		if (st.ok) {
+			DB.state = "sqlite";
+			DB.store = st;
+			DB.error = "";
+			return DB;
+		}
+		openErr = `db-open-failed:${st.error || "unknown"}`;
+	} else if (!legacyHasData(legacyRoot)) {
+		// 新装：无旧数据可迁 ⇒ 允许创建空库
+		const st = openNoticeStore({ file: dbFile, onError: (msg) => { DB.error = String(msg || ""); } });
+		if (st.ok) {
+			DB.state = "sqlite";
+			DB.store = st;
+			DB.error = "";
+			return DB;
+		}
+		openErr = `db-create-failed:${st.error || "unknown"}`;
+	} else {
+		// 有旧数据但库不存在：不自动迁移（迁移须停写并由 convert 工具执行）⇒ 只读应急 + DEGRADED
+		openErr = "db-missing:legacy-not-migrated";
+	}
+	const hasLegacy = legacyHasData(legacyRoot);
+	DB.state = hasLegacy ? "legacy-readonly" : "degraded";
+	DB.store = null;
+	DB.error = openErr;
+	return DB;
+}
+
+export function noticeStorageInfo() {
+	const st = ensureStorage();
+	return {
+		ok: st.state === "sqlite",
+		mode: st.state,
+		sqlite: st.state === "sqlite",
+		dbFile: st.dbFile,
+		legacyRoot: st.legacyRoot,
+		reason: st.error || (st.state === "sqlite" ? "ok" : st.state),
+		degraded: st.state !== "sqlite",
+	};
+}
+
+export function _resetNoticeStorage() {
+	try { DB.store?.close?.(); } catch { /* ignore */ }
+	DB.state = "uninit";
+	DB.store = null;
+	DB.error = "";
+	DB.dbFile = "";
+	DB.legacyRoot = "";
+	globalCountersCache = { at: 0, value: null };
+	globalCountersDirty = true;
+}
+
+function storageMode() { return ensureStorage().state; }
+function sqliteMode() { return ensureStorage().state === "sqlite"; }
+function storageDegradedReason() {
+	const st = ensureStorage();
+	return `storage-degraded:${st.error || st.state}`;
+}
+function isNum(v) { return typeof v === "number" && Number.isFinite(v); }
+function numOrNull(v) { return isNum(v) ? v : null; }
+function hGet(h, sql, params) {
+	const r = h.get(sql, params);
+	if (!r.ok) throw new Error(r.error || "sql-get");
+	return r.row || null;
+}
+function hAll(h, sql, params) {
+	const r = h.all(sql, params);
+	if (!r.ok) throw new Error(r.error || "sql-all");
+	return r.rows || [];
+}
+function hRun(h, sql, params) {
+	const r = h.run(sql, params);
+	if (!r.ok) throw new Error(r.error || "sql-run");
+	return r;
+}
+
+/** 旧 `unifiedUnplaced()` 的纯函数版（输入 render/索引时刻与 counters）。 */
+function computeUnifiedUnplaced({ unplacedRenderable, unplaced, renderAtMs, indexAtMs, counters }) {
+	const r = isNum(unplacedRenderable) ? unplacedRenderable : null;
+	const u = isNum(unplaced) ? unplaced : null;
+	const rAt = isNum(renderAtMs) ? renderAtMs : null;
+	const idxAt = isNum(indexAtMs) ? indexAtMs : null;
+	const stale = idxAt !== null && rAt !== null && idxAt > rAt;
+	const cU = counters && isNum(counters.unplaced) ? counters.unplaced : null;
+	if (!stale) {
+		if (r !== null) return r;
+		if (u !== null) return u;
+		return cU;
+	}
+	const a = r !== null ? r : u;
+	if (a === null) return cU;
+	if (cU === null) return a;
+	return Math.min(a, cU);
+}
+
+function parseUpdatedAtMs(index) {
+	if (!index || typeof index !== "object") return null;
+	const v = index.updatedAt !== undefined ? index.updatedAt : index.at;
+	const ms = typeof v === "number" ? v : Date.parse(String(v || ""));
+	return Number.isFinite(ms) ? ms : null;
+}
+
+/** 每会话索引/行事实派生（与旧 computeGlobalCounters 逐条同口径）：供 rollup 行与迁移使用。 */
+function deriveRollupAnalysis({ sessionId, index, slotsPresent, slotStats }) {
+	const counters = index && index.counters && typeof index.counters === "object" && !Array.isArray(index.counters) ? index.counters : null;
+	const out = {
+		counters: {
+			cards: counters ? numOrNull(counters.cards) : null,
+			placed: counters ? numOrNull(counters.placed) : null,
+			unplaced: counters ? numOrNull(counters.unplaced) : null,
+			slots: counters ? numOrNull(counters.slots) : null,
+			malformedSlots: counters ? numOrNull(counters.malformedSlots) : null,
+			adoptAmbiguous: counters ? numOrNull(counters.adoptAmbiguous) : null,
+			sessionCards: counters ? numOrNull(counters.sessionCards) : null,
+			orphans: counters ? numOrNull(counters.orphans) : null,
+			unknownRowTypes: counters ? numOrNull(counters.unknownRowTypes) : null,
+		},
+		rowUnknownOk: slotsPresent ? 1 : 0,
+		rowUnknownFiltered: slotsPresent ? rowUnknownTotal(slotStats || {}) : null,
+		legacyHistoric: 0,
+		legacyConsumedRaw: 0,
+		anomalyNoAnchor: 0,
+		anomalyAnchorMismatch: 0,
+		anomalyRowlessUnknown: 0,
+		levelRow: 0,
+		levelSession: 0,
+		levelGlobal: 0,
+		levelUndeclared: 0,
+		anomalySamples: [],
+	};
+	if (!index) return out;
+	const lg = legacyFor(sessionId);
+	const samples = out.anomalySamples;
+	const addSample = (cls, owner, family) => {
+		if (samples.length >= 6) return;
+		const key = `${cls}|${owner || "?"}|${family || "?"}`;
+		if (samples.some((x) => x && x.key === key)) return;
+		samples.push({ key, cls, owner: owner || null, family: family || null });
+	};
+	const un0 = Array.isArray(index.unplaced) ? index.unplaced : [];
+	const cards0 = Array.isArray(index.cards) ? index.cards : [];
+	const scopeByCardId = new Map();
+	for (const c3 of cards0) if (c3 && typeof c3.cardId === "string") scopeByCardId.set(c3.cardId, c3.anchorLevel ?? null);
+	for (const u of un0) {
+		const rs = String((u && u.reason) || "");
+		const cls = rs === "no-anchor" ? "no-anchor" : (rs === "anchor-mismatch" ? "anchor-mismatch" : null);
+		if (!cls) continue;
+		const usc = u?.anchorLevel ?? (typeof u?.cardId === "string" ? scopeByCardId.get(u.cardId) : null);
+		if (usc === "session" || usc === "global") continue;
+		if (lg.consumeUnplaced(String((u && u.owner) || "?"))) { out.legacyHistoric += 1; out.legacyConsumedRaw += 1; continue; }
+		if (cls === "no-anchor") out.anomalyNoAnchor += 1; else out.anomalyAnchorMismatch += 1;
+		addSample(cls, u && u.owner, `${(u && u.owner) || "?"}|${rs}`);
+	}
+	for (const c2 of cards0) {
+		if (!c2) continue;
+		const scAll = c2.anchorLevel ?? null;
+		if (scAll === "row") out.levelRow += 1;
+		else if (scAll === "session") out.levelSession += 1;
+		else if (scAll === "global") out.levelGlobal += 1;
+		else if (scAll === null && c2.placeState === "session" && c2.owner && !lg.hasCard(c2)) out.levelUndeclared += 1;
+		else out.levelRow += 1;
+		if (c2.placeState !== "session") continue;
+		const famKey = `${c2.owner || "?"}|${c2.kind || "?"}`;
+		if (lg.hasCard(c2)) { out.legacyHistoric += 1; continue; }
+		const sc2 = c2.anchorLevel ?? null;
+		if (sc2 === "session" || sc2 === "global") continue;
+		out.anomalyRowlessUnknown += 1;
+		addSample("rowless-unknown", c2.owner, famKey);
+	}
+	return out;
+}
+
+function _ensureRollup(h, key) {
+	hRun(h, "INSERT OR IGNORE INTO session_rollup (session_id, updated_at) VALUES (?, ?)", [key, new Date().toISOString()]);
+}
+
+function _setShardFlag(h, key, flag) {
+	_ensureRollup(h, key);
+	hRun(h, "UPDATE session_rollup SET has_shard = ? WHERE session_id = ?", [flag ? 1 : 0, key]);
+}
+
+function _setOplogBadLines(h, key, n) {
+	_ensureRollup(h, key);
+	hRun(h, "UPDATE session_rollup SET oplog_bad_lines = ? WHERE session_id = ?", [Number(n) || 0, key]);
+}
+
+function _writeEntriesTx(h, key, entries) {
+	_ensureRollup(h, key);
+	hRun(h, "DELETE FROM session_entries WHERE session_id = ?", [key]);
+	for (let i = 0; i < entries.length; i++) {
+		const e = entries[i];
+		hRun(h, "INSERT INTO session_entries (session_id, ord, entry_json, card_id, kind, at) VALUES (?, ?, ?, ?, ?, ?)", [
+			key, i, JSON.stringify(e), typeof e?.cardId === "string" ? e.cardId : null,
+			e?.kind === undefined ? null : e.kind, Number.isFinite(e?.at) ? e.at : null,
+		]);
+	}
+	hRun(h, "UPDATE session_rollup SET has_shard = 1 WHERE session_id = ?", [key]);
+}
+
+function _upsertSlotsTx(h, key, rows, stats = {}, observedSeq = 0, opts = {}) {
+	_ensureRollup(h, key);
+	const cleanStats = stats && typeof stats === "object" && !Array.isArray(stats) && Object.keys(stats).length ? stats : null;
+	const obs = Number.isInteger(observedSeq) && observedSeq > 0 ? observedSeq : 0;
+	let faceJson;
+	if (typeof opts.faceRaw === "string" && opts.faceRaw) {
+		faceJson = opts.faceRaw;
+	} else {
+		const face = { v: 1, sessionId: opts.faceSessionId === undefined ? key : opts.faceSessionId, rows };
+		if (cleanStats) face.stats = cleanStats;
+		if (obs > 0) face.observedSeq = obs;
+		faceJson = JSON.stringify(face, null, 2);
+	}
+	hRun(h, `INSERT INTO session_slots (session_id, face_json, rows_json, stats_json, observed_seq) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(session_id) DO UPDATE SET face_json = excluded.face_json, rows_json = excluded.rows_json, stats_json = excluded.stats_json, observed_seq = excluded.observed_seq`,
+	[key, faceJson, JSON.stringify(rows), cleanStats ? JSON.stringify(cleanStats) : null, obs]);
+	hRun(h, "UPDATE session_rollup SET slots_present = 1 WHERE session_id = ?", [key]);
+}
+
+function _upsertIndexTx(h, key, idx) {
+	_ensureRollup(h, key);
+	const counters = idx && idx.counters && typeof idx.counters === "object" && !Array.isArray(idx.counters) ? idx.counters : {};
+	const cards = Array.isArray(idx?.cards) ? idx.cards : [];
+	const unplaced = Array.isArray(idx?.unplaced) ? idx.unplaced : [];
+	const sessionCards = Array.isArray(idx?.sessionCards) ? idx.sessionCards : [];
+	const slots = Array.isArray(idx?.slots) ? idx.slots : [];
+	const payload = JSON.stringify(idx);
+	const updatedAt = idx?.updatedAt !== undefined ? idx.updatedAt : (idx?.at !== undefined ? idx.at : null);
+	const updatedAtMs = parseUpdatedAtMs(idx);
+	hRun(h, `INSERT INTO session_index (session_id, payload, v, order_hash, updated_at, updated_at_ms, counters_json,
+		counters_cards, counters_placed, counters_unplaced, counters_slots, counters_malformed_slots, counters_adopt_ambiguous,
+		counters_session_cards, counters_orphans, counters_unknown_row_types, cards_count, placed_count, unplaced_count, session_cards_count, slots_count)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(session_id) DO UPDATE SET payload = excluded.payload, v = excluded.v, order_hash = excluded.order_hash,
+		updated_at = excluded.updated_at, updated_at_ms = excluded.updated_at_ms, counters_json = excluded.counters_json,
+		counters_cards = excluded.counters_cards, counters_placed = excluded.counters_placed, counters_unplaced = excluded.counters_unplaced,
+		counters_slots = excluded.counters_slots, counters_malformed_slots = excluded.counters_malformed_slots,
+		counters_adopt_ambiguous = excluded.counters_adopt_ambiguous, counters_session_cards = excluded.counters_session_cards,
+		counters_orphans = excluded.counters_orphans, counters_unknown_row_types = excluded.counters_unknown_row_types,
+		cards_count = excluded.cards_count, placed_count = excluded.placed_count, unplaced_count = excluded.unplaced_count,
+		session_cards_count = excluded.session_cards_count, slots_count = excluded.slots_count`,
+	[key, payload, Number.isInteger(idx?.v) ? idx.v : null, typeof idx?.orderHash === "string" ? idx.orderHash : null,
+		typeof updatedAt === "string" ? updatedAt : (updatedAt === null ? null : String(updatedAt)), updatedAtMs,
+		JSON.stringify(counters),
+		numOrNull(counters.cards), numOrNull(counters.placed), numOrNull(counters.unplaced), numOrNull(counters.slots),
+		numOrNull(counters.malformedSlots), numOrNull(counters.adoptAmbiguous), numOrNull(counters.sessionCards),
+		numOrNull(counters.orphans), numOrNull(counters.unknownRowTypes),
+		cards.length, cards.filter((c) => c && c.placeState === "placed").length, unplaced.length,
+		sessionCards.length, slots.length]);
+	hRun(h, "UPDATE session_rollup SET has_index = 1 WHERE session_id = ?", [key]);
+}
+
+/** 由 DB 当前状态重算 rollup（索引/行事实派生 + unplaced_effective）；保留既有 render/oplog 列。 */
+function _refreshRollup(h, key) {
+	_ensureRollup(h, key);
+	const idxRow = hGet(h, "SELECT payload, updated_at_ms FROM session_index WHERE session_id = ?", [key]);
+	let index = null;
+	let indexAtMs = null;
+	if (idxRow) {
+		try { index = JSON.parse(idxRow.payload); } catch { index = null; }
+		indexAtMs = idxRow.updated_at_ms === undefined ? null : idxRow.updated_at_ms;
+		if (indexAtMs === null || indexAtMs === undefined) indexAtMs = parseUpdatedAtMs(index);
+	}
+	const slotsRow = hGet(h, "SELECT stats_json FROM session_slots WHERE session_id = ?", [key]);
+	let slotStats = {};
+	if (slotsRow && slotsRow.stats_json) {
+		try {
+			const v = JSON.parse(slotsRow.stats_json);
+			if (v && typeof v === "object" && !Array.isArray(v)) slotStats = v;
+		} catch { slotStats = {}; }
+	}
+	const cur = hGet(h, "SELECT * FROM session_rollup WHERE session_id = ?", [key]) || {};
+	const a = deriveRollupAnalysis({ sessionId: key, index, slotsPresent: !!slotsRow, slotStats });
+	const unplacedEffective = computeUnifiedUnplaced({
+		unplacedRenderable: cur.render_last_unplaced_renderable,
+		unplaced: cur.render_last_unplaced,
+		renderAtMs: cur.render_last_at_ms,
+		indexAtMs,
+		counters: index && index.counters ? index.counters : {},
+	});
+	const cols = {
+		has_shard: Number(cur.has_shard) || 0,
+		has_index: index ? 1 : 0,
+		slots_present: slotsRow ? 1 : 0,
+		index_updated_at: typeof index?.updatedAt === "string" ? index.updatedAt : (index?.updatedAt === undefined ? null : String(index.updatedAt ?? "")),
+		index_updated_at_ms: indexAtMs,
+		counters_cards: a.counters.cards,
+		counters_placed: a.counters.placed,
+		counters_unplaced: a.counters.unplaced,
+		counters_slots: a.counters.slots,
+		counters_malformed_slots: a.counters.malformedSlots,
+		counters_adopt_ambiguous: a.counters.adoptAmbiguous,
+		counters_session_cards: a.counters.sessionCards,
+		counters_orphans: a.counters.orphans,
+		counters_unknown_row_types: a.counters.unknownRowTypes,
+		row_unknown_ok: a.rowUnknownOk,
+		row_unknown_filtered: a.rowUnknownFiltered,
+		legacy_historic: a.legacyHistoric,
+		legacy_consumed_raw: a.legacyConsumedRaw,
+		anomaly_no_anchor: a.anomalyNoAnchor,
+		anomaly_anchor_mismatch: a.anomalyAnchorMismatch,
+		anomaly_rowless_unknown: a.anomalyRowlessUnknown,
+		level_row: a.levelRow,
+		level_session: a.levelSession,
+		level_global: a.levelGlobal,
+		level_undeclared: a.levelUndeclared,
+		anomaly_samples_json: a.anomalySamples.length ? JSON.stringify(a.anomalySamples) : null,
+		render_last_at_ms: cur.render_last_at_ms ?? null,
+		render_last_unplaced: cur.render_last_unplaced ?? null,
+		render_last_unplaced_renderable: cur.render_last_unplaced_renderable ?? null,
+		render_last_pending_no_node: cur.render_last_pending_no_node ?? null,
+		render_stale_count: Number(cur.render_stale_count) || 0,
+		unplaced_effective: unplacedEffective,
+		oplog_total_bytes: Number(cur.oplog_total_bytes) || 0,
+		oplog_last_seq: Number(cur.oplog_last_seq) || 0,
+		oplog_last_ord: Number.isInteger(cur.oplog_last_ord) ? cur.oplog_last_ord : -1,
+		oplog_bad_lines: Number(cur.oplog_bad_lines) || 0,
+		updated_at: new Date().toISOString(),
+	};
+	const keys = Object.keys(cols);
+	hRun(h, `UPDATE session_rollup SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE session_id = ?`, [...keys.map((k) => cols[k]), key]);
+	return cols;
+}
+
+function extractRenderCols(record) {
+	if (!record || record.op !== "RENDER") return {
+		render_expect: null, render_actual: null, render_unplaced: null, render_unplaced_renderable: null,
+		render_cards: null, render_cards_panel: null, render_visible: null, render_pending_no_node: null, render_counters_json: null,
+	};
+	const ctr = record.counters && typeof record.counters === "object" && !Array.isArray(record.counters) ? record.counters : null;
+	return {
+		render_expect: numOrNull(record.expect),
+		render_actual: numOrNull(record.actual),
+		render_unplaced: numOrNull(record.unplaced),
+		render_unplaced_renderable: numOrNull(record.unplacedRenderable),
+		render_cards: numOrNull(record.cards),
+		render_cards_panel: numOrNull(record.cardsPanel),
+		render_visible: record.visible === true ? 1 : (record.visible === false ? 0 : null),
+		render_pending_no_node: ctr && isNum(ctr.pendingNoNode) ? ctr.pendingNoNode : null,
+		render_counters_json: ctr ? JSON.stringify(ctr) : null,
+	};
+}
+
+/** 插入一条 oplog 行并同步 rollup（render 状态 / oplog meta / unplaced_effective）。 */
+function _insertOplogRow(h, key, record, meta = {}) {
+	_ensureRollup(h, key);
+	const cur = hGet(h, "SELECT * FROM session_rollup WHERE session_id = ?", [key]) || {};
+	const curLastOrd = Number.isInteger(cur.oplog_last_ord) ? cur.oplog_last_ord : -1;
+	const curLastSeq = Number(cur.oplog_last_seq) || 0;
+	const curTotal = Number(cur.oplog_total_bytes) || 0;
+	const ord = Number.isInteger(meta.ord) ? meta.ord : curLastOrd + 1;
+	let seqCol;
+	let nextLastSeq = curLastSeq;
+	if (Number.isInteger(meta.seq)) { seqCol = meta.seq; nextLastSeq = meta.seq; }
+	else if (meta.seq === null) { seqCol = null; }
+	else { seqCol = curLastSeq + 1; nextLastSeq = seqCol; }
+	const payload = typeof meta.payload === "string" ? meta.payload : JSON.stringify(record);
+	const lineStart = Number.isFinite(meta.lineStart) ? meta.lineStart : curTotal;
+	const lineLen = Number.isFinite(meta.lineLen) ? meta.lineLen : Buffer.byteLength(payload, "utf8") + 1;
+	const totalAfter = Number.isFinite(meta.totalBytesAfter) ? meta.totalBytesAfter : lineStart + lineLen;
+	const rcols = extractRenderCols(record);
+	hRun(h, `INSERT INTO oplog_events (session_id, ord, seq, at, op, owner, card_id, slot_id, result, reason,
+		line_start, line_len, payload, render_expect, render_actual, render_unplaced, render_unplaced_renderable,
+		render_cards, render_cards_panel, render_visible, render_pending_no_node, render_counters_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+		key, ord, seqCol,
+		typeof record.at === "string" ? record.at : null,
+		typeof record.op === "string" ? record.op : null,
+		typeof record.owner === "string" ? record.owner : null,
+		typeof record.cardId === "string" ? record.cardId : null,
+		typeof record.slotId === "string" ? record.slotId : null,
+		typeof record.result === "string" ? record.result : null,
+		typeof record.reason === "string" ? record.reason : (record.reason === null || record.reason === undefined ? null : String(record.reason)),
+		lineStart, lineLen, payload,
+		rcols.render_expect, rcols.render_actual, rcols.render_unplaced, rcols.render_unplaced_renderable,
+		rcols.render_cards, rcols.render_cards_panel, rcols.render_visible, rcols.render_pending_no_node, rcols.render_counters_json,
+	]);
+	let renderAt = cur.render_last_at_ms ?? null;
+	let renderU = cur.render_last_unplaced ?? null;
+	let renderUR = cur.render_last_unplaced_renderable ?? null;
+	let renderPN = cur.render_last_pending_no_node ?? null;
+	if (record.op === "RENDER") {
+		const ms = Date.parse(String(record.at || ""));
+		renderAt = Number.isFinite(ms) ? ms : null;
+		if (isNum(record.unplaced)) renderU = record.unplaced;
+		if (isNum(record.unplacedRenderable)) renderUR = record.unplacedRenderable;
+		if (record.counters && isNum(record.counters.pendingNoNode)) renderPN = record.counters.pendingNoNode;
+	}
+	const staleCount = (Number(cur.render_stale_count) || 0) + (typeof record.reason === "string" && record.reason.startsWith("render-stale") ? 1 : 0);
+	const unEff = computeUnifiedUnplaced({
+		unplacedRenderable: renderUR, unplaced: renderU, renderAtMs: renderAt,
+		indexAtMs: cur.index_updated_at_ms ?? null,
+		counters: Number(cur.has_index) === 1 ? { unplaced: cur.counters_unplaced } : {},
+	});
+	hRun(h, `UPDATE session_rollup SET oplog_last_ord = ?, oplog_last_seq = ?, oplog_total_bytes = ?,
+		render_last_at_ms = ?, render_last_unplaced = ?, render_last_unplaced_renderable = ?, render_last_pending_no_node = ?,
+		render_stale_count = ?, unplaced_effective = ?, updated_at = ? WHERE session_id = ?`,
+	[ord, nextLastSeq, totalAfter, renderAt, renderU, renderUR, renderPN, staleCount, unEff, new Date().toISOString(), key]);
+	return { ord, seq: seqCol };
+}
+
+function _appendOplogRecordTx(h, sessionIdRaw, rec) {
+	const key = safeSessionId(sessionIdRaw);
+	_ensureRollup(h, key);
+	const cur = hGet(h, "SELECT oplog_last_ord, oplog_last_seq, oplog_total_bytes FROM session_rollup WHERE session_id = ?", [key]) || {};
+	const ord = (Number.isInteger(cur.oplog_last_ord) ? cur.oplog_last_ord : -1) + 1;
+	const seq = (Number(cur.oplog_last_seq) || 0) + 1;
+	const record = { v: OPLOG_VERSION, seq, at: new Date().toISOString(), ...rec };
+	const line = JSON.stringify(record);
+	const len = Buffer.byteLength(line, "utf8") + 1;
+	const start = Number(cur.oplog_total_bytes) || 0;
+	_insertOplogRow(h, key, record, { ord, seq, lineStart: start, lineLen: len, payload: line, totalBytesAfter: start + len });
+	return seq;
+}
+
+/** 迁移用：在一个事务内导入一个会话的 shard/slots/index/oplog 并生成 rollup。 */
+export function _migrateInsertSession(store, key, payload = {}) {
+	return store.tx((h) => {
+		_ensureRollup(h, key);
+		if (payload.shard?.present) {
+			_writeEntriesTx(h, key, Array.isArray(payload.shard.entries) ? payload.shard.entries : []);
+		}
+		if (payload.slots?.present && payload.slots.face) {
+			const face = payload.slots.face;
+			_upsertSlotsTx(h, key, Array.isArray(face.rows) ? face.rows : [],
+				face.stats && typeof face.stats === "object" && !Array.isArray(face.stats) ? face.stats : {},
+				Number.isInteger(face.observedSeq) ? face.observedSeq : 0,
+				{ faceRaw: typeof payload.slots.faceRaw === "string" ? payload.slots.faceRaw : undefined });
+		}
+		if (payload.index?.present && payload.index.index) {
+			_upsertIndexTx(h, key, payload.index.index);
+		}
+		if (payload.oplog?.present) {
+			const op = payload.oplog;
+			let ord = 0;
+			for (const item of op.records || []) {
+				const rec = item.record;
+				_insertOplogRow(h, key, rec, {
+					ord, seq: Number.isInteger(rec?.seq) ? rec.seq : null,
+					lineStart: item.lineStart, lineLen: item.lineLen, payload: item.line,
+				});
+				ord += 1;
+			}
+			_setOplogBadLines(h, key, Number(op.badLines) || 0);
+			// 文件总字节以真实文件为准（无坏行时等于累计；有坏行时也记录实际 size）
+			if (Number.isFinite(op.totalBytes)) hRun(h, "UPDATE session_rollup SET oplog_total_bytes = ? WHERE session_id = ?", [op.totalBytes, key]);
+		}
+		_refreshRollup(h, key);
+		return { ok: true };
+	});
+}
+
 /* ------------------------------------------------------------------ 读（含 R6 重建） */
 
 /**
  * 读一个分片。**永不 throw**。
  * @returns `{ entries, dropped, rebuilt }` —— 不存在/读失败 ⇒ 空结果；坏文件 ⇒ `.bad-<ts>` 留痕 + 重建。
  */
-function readShard(kit, sessionId) {
+function readShardLegacy(kit, sessionId, { readOnly = false } = {}) {
 	const dropped = emptyDropped();
 	const file = shardFile(sessionId);
 	let text;
 	try {
 		text = readFileSync(file, "utf8");
 	} catch {
-		return { entries: [], dropped, rebuilt: false }; // 不存在 / 读失败 ⇒ 空结果（绝不 throw）
+		return { entries: [], dropped, rebuilt: false };
 	}
 	let parsed;
-	try {
-		parsed = JSON.parse(text);
-	} catch {
-		parsed = undefined;
-	}
+	try { parsed = JSON.parse(text); } catch { parsed = undefined; }
 	const usable = kit.isShardReusable(parsed);
 	if (!usable.ok) {
-		// R6：坏文件 / schemaVersion 不符 ⇒ **重命名 `.bad-<ts>` 留痕 + 重建**（绝不删档、绝不抛）
 		let renamed = false;
-		try {
-			renameSync(file, `${file}.bad-${Date.now()}`);
-			renamed = true;
-		} catch {
-			/* 留痕失败不阻断重建（例如只读文件系统） */
+		if (!readOnly) {
+			try { renameSync(file, `${file}.bad-${Date.now()}`); renamed = true; } catch { /* ignore */ }
 		}
 		dropped.badSchema += Array.isArray(parsed) ? Math.max(parsed.length, 1) : 1;
 		return { entries: [], dropped, rebuilt: true, reason: usable.reason, renamed };
 	}
+	return { entries: validateShardEntries(kit, parsed, dropped), dropped, rebuilt: false };
+}
+
+function validateShardEntries(kit, rawList, dropped) {
 	const entries = [];
-	for (const raw of parsed) {
+	for (const raw of rawList) {
 		const r = kit.validateEntry(raw);
 		if (r.ok) {
 			entries.push(r.entry);
-			if (r.truncated) dropped.oversized += 1; // 截断的条目**保留**（只计数）
+			if (r.truncated) dropped.oversized += 1;
 		} else {
-			countDrop(dropped, r.reason, r.key); // 坏条丢弃 + 计数（per-emitter 隔离）
+			countDrop(dropped, r.reason, r.key);
 		}
 	}
-	return { entries, dropped, rebuilt: false };
+	return entries;
+}
+
+function readShardDb(kit, sessionId) {
+	const dropped = emptyDropped();
+	const st = ensureStorage();
+	const key = safeSessionId(sessionId);
+	const r = st.store.all("SELECT entry_json FROM session_entries WHERE session_id = ? ORDER BY ord", [key]);
+	if (!r.ok) return { entries: [], dropped, rebuilt: false, error: r.error };
+	const raws = [];
+	for (const row of r.rows) {
+		try { raws.push(JSON.parse(row.entry_json)); }
+		catch { countDrop(dropped, "bad-schema", null); }
+	}
+	return { entries: validateShardEntries(kit, raws, dropped), dropped, rebuilt: false };
+}
+
+function readShardCurrent(kit, sessionId) {
+	const st = ensureStorage();
+	return st.state === "sqlite" ? readShardDb(kit, sessionId) : readShardLegacy(kit, sessionId, { readOnly: true });
 }
 
 /* ------------------------------------------------------------------ 写（原子 + 0600） */
@@ -644,25 +1135,21 @@ const unknownSeqMax = new Map();
 function unknownWatermark(sessionId) {
 	if (unknownSeqMax.has(sessionId)) return unknownSeqMax.get(sessionId);
 	let v = 0;
-	try {
-		const j = JSON.parse(readFileSync(slotsFile(sessionId), "utf8"));
-		v = Number(j?.stats?.unknownSeqMax) || 0;
-	} catch { v = 0; }
+	try { v = Number(readSlots(sessionId)?.stats?.unknownSeqMax) || 0; } catch { v = 0; }
 	unknownSeqMax.set(sessionId, v);
 	return v;
 }
 
 /** ★`#A71` 二：**无 `seq` 事件**（如会话头 `session` 事件）的「每会话 × 每类型只计一次」去重集 ——
- *  懒加载盘上 `stats.unknownRowTypes` 的键集（⇒ 跨进程幂等：重放不再 +1）。 */
+ *  懒加载 `slots.stats.unknownRowTypes` 的键集（DB 或降级旧 JSON）⇒ 跨进程幂等。 */
 const noSeqCounted = new Map();
 function noSeqCountedTypes(sessionId) {
 	if (noSeqCounted.has(sessionId)) return noSeqCounted.get(sessionId);
 	const set = new Set();
 	try {
-		const j = JSON.parse(readFileSync(slotsFile(sessionId), "utf8"));
-		const m = j && j.stats && typeof j.stats.unknownRowTypes === "object" && !Array.isArray(j.stats.unknownRowTypes) ? j.stats.unknownRowTypes : null;
-		if (m) for (const k of Object.keys(m)) if (isCountedUnknownType(k)) set.add(k);
-	} catch { /* 读不到 ⇒ 从空集起（仅本进程内去重；水位缺失时同样如实降级） */ }
+		const m = readSlots(sessionId)?.stats?.unknownRowTypes;
+		if (m && typeof m === "object" && !Array.isArray(m)) for (const k of Object.keys(m)) if (isCountedUnknownType(k)) set.add(k);
+	} catch { /* 读不到 ⇒ 从空集起（如实降级） */ }
 	noSeqCounted.set(sessionId, set);
 	return set;
 }
@@ -764,6 +1251,16 @@ function rowUnknownTotal(rowStats) {
  */
 function sessionRowUnknownTotal(sessionId, fallback) {
 	const fb = Number.isFinite(fallback) ? fallback : 0;
+	const st = ensureStorage();
+	if (st.state === "sqlite") {
+		const key = safeSessionId(sessionId);
+		const r = st.store.get("SELECT stats_json FROM session_slots WHERE session_id = ?", [key]);
+		if (!r.ok || !r.row) return fb;
+		let stats = {};
+		try { if (r.row.stats_json) { const v = JSON.parse(r.row.stats_json); if (v && typeof v === "object" && !Array.isArray(v)) stats = v; } } catch { stats = {}; }
+		const v = rowUnknownTotal(stats);
+		return Number.isFinite(v) ? v : fb;
+	}
 	try {
 		const j = JSON.parse(readFileSync(slotsFile(sessionId), "utf8"));
 		const v = rowUnknownTotal(j && typeof j.stats === "object" && j.stats && !Array.isArray(j.stats) ? j.stats : {});
@@ -777,6 +1274,24 @@ function sessionRowUnknownTotal(sessionId, fallback) {
  * 未知断点，调用方按"全量回填"如实降级，**不得**把 0 当成"已回填"）。
  */
 export function readSlots(sessionId) {
+	const st = ensureStorage();
+	if (st.state === "sqlite") {
+		const key = safeSessionId(sessionId);
+		const r = st.store.get("SELECT rows_json, stats_json, observed_seq FROM session_slots WHERE session_id = ?", [key]);
+		if (!r.ok || !r.row) return { ok: true, rows: [], stats: {}, observedSeq: 0 };
+		let rows = [];
+		let stats = {};
+		try { rows = JSON.parse(r.row.rows_json); } catch { rows = []; }
+		try {
+			if (r.row.stats_json) { const v = JSON.parse(r.row.stats_json); if (v && typeof v === "object" && !Array.isArray(v)) stats = v; }
+		} catch { stats = {}; }
+		const obs = Number.isInteger(r.row.observed_seq) && r.row.observed_seq > 0 ? r.row.observed_seq : 0;
+		return { ok: true, rows: Array.isArray(rows) ? rows : [], stats, observedSeq: obs };
+	}
+	return readSlotsLegacy(sessionId);
+}
+
+function readSlotsLegacy(sessionId) {
 	try {
 		const j = JSON.parse(readFileSync(slotsFile(sessionId), "utf8"));
 		return { ok: true, rows: Array.isArray(j?.rows) ? j.rows : [], stats: j?.stats && typeof j.stats === "object" && !Array.isArray(j.stats) ? j.stats : {}, observedSeq: Number.isInteger(j?.observedSeq) && j.observedSeq > 0 ? j.observedSeq : 0 };
@@ -813,7 +1328,15 @@ function writeSlots(sessionId, rows, stats = {}, observedSeq = 0) {
  * @returns {{ok:true, observedSeq:number, rows:number, cards:number}}
  */
 export function backfillState(sessionId) {
-	const slots = readSlots(sessionId);
+	const st = ensureStorage();
+	if (st.state === "sqlite") {
+		const key = safeSessionId(sessionId);
+		const slots = readSlots(sessionId);
+		const r = st.store.get("SELECT COUNT(*) AS c FROM session_entries WHERE session_id = ?", [key]);
+		const cards = r.ok && r.row ? Number(r.row.c) || 0 : 0;
+		return { ok: true, observedSeq: slots.observedSeq, rows: slots.rows.length, cards };
+	}
+	const slots = readSlotsLegacy(sessionId);
 	let cards = 0;
 	try {
 		const f = JSON.parse(readFileSync(shardFile(sessionId), "utf8"));
@@ -832,29 +1355,34 @@ export function backfillState(sessionId) {
  */
 export function seedBackfillCheckpoints({ apply = false, minAgeMs = 0 } = {}) {
 	const out = { ok: true, applied: apply === true, dir: join(storeRoot(), "slots"), total: 0, seeded: 0, already: 0, empty: 0, recent: 0, failed: 0, minAgeMs };
-	let files = [];
-	try { files = readdirSync(out.dir); } catch { return { ...out, ok: false, reason: "slots-dir" }; }
-	for (const f of files) {
-		if (!f.endsWith(".json") || f.includes(".bak-") || f.includes(".tmp-") || f.includes(".bad-")) continue;
+	if (!sqliteMode()) return { ...out, ok: false, reason: storageDegradedReason() };
+	const st = ensureStorage();
+	const rows = st.store.all("SELECT session_id, face_json, rows_json, stats_json, observed_seq FROM session_slots ORDER BY session_id");
+	if (!rows.ok) return { ...out, ok: false, reason: `slots-read:${rows.error}` };
+	const tasks = [];
+	for (const row of rows.rows) {
 		out.total += 1;
-		// ⚠️ 与在跑的 dsh 进程并发写同一文件的风险：**跳过最近被写过的文件**（年龄不足 ⇒ 可能正被 live flush 改写）
-		try {
-			if (Number.isFinite(minAgeMs) && minAgeMs > 0 && Date.now() - statSync(join(out.dir, f)).mtimeMs < minAgeMs) { out.recent += 1; continue; }
-		} catch { out.failed += 1; continue; }
-		let face = null;
-		try { face = JSON.parse(readFileSync(join(out.dir, f), "utf8")); } catch { out.failed += 1; continue; }
-		const cur = Number.isInteger(face?.observedSeq) && face.observedSeq > 0 ? face.observedSeq : 0;
+		const cur = Number(row.observed_seq) || 0;
 		if (cur > 0) { out.already += 1; continue; }
+		let rws = [];
+		try { rws = JSON.parse(row.rows_json); } catch { rws = []; }
 		let maxSeq = 0;
-		for (const r of Array.isArray(face?.rows) ? face.rows : []) if (Number.isInteger(r?.seq) && r.seq > maxSeq) maxSeq = r.seq;
+		for (const r of Array.isArray(rws) ? rws : []) if (Number.isInteger(r?.seq) && r.seq > maxSeq) maxSeq = r.seq;
 		if (maxSeq <= 0) { out.empty += 1; continue; }
 		if (apply !== true) { out.seeded += 1; continue; }
-		const rows = Array.isArray(face?.rows) ? face.rows : [];
-		const stats = face?.stats && typeof face.stats === "object" && !Array.isArray(face.stats) ? face.stats : {};
-		const sid = typeof face?.sessionId === "string" && face.sessionId ? face.sessionId : f.replace(/\.json$/, "");
-		const w = writeSlots(sid, rows, stats, maxSeq);
-		if (w.ok) out.seeded += 1; else out.failed += 1;
+		tasks.push({ key: String(row.session_id), maxSeq, face: row.face_json, rows: rws });
 	}
+	if (apply !== true || !tasks.length) return out;
+	const tx = st.store.tx((h) => {
+		for (const t of tasks) {
+			let face;
+			try { face = JSON.parse(t.face); } catch { face = { v: 1, sessionId: t.key, rows: t.rows }; }
+			face.observedSeq = t.maxSeq;
+			hRun(h, "UPDATE session_slots SET face_json = ?, observed_seq = ? WHERE session_id = ?", [JSON.stringify(face, null, 2), t.maxSeq, t.key]);
+		}
+	});
+	if (!tx.ok) return { ...out, ok: false, seeded: 0, failed: tasks.length, reason: tx.error };
+	out.seeded = tasks.length;
 	return out;
 }
 
@@ -920,70 +1448,65 @@ export function observeRow(sessionId, event) {
 export async function flushSlots(sessionId) {
 	const kit = await loadKit();
 	if (!kit) return { ok: false, reason: "banner-kit" };
-	const pend = pendingSlots.get(sessionId);
-	const slotsSnap = readSlots(sessionId); // ⚠️ 变量名刻意**不叫 entry 类名**：它是**行事实面快照**（`{rows}`），不是卡片 entry
-	const have = new Set(slotsSnap.rows.map((r) => r.slotId));
-	const add = pend ? [...pend.values()].filter((r) => !have.has(r.slotId)) : [];
-	const rows = [...slotsSnap.rows, ...add].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || String(a.slotId).localeCompare(String(b.slotId)));
-	// 观测 #3：把内存里的"白名单外类型"增量并入行事实面（**无增量 ⇒ 不写 `stats` ⇒ 字节不变**）
-	const rowDelta = unknownRowTypeDelta.get(sessionId);
-	const rowStats = mergeRowStats(slotsSnap.stats, rowDelta);
-	// ★`#A71`：水位随行事实面一起落盘（`seq ≤ 水位` 的事件在下次进程里不再重复计入）
+	if (!sqliteMode()) return { ok: false, reason: storageDegradedReason() };
 	try {
-		const wm = unknownWatermark(sessionId);
-		if (wm > 0) rowStats.unknownSeqMax = Math.max(Number(rowStats.unknownSeqMax) || 0, wm);
-	} catch { /* 水位写不进 ⇒ 仅本进程内去重 */ }
-	const wmDirty = (unknownWatermark(sessionId) || 0) > (Number(slotsSnap.stats?.unknownSeqMax) || 0);
-	// ★ A84：**回填断点**（本进程已喂入的最大 seq）⇒ 随本次 flush 落盘（只增；无值不写键）
-	const obsSeq = Math.max(observedSeqOf(sessionId), Number(slotsSnap.observedSeq) || 0);
-	const rowChanged = add.length > 0 || (rowDelta && rowDelta.size > 0) || wmDirty;
-	if (!rowChanged) {
-		// ★ A84 **空转短路**（冷启动"断点续"后的常态）：行事实与统计**均无变化** ⇒ `buildIndex` 的输入不变
-		//   ⇒ **不重建 ②、不重算全局聚合**（`buildIndex` 是 (①, 行事实) 的纯函数；卡追加/更新走 `commit()`
-		//   自己在写分片后重建 ② ⇒ 这里跳过不会让卡停在未定位）。
-		//   ⚠️ 若 ② 缺失 ⇒ **不短路**，落到下面重建（不静默留一个"没有索引"的会话）。
-		if (obsSeq > (Number(slotsSnap.observedSeq) || 0)) {
-			const w = writeSlots(sessionId, slotsSnap.rows, slotsSnap.stats, obsSeq); // 仅推进断点（行事实字节不变）
-			if (!w.ok) return { ok: false, reason: w.reason };
-			return { ok: true, skipped: "checkpoint", added: 0, total: slotsSnap.rows.length, observedSeq: obsSeq };
+		const st = ensureStorage();
+		const key = safeSessionId(sessionId);
+		const pend = pendingSlots.get(sessionId);
+		const slotsSnap = readSlots(sessionId);
+		const have = new Set(slotsSnap.rows.map((r) => r.slotId));
+		const add = pend ? [...pend.values()].filter((r) => !have.has(r.slotId)) : [];
+		const rows = [...slotsSnap.rows, ...add].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || String(a.slotId).localeCompare(String(b.slotId)));
+		const rowDelta = unknownRowTypeDelta.get(sessionId);
+		const rowStats = mergeRowStats(slotsSnap.stats, rowDelta);
+		try {
+			const wm = unknownWatermark(sessionId);
+			if (wm > 0) rowStats.unknownSeqMax = Math.max(Number(rowStats.unknownSeqMax) || 0, wm);
+		} catch { /* ignore */ }
+		const wmDirty = (unknownWatermark(sessionId) || 0) > (Number(slotsSnap.stats?.unknownSeqMax) || 0);
+		const obsSeq = Math.max(observedSeqOf(sessionId), Number(slotsSnap.observedSeq) || 0);
+		const rowChanged = add.length > 0 || (rowDelta && rowDelta.size > 0) || wmDirty;
+		const faceSid = sessionId === undefined ? null : sessionId;
+		if (!rowChanged) {
+			if (obsSeq > (Number(slotsSnap.observedSeq) || 0)) {
+				const w = st.store.tx((h) => {
+					_upsertSlotsTx(h, key, slotsSnap.rows, slotsSnap.stats, obsSeq, { faceSessionId: faceSid });
+					_refreshRollup(h, key);
+				});
+				if (!w.ok) return { ok: false, reason: `slots-io:${w.error}` };
+				return { ok: true, skipped: "checkpoint", added: 0, total: slotsSnap.rows.length, observedSeq: obsSeq };
+			}
+			const idxRow = st.store.get("SELECT 1 AS x FROM session_index WHERE session_id = ?", [key]);
+			if (idxRow.ok && idxRow.row) return { ok: true, skipped: "no-change", added: 0, total: slotsSnap.rows.length, observedSeq: obsSeq };
 		}
-		if (existsSync(indexFile(sessionId))) return { ok: true, skipped: "no-change", added: 0, total: slotsSnap.rows.length, observedSeq: obsSeq };
-	}
-	if (rowChanged) {
-		const w = writeSlots(sessionId, rows, rowStats, obsSeq);
-		if (!w.ok) return { ok: false, reason: w.reason };
-		if (pend) pend.clear();
-		if (rowDelta) rowDelta.clear();   // 已落盘 ⇒ 清增量（累计值在盘上）
-	}
-	const prev = readIndex(sessionId);                       // ★ T5：**先读旧 ②**（迁移审计对照）
-	const shard = readShard(kit, sessionId);
-	const idx = buildIndex(sessionId, shard.entries, rows, rowStats);
-	const wi = writeIndex(sessionId, idx);
-	// ★ T5（`#A220` 四⑤）：**由"未定位"迁入 `slots` 的卡如实记进 ①**（**事实不抹**：卡曾被判未定位这件事可 grep 可审计）。
-	//   ⚠️ 只写 **①**，**不写 ② 的 `wasUnplaced` 字段** —— 那会让 ② 不再是 (①, 行事实面) 的纯函数 ⇒ **破坏判据 3**
-	//   （"清空 ② 用 ① 重放 ⇒ 逐字相同"）。本记录 `snapshot:null` ⇒ 不参与重放折行；字面量只用**冻结枚举**
-	//   （`op:"PUT"`、`owner:"system"`、`result:"ok"`、`reason:"unplaced"`）⇒ **零新增字面量**。
-	let migrated = 0;
-	if (prev.ok === true && prev.index && Array.isArray(prev.index.unplaced)) {
-		const was = new Set(prev.index.unplaced.map((x) => x.cardId).filter((c) => typeof c === "string" && c));
-		if (was.size) {
-			for (const c of idx.cards) {
-				if (c.placeState === "placed" && typeof c.cardId === "string" && was.has(c.cardId)) {
-					appendOplog(sessionId, { op: "PUT", owner: c.owner ?? "system", cardId: c.cardId, slotId: c.slotId, sessionId, result: "ok", reason: "unplaced", occ: null, snapshot: null });
-					migrated += 1;
+		const prev = readIndex(sessionId);
+		const shard = readShardCurrent(kit, sessionId);
+		const idx = buildIndex(sessionId, shard.entries, rows, rowStats);
+		const migrated = [];
+		if (prev.ok === true && prev.index && Array.isArray(prev.index.unplaced)) {
+			const was = new Set(prev.index.unplaced.map((x) => x.cardId).filter((c) => typeof c === "string" && c));
+			if (was.size) {
+				for (const c of idx.cards) {
+					if (c.placeState === "placed" && typeof c.cardId === "string" && was.has(c.cardId)) migrated.push(c);
 				}
 			}
 		}
+		const txRes = st.store.tx((h) => {
+			_ensureRollup(h, key);
+			if (rowChanged) _upsertSlotsTx(h, key, rows, rowStats, obsSeq, { faceSessionId: faceSid });
+			_upsertIndexTx(h, key, idx);
+			for (const c of migrated) {
+				_appendOplogRecordTx(h, sessionId, { op: "PUT", owner: c.owner ?? "system", cardId: c.cardId, slotId: c.slotId, sessionId, result: "ok", reason: "unplaced", occ: null, snapshot: null });
+			}
+			_refreshRollup(h, key);
+		});
+		if (!txRes.ok) return { ok: false, reason: `flush-failed:${txRes.error}` };
+		if (pend) pend.clear();
+		if (rowDelta) rowDelta.clear();
+		return { ok: true, added: add.length, total: rows.length, observedSeq: obsSeq, index: idx, migrated: migrated.length };
+	} catch (err) {
+		return { ok: false, reason: `flush-failed:${String(err?.message ?? err)}` };
 	}
-	// ★ A85：**标脏**，不在这里重算（旧实现每写一次索引就全库重扫 438 个 `index/*.json` ⇒ 主线程单核 100%、RSS 1GB）。
-	//   重算改由 `globalCounters()` 在 TTL 到期或脏时做一次（≤60s 有界延迟）；需要实时由显式 `refreshGlobalCounters()`。
-	try { globalCountersDirty = true; } catch { /* 观测面失败不影响写路径 */ }
-	// ★ 2026-11-29 锁跳过回执修：`writeIndex` 在真锁下会返回 `{ok:true, skipped:"writer-lock"}`
-	//   （② 实际未写）。此前本函数把算出的 `idx` 当已写回，上层 `rebuildIndex` 因此误报 `applied:true`。
-	//   ⇒ 跳过时**不返回 idx**，并透出 `indexSkipped/indexLock`；调用方（rebuildIndex）据此返回 applied:false。
-	return { ok: true, added: add.length, total: rows.length, observedSeq: obsSeq, index: wi.skipped ? null : idx, migrated,
-		...(wi.ok ? {} : { indexDegraded: wi.reason }),
-		...(wi.skipped ? { indexSkipped: wi.skipped, indexLock: wi.lock ?? null } : {}) };
 }
 
 /**
@@ -1014,9 +1537,9 @@ export async function rebuildIndex(sessionId, { events = null, apply = false } =
 	try {
 		const kit = await loadKit();
 		if (!kit) return { ok: false, reason: "banner-kit" };
-		const shard = readShard(kit, sid);
+		if (!sqliteMode()) return { ok: false, reason: storageDegradedReason() };
+		const shard = readShardCurrent(kit, sid);
 		if (!Array.isArray(shard.entries) || !shard.entries.length) return { ok: false, reason: "shard-empty" };
-		// 可选回放：`observeRow` 自己按 `ROW_RULES` 过滤（非白名单类型只计数、不建行）
 		let observed = 0;
 		if (Array.isArray(events)) {
 			for (const ev of events) {
@@ -1024,7 +1547,6 @@ export async function rebuildIndex(sessionId, { events = null, apply = false } =
 				if (r && r.accepted === true) observed += 1;
 			}
 		}
-		// 预演：与 `flushSlots` **同一合并函数**算行事实（盘上 rows ＋ 内存 pending），只算不写
 		const preview = buildIndex(sid, shard.entries, slotsFor(sid), rowStatsFor(sid));
 		const face = {
 			ok: true, applied: false, sessionId: sid === undefined ? null : sid,
@@ -1034,59 +1556,32 @@ export async function rebuildIndex(sessionId, { events = null, apply = false } =
 			placed: Number(preview.counters?.placed) || 0,
 			unplaced: Number(preview.counters?.unplaced) || 0,
 			sessionCards: Number(preview.counters?.sessionCards) || 0,
-			hadIndex: readIndex(sid).ok === true, observed
+			hadIndex: readIndex(sid).ok === true, observed,
 		};
 		if (apply !== true) {
-			// 预演不留内存增量（`observeRow` 可能塞了 `pendingSlots`/`unknownRowTypeDelta`）⇒ 清掉，禁副作用
-			try { pendingSlots.delete(sid); } catch { /* 忽略 */ }
-			try { unknownRowTypeDelta.delete(sid); } catch { /* 忽略 */ }
+			try { pendingSlots.delete(sid); } catch { /* ignore */ }
+			try { unknownRowTypeDelta.delete(sid); } catch { /* ignore */ }
 			return face;
 		}
-		// 写前备份（盘上已有 ② 时）
-		let backupFile = null;
-		const file = indexFile(sid);
-		try {
-			if (existsSync(file)) {
-				backupFile = `${file}.bak-${Date.now()}`;
-				copyFileSync(file, backupFile);
-				try { chmodSync(backupFile, 0o600); } catch { /* 某些 FS 不支持 chmod */ }
-			}
-		} catch (err) {
-			return { ok: false, reason: `backup-failed:${String(err?.message ?? err)}` };
-		}
-		// 唯一写路径：`flushSlots` 落行事实（有增量才写）＋ `writeIndex` 重建 ②
 		const fl = await flushSlots(sid);
-		if (!fl || fl.ok !== true) return { ok: false, reason: fl?.reason || "flush-failed", backupFile };
-		// ★ 2026-11-29 锁跳过回执修（VM .18 复演发现）：`writeIndex` 在真 `.banner-writer.lock` 下会
-		//   如实返回 `{ok:true, skipped:"writer-lock"}`（② 未写），但旧实现把预览当已写回、最终仍报
-		//   `applied:true` ⇒ 调用方只看 applied 会误判。现按两条路径各自透出 skipped：
-		//   ① `flushSlots` 走到 writeIndex 被跳过（indexSkipped）；② 空转短路后本函数自己补写被跳过。
-		if (fl.indexSkipped) {
-			return { ...face, applied: false, skipped: fl.indexSkipped, lock: fl.indexLock ?? null, backupFile, file,
-				flushed: { added: fl.added, total: fl.total, migrated: fl.migrated } };
-		}
-		// ★A90 修（A84 引入的回归）：`flushSlots` 在"行事实无变化"时**空转短路**（不再重建 ②）⇒ 本工具
-		//   的 apply 会"报 APPLIED 但 ② 没变"（实测：真源 78 卡已 placed，索引仍 77/1）。⇒ 短路时由工具
-		//   自己写回预览（工具是显式写者；写前备份已在上方完成）。
-		let idx = fl.index;
+		if (!fl || fl.ok !== true) return { ok: false, reason: fl?.reason || "flush-failed" };
+		let idx = fl.index || null;
 		if (!idx) {
-			const w = writeIndex(sid, preview);
-			if (!w.ok) return { ok: false, reason: w.reason, backupFile };
-			if (w.skipped) {
-				return { ...face, applied: false, skipped: w.skipped, lock: w.lock ?? null, backupFile, file };
-			}
-			idx = preview;
+			const st = ensureStorage();
+			const key = safeSessionId(sid);
+			const built = buildIndex(sid, shard.entries, slotsFor(sid), rowStatsFor(sid));
+			const tx = st.store.tx((h) => { _upsertIndexTx(h, key, built); _refreshRollup(h, key); });
+			if (!tx.ok) return { ok: false, reason: `index-io:${tx.error}` };
+			idx = built;
 		}
-		resetOplogSeqCache();   // §12.6②：同进程写者写完后必须清 ① 的 seq 缓存（跨进程靠 mtime 兜）
 		return {
-			...face, applied: true, backupFile, file,
-			flushed: { added: fl.added, total: fl.total, migrated: fl.migrated },
+			...face, applied: true, backupFile: null, file: ensureStorage().dbFile,
+			flushed: { added: fl.added, total: fl.total, migrated: fl.migrated || 0 },
 			slots: Array.isArray(idx.slots) ? idx.slots.length : face.slots,
 			cards: Array.isArray(idx.cards) ? idx.cards.length : face.cards,
 			placed: Number(idx.counters?.placed) || 0,
 			unplaced: Number(idx.counters?.unplaced) || 0,
 			sessionCards: Number(idx.counters?.sessionCards) || 0,
-			...(fl.indexDegraded ? { indexDegraded: fl.indexDegraded } : {})
 		};
 	} catch (err) {
 		return { ok: false, reason: `rebuild-failed:${String(err?.message ?? err)}` };
@@ -1117,12 +1612,15 @@ export async function rebuildIndex(sessionId, { events = null, apply = false } =
  * @returns {{ok:boolean, applied:boolean, file:string, before:object, after:object, backupFile?:string, reason?:string}}
  */
 export function recountUnknownStats(sessionId, counts, seqMax, { apply = false } = {}) {
-	const file = slotsFile(sessionId);
+	const st = ensureStorage();
+	if (st.state !== "sqlite") return { ok: false, applied: false, file: st.dbFile || resolveDbFile(), before: {}, after: {}, reason: storageDegradedReason() };
+	const file = st.dbFile;
+	const key = safeSessionId(sessionId);
 	const snap = readSlots(sessionId);
 	const before = { unknownRowTypes: { ...(snap.stats.unknownRowTypes || {}) }, unknownRowTypesTotal: Number(snap.stats.unknownRowTypesTotal) || 0, unknownSeqMax: Number(snap.stats.unknownSeqMax) || 0 };
 	const u = {};
 	for (const [k, v] of (counts instanceof Map ? counts.entries() : Object.entries(counts || {}))) {
-		if (!isCountedUnknownType(k)) continue;           // 双保险：调用方传错也不污染口径
+		if (!isCountedUnknownType(k)) continue;
 		const n = Number(v) || 0;
 		if (n > 0) u[k] = n;
 	}
@@ -1131,31 +1629,32 @@ export function recountUnknownStats(sessionId, counts, seqMax, { apply = false }
 	const wm = Number.isFinite(seqMax) && seqMax > 0 ? Math.floor(seqMax) : 0;
 	const after = { unknownRowTypes: u, unknownRowTypesTotal: total, unknownSeqMax: Math.max(wm, before.unknownSeqMax) };
 	if (apply !== true) return { ok: true, applied: false, file, before, after };
-	let backupFile;
 	try {
-		if (existsSync(file)) {
-			backupFile = `${file}.bak-${Date.now()}`;
-			copyFileSync(file, backupFile);
-			try { chmodSync(backupFile, 0o600); } catch { /* 某些 FS 不支持 chmod */ }
-		}
+		const tx = st.store.tx((h) => {
+			const row = hGet(h, "SELECT face_json, rows_json, stats_json, observed_seq FROM session_slots WHERE session_id = ?", [key]);
+			let face = null;
+			let rows = [];
+			let stats = {};
+			if (row) {
+				try { face = JSON.parse(row.face_json); } catch { face = null; }
+				try { rows = JSON.parse(row.rows_json); } catch { rows = []; }
+				try { stats = row.stats_json ? JSON.parse(row.stats_json) : {}; } catch { stats = {}; }
+			}
+			if (!face || typeof face !== "object" || Array.isArray(face)) face = { v: 1, sessionId: sessionId === undefined ? null : sessionId, rows: Array.isArray(rows) ? rows : [] };
+			if (!Array.isArray(face.rows)) face.rows = Array.isArray(rows) ? rows : [];
+			const mergedStats = { ...(stats && typeof stats === "object" && !Array.isArray(stats) ? stats : {}), ...after };
+			face.stats = mergedStats;
+			const obs = Number.isInteger(face.observedSeq) && face.observedSeq > 0 ? face.observedSeq : (Number(row?.observed_seq) || 0);
+			_upsertSlotsTx(h, key, face.rows, mergedStats, obs, { faceRaw: JSON.stringify(face, null, 2) });
+			_refreshRollup(h, key);
+		});
+		if (!tx.ok) return { ok: false, applied: false, file, before, after, reason: `recount-io:${tx.error}` };
+		unknownSeqMax.set(sessionId, after.unknownSeqMax);
+		noSeqCounted.set(sessionId, new Set(Object.keys(u)));
+		try { unknownRowTypeDelta.delete(sessionId); } catch { /* ignore */ }
+		return { ok: true, applied: true, file, before, after };
 	} catch (err) {
-		return { ok: false, applied: false, file, before, after, reason: `backup-failed:${String(err?.message ?? err)}` };
-	}
-	try {
-		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-		// 保留盘上既有顶层键（版本、rows 等）⇒ **只替换 `stats`**
-		const raw = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { v: 1, sessionId, rows: [] };
-		const face = { ...raw, stats: { ...(raw.stats && typeof raw.stats === "object" ? raw.stats : {}), ...after } };
-		if (!Array.isArray(face.rows)) face.rows = [];
-		const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-		writeFileSync(tmp, `${JSON.stringify(face, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-		renameSync(tmp, file);
-		unknownSeqMax.set(sessionId, after.unknownSeqMax);   // 同进程内立即可用（否则下一次重放又按 0 起算）
-		noSeqCounted.set(sessionId, new Set(Object.keys(u))); // ★`#A71` 二：无 seq 事件的类型去重集同步成盘上键集
-		try { unknownRowTypeDelta.delete(sessionId); } catch { /* 忽略 */ }
-		return { ok: true, applied: true, file, before, after, ...(backupFile ? { backupFile } : {}) };
-	} catch (err) {
-		return { ok: false, applied: false, file, before, after, ...(backupFile ? { backupFile } : {}), reason: `recount-io:${String(err?.message ?? err)}` };
+		return { ok: false, applied: false, file, before, after, reason: `recount-io:${String(err?.message ?? err)}` };
 	}
 }
 
@@ -1185,18 +1684,13 @@ function rowStatsFor(sessionId) {
  * @returns `{ok:true, seq}` | `{ok:false, reason}`（`oplog-io:<…>`）
  */
 function appendOplog(sessionId, rec) {
-	const file = oplogFile(sessionId);
+	const st = ensureStorage();
+	if (st.state !== "sqlite") return { ok: false, reason: storageDegradedReason() };
 	try {
-		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-		const seq = nextOplogSeq(file);
-		const line = `${JSON.stringify({ v: OPLOG_VERSION, seq, at: new Date().toISOString(), ...rec })}\n`;
-		appendFileSync(file, line, { encoding: "utf8", mode: 0o600 });
-		try { chmodSync(file, 0o600); } catch { /* 某些 FS 不支持 chmod */ }
-		// 自身写入后**失效缓存**（下次 `nextOplogSeq` 只读 4KB 尾部重建，不整份读）——§12.6
-		oplogSeqCache.delete(file);
-		return { ok: true, seq };
+		const r = st.store.tx((h) => ({ seq: _appendOplogRecordTx(h, sessionId, rec) }));
+		if (!r.ok) return { ok: false, reason: `oplog-io:${r.error}` };
+		return { ok: true, seq: r.value.seq };
 	} catch (err) {
-		oplogSeqCache.delete(file);
 		return { ok: false, reason: `oplog-io:${String(err?.message ?? err)}` };
 	}
 }
@@ -1468,56 +1962,60 @@ function writeIndex(sessionId, idx, { bypassLock = false } = {}) {
 async function commit({ entry, owner = null, slotId = null, truncated = false }) {
 	const kit = await loadKit();
 	if (!kit) return { ok: false, reason: "banner-kit" };
-	const sessionId = entry.sessionId;
-	const cur = readShard(kit, sessionId);
-	const hasCardId = typeof entry.cardId === "string";
-	// ---- **T8 乙「单向收养」（b1：落点 = 本函数内、`existed` 判定之前；不得改 `banner-kit`）** ----
-	//   b2 谓词（单一实现 = `findLegacyTwins`）：同 kind + 同 owner + 对侧 `cardId` 缺失 + `ctxKey` 非空逐字相等 + **候选唯一**；
-	//   **候选 > 1 ⇒ 不收养**（不猜、不并）⇒ 歧义由 ② `counters.adoptAmbiguous` 如实计数。
-	//   b4：收养在 ① **留痕**（`op:"PUT"` + `reason:"adopt-legacy:<孪生标识>"`；标识 = `kind@rev<r>/<mode>`，**零新增 ① 键**）。
-	//   b6：`DSH_NOTICE_ADOPT_LEGACY="0"` **一键旁路** ⇒ 回到现状（两张），不产生数据不可逆。
-	let adoptedOcc = null;
-	let baseEntries = cur.entries;
-	if (hasCardId && adoptEnabled()) {
-		const t = findLegacyTwins(cur.entries, { kind: entry.kind, owner: owner ?? (typeof entry.source === "string" ? entry.source : null), ctxKey: entry.ctxKey });
-		if (t.ok === true && t.hits.length === 1) {
-			const twin = t.hits[0].entry;
-			baseEntries = cur.entries.slice();
-			baseEntries[t.hits[0].index] = { ...entry };      // **就地替换**无身份孪生 ⇒ 其后按 `cardId` 幂等 ⇒ 仍恰 1 条
-			adoptedOcc = `${String(twin.kind)}@rev${String(twin.rev)}/${String(twin.mode ?? "start")}`;
+	if (!sqliteMode()) return { ok: false, reason: storageDegradedReason() };
+	try {
+		const st = ensureStorage();
+		const sessionId = entry.sessionId;
+		const key = safeSessionId(sessionId);
+		const cur = readShardDb(kit, sessionId);
+		const hasCardId = typeof entry.cardId === "string";
+		let adoptedOcc = null;
+		let baseEntries = cur.entries;
+		if (hasCardId && adoptEnabled()) {
+			const t = findLegacyTwins(cur.entries, { kind: entry.kind, owner: owner ?? (typeof entry.source === "string" ? entry.source : null), ctxKey: entry.ctxKey });
+			if (t.ok === true && t.hits.length === 1) {
+				const twin = t.hits[0].entry;
+				baseEntries = cur.entries.slice();
+				baseEntries[t.hits[0].index] = { ...entry };
+				adoptedOcc = `${String(twin.kind)}@rev${String(twin.rev)}/${String(twin.mode ?? "start")}`;
+			}
 		}
+		const existed = hasCardId
+			? (adoptedOcc !== null ? true : cur.entries.some((e) => e.cardId === entry.cardId))
+			: cur.entries.some((e) => e.kind === entry.kind && e.rev === entry.rev && (e.mode ?? "start") === (entry.mode ?? "start"));
+		const op = existed ? "PUT" : "POST";
+		const dec = hasCardId
+			? { mode: entry.mode, rev: entry.rev }
+			: (entry.mode === "replace" ? kit.decideRevMode(cur.entries, { kind: entry.kind, replace: true }) : { mode: "start", rev: entry.rev });
+		const finalEntry = { ...entry, mode: dec.mode, rev: dec.rev };
+		const merged = kit.mergeEntries(baseEntries, finalEntry, { maxEntries: MAX_ENTRIES });
+		const base = {
+			op,
+			owner: typeof owner === "string" ? owner : (typeof entry.source === "string" ? entry.source : null),
+			cardId: hasCardId ? entry.cardId : null,
+			slotId,
+			sessionId: sessionId === undefined ? null : sessionId,
+			occ: { kind: finalEntry.kind, rev: finalEntry.rev, mode: finalEntry.mode, at: Number.isFinite(finalEntry.at) ? finalEntry.at : null },
+		};
+		const rows = slotsFor(sessionId);
+		const rowStats = rowStatsFor(sessionId);
+		const idx = buildIndex(sessionId, merged.entries, rows, rowStats);
+		const txRes = st.store.tx((h) => {
+			const seq = _appendOplogRecordTx(h, sessionId, { ...base, result: "ok", reason: adoptedOcc ? `adopt-legacy:${adoptedOcc}` : null, snapshot: finalEntry });
+			_writeEntriesTx(h, key, merged.entries);
+			_upsertIndexTx(h, key, idx);
+			_refreshRollup(h, key);
+			return { seq };
+		});
+		if (!txRes.ok) return { ok: false, reason: `commit-failed:${txRes.error}` };
+		return {
+			ok: true, mode: dec.mode, rev: dec.rev, evicted: merged.evicted, truncated,
+			dropped: cur.dropped, rebuilt: cur.rebuilt === true, op, seq: txRes.value.seq,
+			cardId: hasCardId ? entry.cardId : null,
+		};
+	} catch (err) {
+		return { ok: false, reason: `commit-failed:${String(err?.message ?? err)}` };
 	}
-	const existed = hasCardId
-		? (adoptedOcc !== null ? true : cur.entries.some((e) => e.cardId === entry.cardId))
-		: cur.entries.some((e) => e.kind === entry.kind && e.rev === entry.rev && (e.mode ?? "start") === (entry.mode ?? "start"));
-	const op = existed ? "PUT" : "POST";
-	const dec = hasCardId
-		? { mode: entry.mode, rev: entry.rev } // ★身份由 cardId 承担 ⇒ **不参与 rev 计数**（两套身份并存即 `#53` 病根）
-		: (entry.mode === "replace" ? kit.decideRevMode(cur.entries, { kind: entry.kind, replace: true }) : { mode: "start", rev: entry.rev });
-	const finalEntry = { ...entry, mode: dec.mode, rev: dec.rev };
-	const merged = kit.mergeEntries(baseEntries, finalEntry, { maxEntries: MAX_ENTRIES });
-	const base = {
-		op,
-		owner: typeof owner === "string" ? owner : (typeof entry.source === "string" ? entry.source : null),
-		cardId: hasCardId ? entry.cardId : null,
-		slotId,
-		sessionId: sessionId === undefined ? null : sessionId,
-		occ: { kind: finalEntry.kind, rev: finalEntry.rev, mode: finalEntry.mode, at: Number.isFinite(finalEntry.at) ? finalEntry.at : null }
-	};
-	const o = appendOplog(sessionId, { ...base, result: "ok", reason: adoptedOcc ? `adopt-legacy:${adoptedOcc}` : null, snapshot: finalEntry });
-	if (!o.ok) return { ok: false, reason: o.reason };
-	const w = writeShardFile(shardFile(sessionId), merged.entries);
-	if (!w.ok) {
-		appendOplog(sessionId, { ...base, result: "rejected", reason: w.reason, snapshot: null, correctsSeq: o.seq });
-		return { ok: false, reason: w.reason };
-	}
-	const wi = writeIndex(sessionId, buildIndex(sessionId, merged.entries, slotsFor(sessionId), rowStatsFor(sessionId)));
-	return {
-		ok: true, mode: dec.mode, rev: dec.rev, evicted: merged.evicted, truncated,
-		dropped: cur.dropped, rebuilt: cur.rebuilt === true, op, seq: o.seq,
-		cardId: hasCardId ? entry.cardId : null,
-		...(wi.ok ? {} : { indexDegraded: wi.reason })
-	};
 }
 
 /**
@@ -1531,6 +2029,7 @@ async function commit({ entry, owner = null, slotId = null, truncated = false })
  */
 export async function appendEntry(raw) {
 	try {
+		if (!sqliteMode()) return { ok: false, reason: storageDegradedReason() };
 		const kit = await loadKit();
 		if (!kit) return { ok: false, reason: "banner-kit" }; // 缺共享库 ⇒ store 整体禁用（不半开）
 		const v = kit.validateEntry(raw);
@@ -1579,33 +2078,40 @@ export async function deleteCard({ sessionId = null, cardId, owner } = {}) {
 	try {
 		const kit = await loadKit();
 		if (!kit) return { ok: false, reason: "banner-kit" };
+		if (!sqliteMode()) return { ok: false, reason: storageDegradedReason() };
 		if (typeof cardId !== "string" || !cardId) return { ok: false, reason: "bad-argument" };
-		const cur = readShard(kit, sessionId);
+		const st = ensureStorage();
+		const key = safeSessionId(sessionId);
+		const sid = sessionId === undefined ? null : sessionId;
+		const cur = readShardDb(kit, sessionId);
 		const i = cur.entries.findIndex((e) => e.cardId === cardId);
 		const mkRec = (result, reason, snapshot) => ({
-			op: "DELETE", owner: owner ?? null, cardId, slotId: null, sessionId, result, reason,
+			op: "DELETE", owner: owner ?? null, cardId, slotId: null, sessionId: sid, result, reason,
 			occ: snapshot ? { kind: snapshot.kind ?? null, rev: snapshot.rev ?? 0, mode: snapshot.mode ?? "start", at: Number.isFinite(snapshot.at) ? snapshot.at : null } : null,
-			snapshot
+			snapshot,
 		});
 		if (i < 0) {
-			appendOplog(sessionId, mkRec("rejected", "not_found", null));
-			return { ok: false, reason: "not_found" };
+			const w = appendOplog(sessionId, mkRec("rejected", "not_found", null));
+			return w.ok ? { ok: false, reason: "not_found" } : { ok: false, reason: w.reason };
 		}
 		const victim = cur.entries[i];
 		if (owner !== undefined && victim.source !== owner) {
-			appendOplog(sessionId, mkRec("rejected", "owner-mismatch", victim));
-			return { ok: false, reason: "owner-mismatch" };
+			const w = appendOplog(sessionId, mkRec("rejected", "owner-mismatch", victim));
+			return w.ok ? { ok: false, reason: "owner-mismatch" } : { ok: false, reason: w.reason };
 		}
-		const o = appendOplog(sessionId, mkRec("ok", null, victim));
-		if (!o.ok) return { ok: false, reason: o.reason };
 		const rest = cur.entries.filter((_, k) => k !== i);
-		const w = writeShardFile(shardFile(sessionId), rest);
-		if (!w.ok) {
-			appendOplog(sessionId, { ...mkRec("rejected", w.reason, null), owner: victim.source ?? null, correctsSeq: o.seq });
-			return { ok: false, reason: w.reason };
-		}
-		const wi = writeIndex(sessionId, buildIndex(sessionId, rest, slotsFor(sessionId), rowStatsFor(sessionId)));
-		return { ok: true, removed: cardId, seq: o.seq, ...(wi.ok ? {} : { indexDegraded: wi.reason }) };
+		const rows = slotsFor(sessionId);
+		const rowStats = rowStatsFor(sessionId);
+		const idx = buildIndex(sessionId, rest, rows, rowStats);
+		const txRes = st.store.tx((h) => {
+			const seq = _appendOplogRecordTx(h, sessionId, mkRec("ok", null, victim));
+			_writeEntriesTx(h, key, rest);
+			_upsertIndexTx(h, key, idx);
+			_refreshRollup(h, key);
+			return { seq };
+		});
+		if (!txRes.ok) return { ok: false, reason: `delete-failed:${txRes.error}` };
+		return { ok: true, removed: cardId, seq: txRes.value.seq };
 	} catch (err) {
 		return { ok: false, reason: `delete-failed:${String(err?.message ?? err)}` };
 	}
@@ -1807,6 +2313,24 @@ export function recordRender({ sessionId = null, expect = null, actual = null, u
 
 /** 读 ①（只读；坏行**丢弃并计数**、永不 throw） */
 export function readOplog(sessionId) {
+	const st = ensureStorage();
+	if (st.state !== "sqlite") return readOplogLegacy(sessionId);
+	const key = safeSessionId(sessionId);
+	const r = st.store.all("SELECT payload FROM oplog_events WHERE session_id = ? ORDER BY ord", [key]);
+	if (!r.ok) return { ok: true, records: [], badLines: 0, file: st.dbFile, error: r.error };
+	const records = [];
+	for (const row of r.rows) {
+		try {
+			const o = JSON.parse(row.payload);
+			if (o && typeof o === "object" && !Array.isArray(o)) records.push(o);
+		} catch { /* ignore */ }
+	}
+	const m = st.store.get("SELECT oplog_bad_lines FROM session_rollup WHERE session_id = ?", [key]);
+	const badLines = m.ok && m.row ? Number(m.row.oplog_bad_lines) || 0 : 0;
+	return { ok: true, records, badLines, file: st.dbFile };
+}
+
+function readOplogLegacy(sessionId) {
 	const file = oplogFile(sessionId);
 	let text = "";
 	try { text = readFileSync(file, "utf8"); } catch { return { ok: true, records: [], badLines: 0, file }; }
@@ -1825,6 +2349,20 @@ export function readOplog(sessionId) {
 
 /** 读 ②（只读；永不 throw） */
 export function readIndex(sessionId) {
+	const st = ensureStorage();
+	if (st.state !== "sqlite") return readIndexLegacy(sessionId);
+	const key = safeSessionId(sessionId);
+	const r = st.store.get("SELECT payload FROM session_index WHERE session_id = ?", [key]);
+	if (!r.ok) return { ok: false, reason: `index-read:${r.error}`, index: null, file: st.dbFile };
+	if (!r.row) return { ok: false, reason: "index-missing", index: null, file: st.dbFile };
+	try {
+		return { ok: true, index: JSON.parse(r.row.payload), file: st.dbFile };
+	} catch (err) {
+		return { ok: false, reason: `index-read:${String(err?.message ?? err)}`, index: null, file: st.dbFile };
+	}
+}
+
+function readIndexLegacy(sessionId) {
 	const file = indexFile(sessionId);
 	try {
 		return { ok: true, index: JSON.parse(readFileSync(file, "utf8")), file };
@@ -1903,11 +2441,22 @@ function lastRenderUnplacedRenderable(sessionId) { return lastRenderNum(sessionI
  * @returns {number|null} 三级都取不到 ⇒ `null`（调用方如实 `null`，不编造 0）
  */
 function unifiedUnplaced(sessionId, counters) {
+	const st = ensureStorage();
+	if (st.state === "sqlite") {
+		const key = safeSessionId(sessionId);
+		const r = st.store.get("SELECT * FROM session_rollup WHERE session_id = ?", [key]);
+		if (!r.ok || !r.row) return computeUnifiedUnplaced({ unplacedRenderable: null, unplaced: null, renderAtMs: null, indexAtMs: null, counters: counters || {} });
+		const row = r.row;
+		return computeUnifiedUnplaced({
+			unplacedRenderable: row.render_last_unplaced_renderable,
+			unplaced: row.render_last_unplaced,
+			renderAtMs: row.render_last_at_ms,
+			indexAtMs: row.index_updated_at_ms,
+			counters: Number(row.has_index) === 1 ? { unplaced: row.counters_unplaced } : {},
+		});
+	}
 	const r = lastRenderUnplacedRenderable(sessionId);
 	const u = lastRenderUnplaced(sessionId);
-	// ★`#A78`：**陈旧窗口不再覆盖更新的索引** —— 渲染报告是"某一刻的窗口读数"；若索引在其之后被重建过，
-	//   以索引计数器为准（否则一条 4 天前 `unplaced:4` 的报告会永久把该会话挂成"有问题"，
-	//   且新版修复过的卡已 placed）。判据：两时间都可得 ∧ `index.updatedAt > lastRender.at` ⇒ 报告视为陈旧。
 	const idxAt = indexUpdatedAtMs(sessionId);
 	const rAt = lastRenderAtMs(sessionId);
 	const stale = idxAt !== null && rAt !== null && idxAt > rAt;
@@ -1916,9 +2465,6 @@ function unifiedUnplaced(sessionId, counters) {
 		if (Number.isFinite(u)) return u;
 		return Number.isFinite(counters && counters.unplaced) ? counters.unplaced : null;
 	}
-	// 陈旧分支：**不得抬高** —— 取"旧窗口读数"与"新索引计数"的较小者。
-	//   理由：① 四天前的 `unplaced:4` 不能压过已重建为 0 的索引；② 索引计数里可能含用户 2026-09-26 裁定
-	//   "历史数据不告警"的封闭清单卡，陈旧分支若直接改用索引会把它们**复活**（实测 9 会话 / 23 张）。
 	const a = Number.isFinite(r) ? r : (Number.isFinite(u) ? u : null);
 	const b = Number.isFinite(counters && counters.unplaced) ? counters.unplaced : null;
 	if (a === null) return b;
@@ -2027,7 +2573,7 @@ function rejectedTailOf(sessionId, maxBytes = 262144) {
 	} catch { return { n: 0, top: [], acked: 0 }; }
 }
 
-function computeGlobalCounters() {
+function computeGlobalCountersLegacy() {
 	const out = { at: new Date().toISOString(), sessions: 0, cards: 0, placed: 0, unplaced: 0, sessionCards: 0, malformedSlots: 0, unknownRowTypes: 0, unreadable: 0,
 		// ★ `#A264` 点名小件（**用户已定文案**）：**非零会话点名** = 短号 8 ＋ 两项值，**上限 3** ＋ 总数。
 		//   口径：`problemSessions` = **全局**"有问题会话"数（`unplaced`〔窗口口径〕> 0 ∨ `unknownRowTypes`〔过滤后〕> 0）；
@@ -2184,13 +2730,119 @@ function computeGlobalCounters() {
  * ★ A85：写路径不再强制重算，取数改为 **TTL 有界**（最多每 60s 一次）；返回体带 `staleMs` 与 `dirty`。
  * @param {{force?: boolean}} [opts] `force:true` ⇒ 忽略 TTL/脏标记，立即重算（**显式**入口，别在写路径隐式强刷）
  */
+function computeGlobalCountersDb() {
+	const store = ensureStorage().store;
+	officialEventTypes();
+	const rowsR = store.all(`SELECT rowid, session_id, has_index, counters_cards, counters_placed, counters_unplaced, counters_session_cards, counters_malformed_slots,
+		row_unknown_ok, row_unknown_filtered, counters_unknown_row_types, render_last_pending_no_node, unplaced_effective, legacy_historic, legacy_consumed_raw,
+		anomaly_no_anchor, anomaly_anchor_mismatch, anomaly_rowless_unknown, anomaly_samples_json, level_row, level_session, level_global, level_undeclared
+		FROM session_rollup WHERE has_index = 1 ORDER BY rowid`);
+	if (!rowsR.ok) throw new Error(rowsR.error);
+	const rows = rowsR.rows;
+	const out = {
+		at: new Date().toISOString(), sessions: 0, cards: 0, placed: 0, unplaced: 0, sessionCards: 0, malformedSlots: 0, unknownRowTypes: 0, unreadable: 0,
+		problemSessions: 0, problemTop: [],
+		officialTypes: officialTypesState.n, officialTypesSource: officialTypesState.source,
+		officialTypesVersion: officialTypesState.version, officialTypesDegraded: officialTypesState.degraded,
+		anomalies: { "no-anchor": 0, "anchor-mismatch": 0, "rowless-unknown": 0 },
+		anomalyTotal: 0, anomalySamples: [], pendingNoNode: 0,
+		levelRow: 0, levelSession: 0, levelGlobal: 0, levelUndeclared: 0, rowlessDeclared: 0,
+		legacyHistoric: 0, legacyListTotal: legacyList().total, legacyUnplaced: 0, realUnplaced: 0,
+	};
+	const metaR = store.kv.get("meta");
+	if (metaR.ok && metaR.found && metaR.value && Number.isFinite(Number(metaR.value.unreadableIndex))) out.unreadable = Number(metaR.value.unreadableIndex);
+	const rejR = store.all(`SELECT o.session_id, o.owner, o.reason, o.seq, a.acked_seq AS acked_seq
+		FROM oplog_events o JOIN session_rollup r ON r.session_id = o.session_id AND r.has_index = 1
+		LEFT JOIN reject_acks a ON a.session_id = o.session_id
+		WHERE o.result = 'rejected' AND o.owner IS NOT NULL AND o.owner <> 'system'
+			AND o.line_start >= MAX(0, r.oplog_total_bytes - 262144)
+		ORDER BY o.session_id, o.ord`);
+	if (!rejR.ok) throw new Error(rejR.error);
+	const rejBySid = new Map();
+	for (const r of rejR.rows) {
+		const sid = String(r.session_id);
+		let st = rejBySid.get(sid);
+		if (!st) { st = { acked: 0, m: new Map() }; rejBySid.set(sid, st); }
+		const ack = Number.isFinite(Number(r.acked_seq)) ? Number(r.acked_seq) : 0;
+		if (Number.isFinite(Number(r.seq)) && Number(r.seq) <= ack) { st.acked += 1; continue; }
+		const owner = String(r.owner);
+		const reason = String(r.reason || "?");
+		const k = `${owner}|${reason}`;
+		st.m.set(k, (st.m.get(k) || 0) + 1);
+	}
+	const rejStatOf = (sid) => {
+		const st = rejBySid.get(sid);
+		if (!st) return { n: 0, top: [], acked: 0 };
+		const top = [...st.m.entries()].map(([k, count]) => { const i = k.indexOf("|"); return { owner: k.slice(0, i), reason: k.slice(i + 1), count }; })
+			.sort((a, b) => b.count - a.count || a.owner.localeCompare(b.owner)).slice(0, 3);
+		return { n: top.reduce((a, b) => a + b.count, 0), top, acked: st.acked };
+	};
+	const addSample = (cls, owner, family) => {
+		if (out.anomalySamples.length >= 6) return;
+		const key = `${cls}|${owner || "?"}|${family || "?"}`;
+		if (out.anomalySamples.some((x) => x && x.key === key)) return;
+		out.anomalySamples.push({ key, cls, owner: owner || null, family: family || null });
+	};
+	const problemList = [];
+	let rejectedAckedTotal = 0;
+	for (const row of rows) {
+		const sid = String(row.session_id);
+		out.sessions += 1;
+		for (const [k, col] of [["cards", "counters_cards"], ["placed", "counters_placed"], ["sessionCards", "counters_session_cards"], ["malformedSlots", "counters_malformed_slots"]]) {
+			if (isNum(row[col])) out[k] += row[col];
+		}
+		const filtered = Number(row.row_unknown_ok) === 1 ? numOrNull(row.row_unknown_filtered) : null;
+		const unkVal = filtered !== null ? filtered : (isNum(row.counters_unknown_row_types) ? row.counters_unknown_row_types : 0);
+		out.unknownRowTypes += unkVal;
+		const pnn = numOrNull(row.render_last_pending_no_node);
+		if (pnn !== null && pnn > 0) out.pendingNoNode += pnn;
+		out.levelRow += Number(row.level_row) || 0;
+		out.levelSession += Number(row.level_session) || 0;
+		out.levelGlobal += Number(row.level_global) || 0;
+		out.levelUndeclared += Number(row.level_undeclared) || 0;
+		out.legacyHistoric += Number(row.legacy_historic) || 0;
+		out.anomalies["no-anchor"] += Number(row.anomaly_no_anchor) || 0;
+		out.anomalies["anchor-mismatch"] += Number(row.anomaly_anchor_mismatch) || 0;
+		out.anomalies["rowless-unknown"] += Number(row.anomaly_rowless_unknown) || 0;
+		if (row.anomaly_samples_json) {
+			try {
+				const arr = JSON.parse(row.anomaly_samples_json);
+				if (Array.isArray(arr)) for (const sp of arr) {
+					if (!sp || typeof sp !== "object") continue;
+					addSample(sp.cls, sp.owner, sp.family);
+				}
+			} catch { /* ignore */ }
+		}
+		const unVal = numOrNull(row.unplaced_effective) ?? 0;
+		out.unplaced += unVal;
+		const unBase = Math.max(0, Math.round(unVal));
+		const legacyU = Math.min(Number(row.legacy_consumed_raw) || 0, unBase);
+		const realU = Math.max(0, unBase - legacyU);
+		out.legacyUnplaced += legacyU;
+		out.realUnplaced += realU;
+		const rj = rejStatOf(sid);
+		rejectedAckedTotal += rj.acked || 0;
+		if (realU > 0 || unkVal > 0 || rj.n > 0) problemList.push({ sid: shortSid(sid), unplaced: realU, legacyUnplaced: legacyU, unplacedTotal: unBase, unknownRowTypes: unkVal, rejectedN: rj.n, rejected: rj.top });
+	}
+	out.rowlessDeclared = out.levelSession + out.levelGlobal;
+	if (rows.length > 0) out.rejectedAcked = rejectedAckedTotal;
+	problemList.sort((a, b) => ((b.unplaced + b.unknownRowTypes + (b.rejectedN || 0)) - (a.unplaced + a.unknownRowTypes + (a.rejectedN || 0))) || a.sid.localeCompare(b.sid));
+	out.problemSessions = problemList.length;
+	out.problemTop = problemList.slice(0, 3);
+	out.anomalyTotal = Object.values(out.anomalies).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+	return out;
+}
+
 function globalCounters({ force = false } = {}) {
 	const now = Date.now();
-	// ★ A85 修2（实测 24.6% CPU/1GB RSS）：**脏标记不再"每次读都立刻重算"** —— 否则 GUI 轮询状态卡时
-	//   写一次就重算一次（每算 1.7s）。改为 **TTL 有界**：最早一次重算在 `GLOBAL_TTL_MS` 到期时；`dirty` 只用于
-	//   "到期时值是否仍可信"的记账与返回体。需要实时 ⇒ 显式 `refreshGlobalCounters()`（force）。
+	const st = ensureStorage();
+	if (st.state === "sqlite") {
+		// 0.15.0：读路径不再 60s TTL 全扫文件；rollup 行 + 索引化 SQL 聚合，实时计算（无缓存陈旧）。
+		const value = computeGlobalCountersDb();
+		return { value, at: now, ageMs: 0, staleMs: 0, dirty: false };
+	}
 	if (force === true || !globalCountersCache.value || (now - globalCountersCache.at) >= GLOBAL_TTL_MS) {
-		globalCountersCache = { at: now, value: computeGlobalCounters() };
+		globalCountersCache = { at: now, value: computeGlobalCountersLegacy() };
 		globalCountersDirty = false;
 	}
 	if (globalCountersCache.value && globalCountersCache.value.anomalies) {
@@ -2277,95 +2929,103 @@ export function validateEntrySync(raw) {
  * 组装 `stateCards`（**同步**；读通道 handler 要求同步返回）。
  * @returns `{ok:true, stateCards, counts, gate, global}` | `{ok:false, reason}`
  */
-export function readStateCards(sessionId) {
-	try {
-		const idx = readIndex(sessionId);
-		const index = idx.ok === true && idx.index && typeof idx.index === "object" ? idx.index : null;
-		const counters = index && index.counters && typeof index.counters === "object" && !Array.isArray(index.counters) ? index.counters : {};
-		const op = readOplog(sessionId);
+function collectStateData(sqlite, sessionId) {
+	const idx = readIndex(sessionId);
+	const index = idx.ok === true && idx.index && typeof idx.index === "object" ? idx.index : null;
+	const counters = index && index.counters && typeof index.counters === "object" && !Array.isArray(index.counters) ? index.counters : {};
+	const items = [];
+	const byKey = new Map();
+	let notFound = 0;
+	let ownerRejected = 0;
+	let writerLock = 0;
+	let writerLockUnreadable = 0;
+	let renderStale = 0;
+	let lastRender = null;
+	let oplogBadLines = 0;
+	const takeRejected = (ownerRaw, reasonRaw, cardIdRaw, atRaw) => {
+		const owner = typeof ownerRaw === "string" ? ownerRaw : null;
+		const reason = typeof reasonRaw === "string" ? reasonRaw : String(reasonRaw ?? "");
+		if (reason === "not_found") notFound += 1;
+		if (reason === "owner-mismatch") ownerRejected += 1;
+		if (reason === "writer-lock") writerLock += 1;
+		if (/^writer-lock-unreadable/.test(reason)) writerLockUnreadable += 1;
+		const code = rejectCodeOf(reason);
+		const k = `${owner ?? ""}|${reason}|${code}`;
+		let it = byKey.get(k);
+		if (!it) {
+			it = { owner, reason, code, cardId: null, count: 0, firstAt: null, lastAt: null };
+			byKey.set(k, it);
+			items.push(it);
+		}
+		it.count += 1;
+		if (typeof cardIdRaw === "string") it.cardId = cardIdRaw;
+		if (typeof atRaw === "string") { if (!it.firstAt) it.firstAt = atRaw; it.lastAt = atRaw; }
+	};
+	if (sqlite) {
+		const st = ensureStorage();
+		const key = safeSessionId(sessionId);
+		const rejR = st.store.all("SELECT owner, reason, card_id, at, seq FROM oplog_events WHERE session_id = ? AND result = 'rejected' ORDER BY ord", [key]);
+		if (!rejR.ok) throw new Error(rejR.error);
+		for (const r of rejR.rows) takeRejected(r.owner, r.reason, r.card_id, r.at);
+		const lr = st.store.get("SELECT payload FROM oplog_events WHERE session_id = ? AND op = 'RENDER' ORDER BY ord DESC LIMIT 1", [key]);
+		if (lr.ok && lr.row) { try { lastRender = JSON.parse(lr.row.payload); } catch { lastRender = null; } }
+		const rr = st.store.get("SELECT render_stale_count, oplog_bad_lines FROM session_rollup WHERE session_id = ?", [key]);
+		renderStale = rr.ok && rr.row ? Number(rr.row.render_stale_count) || 0 : 0;
+		oplogBadLines = rr.ok && rr.row ? Number(rr.row.oplog_bad_lines) || 0 : 0;
+	} else {
+		const op = readOplogLegacy(sessionId);
 		const recs = op.ok === true && Array.isArray(op.records) ? op.records : [];
-		// ---- 写盘面（权威）逐条读：① `rejected`（写入类拒绝 / 未命中 / 越权）＋ ① 末条 `RENDER` ----
-		const items = [];
-		const byKey = new Map();
-		let notFound = 0;
-		let ownerRejected = 0;
-		let writerLock = 0;
-		let writerLockUnreadable = 0;
-		let renderStale = 0;
-		let lastRender = null;
+		oplogBadLines = Number.isFinite(op.badLines) ? op.badLines : 0;
 		for (const r of recs) {
 			if (r && r.op === "RENDER") { lastRender = r; continue; }
-			// T11：心跳静默痕（`op:"PUT"`/`result:"ok"` ⇒ **不属 `rejected`** ⇒ 必须在 rejected 过滤**之前**计数）
 			if (r && typeof r.reason === "string" && r.reason.startsWith("render-stale")) renderStale += 1;
 			if (!r || r.result !== "rejected") continue;
-			const owner = typeof r.owner === "string" ? r.owner : null;
-			const reason = typeof r.reason === "string" ? r.reason : String(r.reason ?? "");
-			if (reason === "not_found") notFound += 1;
-			if (reason === "owner-mismatch") ownerRejected += 1;
-			if (reason === "writer-lock") writerLock += 1;                       // `(d)` 段：真锁命中（① 为准）
-			if (/^writer-lock-unreadable/.test(reason)) writerLockUnreadable += 1; // `(d)` 段：锁面不可读（如实降级）
-			const code = rejectCodeOf(reason);
-			const k = `${owner ?? ""}|${reason}|${code}`;
-			let it = byKey.get(k);
-			if (!it) {
-				it = { owner, reason, code, cardId: null, count: 0, firstAt: null, lastAt: null };
-				byKey.set(k, it);
-				items.push(it);
-			}
-			it.count += 1;                                   // ★ `count` = ① 中**同因条数**（改 ① ⇒ 必跟着变）
-			if (typeof r.cardId === "string") it.cardId = r.cardId;
-			if (typeof r.at === "string") { if (!it.firstAt) it.firstAt = r.at; it.lastAt = r.at; }
+			takeRejected(r.owner, r.reason, r.cardId, r.at);
 		}
-		// ---- 生产者侧观测计数（② `counters`）⇒ 告警卡（**只观测、不降级**，设计稿 §2.2 行 3/5） ----
+	}
+	return { idx, index, counters, items, notFound, ownerRejected, writerLock, writerLockUnreadable, renderStale, lastRender, oplogBadLines };
+}
+
+/**
+ * 组装 `stateCards`（**同步**；读通道 handler 要求同步返回）。
+ * @returns `{ok:true, stateCards, counts, gate, global}` | `{ok:false, reason}`
+ */
+export function readStateCards(sessionId) {
+	try {
+		const sqlite = sqliteMode();
+		const { idx, index, counters, items, notFound, ownerRejected, writerLock, writerLockUnreadable, renderStale, lastRender, oplogBadLines } = collectStateData(sqlite, sessionId);
 		const obsAt = new Date().toISOString();
 		const pushObs = (reason, code, count) => {
 			if (!Number.isFinite(count) || count <= 0) return;
 			items.push({ owner: "system", reason, code, cardId: null, count, firstAt: null, lastAt: obsAt });
 		};
-		// ★ `#A263` S2：**会话级** `E-ROW` 改走**行事实面同源过滤**（陈旧 `index.counters` 值不再上屏；不可读 ⇒ 如实回退）
 		pushObs("unknown-row-types", "E-ROW", sessionRowUnknownTotal(sessionId, counters.unknownRowTypes));
 		pushObs("orphans", "E-ORPHAN", counters.orphans);
-		// ---- 观测七项（判据 5 的"上屏面"= 本节原样输出；**写盘面 == 上屏面**） ----
 		const mism = lastRender ? (lastRender.result === "mismatch" ? 1 : 0) : null;
-		const un = Number.isFinite(counters.unplaced) ? counters.unplaced : 0;
-		// ★批16（`#78`）：本会话"**可渲染未定位张数**" —— 与全局聚合／降级门走**同一个**取数口 `unifiedUnplaced()`
-		//   （回退链：末条 `RENDER.unplacedRenderable` → 末条 `RENDER.unplaced` → 盘上 `counters.unplaced`）。
 		const countsUnplacedRenderable = (function () { const v = unifiedUnplaced(sessionId, counters); return Number.isFinite(v) ? v : null; })();
 		const counts = {
-			// ⚠️ `unplaced` **保持对齐口径原值**（`counters.unplaced` = 服务端累计、含"会被渲染判据过滤掉"的条目）——
-			//   它是**观测/对账面**（写盘面 == 上屏面 的既有对撞判据），本批**不判改**（`#78` 只登记项）。
 			unplaced: Number.isFinite(counters.unplaced) ? counters.unplaced : null,
-			// ★批16（`#78`）：**上屏口径**单独成键 —— 与"头行 / 会话汇总卡那行 / 降级门"同一个数（见 `unifiedUnplaced()`）。
-			//   降级卡那一行（`client.js` degrade 段）**必须**读本键；读不到 ⇒ 客户端如实回退 `unplaced`（不编造 0）。
 			unplacedRenderable: Number.isFinite(countsUnplacedRenderable) ? countsUnplacedRenderable : null,
 			mismatch: mism,
 			unknownRowTypes: Number.isFinite(counters.unknownRowTypes) ? counters.unknownRowTypes : 0,
-			dupHits: null,                       // ★ **无数据源**（代码里不存在"重复身份被拒"路径）⇒ 如实 null，不编造
+			dupHits: null,
 			orphans: Number.isFinite(counters.orphans) ? counters.orphans : 0,
 			notFound,
 			ownerRejected,
-			writerLock,                                  // `(d)` 段：① `reason:"writer-lock"` 条数（**真数据源**；② 保持 `(①,行事实面)` 纯函数）
-			writerLockUnreadable,                        // `(d)` 段：锁面不可读次数（**不静默**）
+			writerLock,
+			writerLockUnreadable,
 			sessionCards: Number.isFinite(counters.sessionCards) ? counters.sessionCards : null,
 			lastRenderAt: lastRender && typeof lastRender.at === "string" ? lastRender.at : null,
-			cardsPanelLast: lastRender && Number.isFinite(lastRender.cardsPanel) ? lastRender.cardsPanel : null,   // T11（DOM 口径）
-			visibleLast: lastRender && typeof lastRender.visible === "boolean" ? lastRender.visible : null,        // T11（判别位）
-			renderStale,                                                                                          // T11（只观测：心跳静默次数）
-			// ★ `T-E′` 前半（`#A57`）：**A 侧四计数**（取自末条 `RENDER`，缺 ⇒ `null`，**不编造**）＋ **`rejectedByReason`**
-			//   （**原因码 → 条数**聚合；只统计"写入类拒绝"条目 —— `owner !== "system"` 排除观测项；已存在 `items` 的纯函数派生）。
+			cardsPanelLast: lastRender && Number.isFinite(lastRender.cardsPanel) ? lastRender.cardsPanel : null,
+			visibleLast: lastRender && typeof lastRender.visible === "boolean" ? lastRender.visible : null,
+			renderStale,
 			aCounters: lastRender && lastRender.counters && typeof lastRender.counters === "object" ? lastRender.counters : null,
 			rejectedByReason: (() => { const m = {}; for (const it of items) { if (!it || !it.owner || it.owner === "system") continue; const k = String(it.code || it.reason || "?"); m[k] = (m[k] || 0) + (Number.isFinite(it.count) ? it.count : 0); } return m; })(),
 			indexReadable: idx.ok === true,
-			oplogBadLines: Number.isFinite(op.badLines) ? op.badLines : 0
+			oplogBadLines,
 		};
-		// ---- 三类卡（F2 分区；**不得混装同一 kind 语义**） ----
 		const out = [];
 		if (items.length) out.push({ kind: "alert", scope: "session", at: obsAt, counts, items });
-		// ★ `#A253` 一(b)：**降级门不用累计口径** —— `counters.unplaced`（原始累计、含窗口外历史卡）**保留为只观测**
-		//   （`counts.unplaced` 不变）⇒ 历史 `no-anchor` 残差不再点亮降级；**真·显示面缺口仍必触发**。
-		// ★★ 批16（`#78`）：闸门取值**改走唯一取数口** `unifiedUnplaced()`（可渲染口径优先）—— 与未定位区头行、
-		//   会话汇总卡那行、降级行**同一个数**；旧写法读末条 `RENDER.unplaced`（对齐口径）⇒ 会出现"头行 8 / 门按 9 亮"。
-		//   回退链保序：可渲染 → 对齐（老客户端）→ 盘上累计（冷会话）⇒ 既不假绿也不静默归零。
 		const unWin = countsUnplacedRenderable;
 		const degraded = (unWin !== null && unWin > 0) || mism === 1;
 		if (degraded) {
@@ -2387,10 +3047,11 @@ export function readStateCards(sessionId) {
 			}
 			out.push({ kind: "session", scope: "session", at: obsAt, cardIds: index.sessionCards.map((c) => c?.cardId).filter((x) => typeof x === "string" && x), items: sit });
 		}
-		// ---- 全局聚合（always-on 元素；§1.5 默认键 `"global"` ⇒ **非出事会话也看得见累计条数**，判据 3） ----
 		const g = globalCounters();
 		out.push({ kind: "alert", scope: "global", at: new Date(g.at).toISOString(), staleMs: g.ageMs, counts: g.value, items: [] });
-		return { ok: true, stateCards: out, counts, gate: degraded ? "DEGRADED" : "OK", global: g.value };
+		const res = { ok: true, stateCards: out, counts, gate: degraded ? "DEGRADED" : "OK", global: g.value };
+		if (!sqlite) { res.degraded = true; res.reason = storageDegradedReason(); }
+		return res;
 	} catch (err) {
 		return { ok: false, reason: `state-cards-failed:${String(err?.message ?? err)}` };
 	}
@@ -2444,27 +3105,14 @@ export async function replayIndexFromOplog(sessionId = null, { upto = null } = {
  */
 export async function applyReplayFromOplog({ sessionId = null, upto = null, backup = true } = {}) {
 	try {
+		if (!sqliteMode()) return { ok: false, reason: storageDegradedReason() };
 		const r = await replayIndexFromOplog(sessionId, { upto });
 		if (!r.ok) return { ok: false, reason: r.reason };
-		const file = indexFile(sessionId);
-		let backupFile = null;
-		if (backup === true) {
-			try {
-				if (existsSync(file)) {
-					backupFile = `${file}.bak-${Date.now()}`;
-					copyFileSync(file, backupFile);          // 备份**先于**任何写（失败 ⇒ 不写）
-					try { chmodSync(backupFile, 0o600); } catch { /* 某些 FS 不支持 chmod */ }
-				}
-			} catch (err) {
-				return { ok: false, reason: `backup-failed:${String(err?.message ?? err)}` };
-			}
-		}
-		// ★ `(d)`：**工具自身持锁** ⇒ 写回必须 `bypassLock`（否则被自己的锁挡掉 ⇒ `--apply` 静默失效）
-		const w = writeIndex(sessionId, r.index, { bypassLock: true });
-		if (!w.ok) return { ok: false, reason: w.reason, backupFile };
-		// §12.6②：**同进程写者工具**写完后必须显式清 `oplogSeqCache`（跨进程靠 `mtimeMs` 兜）
-		resetOplogSeqCache();
-		return { ok: true, file, backupFile, matchesBefore: r.matches, rebuiltFrom: r.rebuiltFrom, upto };
+		const st = ensureStorage();
+		const key = safeSessionId(sessionId);
+		const tx = st.store.tx((h) => { _upsertIndexTx(h, key, r.index); _refreshRollup(h, key); });
+		if (!tx.ok) return { ok: false, reason: `index-io:${tx.error}` };
+		return { ok: true, file: st.dbFile, backupFile: null, matchesBefore: r.matches, rebuiltFrom: r.rebuiltFrom, upto };
 	} catch (err) {
 		return { ok: false, reason: `apply-replay-failed:${String(err?.message ?? err)}` };
 	}
@@ -2479,8 +3127,10 @@ export async function listEntries(sessionId) {
 	try {
 		const kit = await loadKit();
 		if (!kit) return { ok: false, reason: "banner-kit", entries: [], dropped: emptyDropped() };
-		const shard = readShard(kit, sessionId === undefined ? null : sessionId);
-		return { ok: true, entries: shard.entries, dropped: shard.dropped, rebuilt: shard.rebuilt === true };
+		const shard = readShardCurrent(kit, sessionId === undefined ? null : sessionId);
+		const res = { ok: true, entries: shard.entries, dropped: shard.dropped, rebuilt: shard.rebuilt === true };
+		if (!sqliteMode()) { res.degraded = true; res.reason = storageDegradedReason(); }
+		return res;
 	} catch (err) {
 		return { ok: false, reason: `list-failed:${String(err?.message ?? err)}`, entries: [], dropped: emptyDropped() };
 	}
@@ -2488,57 +3138,51 @@ export async function listEntries(sessionId) {
 
 /**
  * **同步**读（读通道端点要求 handler **同步返回结果对象**；`host-compat` 的 wrap 不做 await）。
- * 用 apply 期已加载的模块缓存（`storeStatus()` 已 `await` 过 ⇒ 正常路径必然就绪）；
- * 模块未就绪/不可用 ⇒ 直接降级（`reason:"banner-kit"`，**绝不阻塞端点、绝不半开**）。
  * @returns 与 `listEntries` 同形（`{ok, entries, dropped, rebuilt}`）
  */
 export function listEntriesSync(sessionId) {
 	const kit = kitMod && typeof kitMod === "object" ? kitMod : null;
 	if (!kit) return { ok: false, reason: "banner-kit", entries: [], dropped: emptyDropped() };
 	try {
-		const shard = readShard(kit, sessionId === undefined ? null : sessionId);
-		return { ok: true, entries: shard.entries, dropped: shard.dropped, rebuilt: shard.rebuilt === true };
+		const shard = readShardCurrent(kit, sessionId === undefined ? null : sessionId);
+		const res = { ok: true, entries: shard.entries, dropped: shard.dropped, rebuilt: shard.rebuilt === true };
+		if (!sqliteMode()) { res.degraded = true; res.reason = storageDegradedReason(); }
+		return res;
 	} catch (err) {
 		return { ok: false, reason: `list-failed:${String(err?.message ?? err)}`, entries: [], dropped: emptyDropped() };
 	}
 }
 
-/** 会话删除 ⇒ 删分片（设计稿 §3 清理规则③；**本批不接删除钩子**，仅供调用方/测试使用）。永不 throw。 */
+/** 会话删除 ⇒ 删分片条目（运行时写面 SQLite；降级只读模式拒绝写）。永不 throw。 */
 export function removeShard(sessionId) {
+	const st = ensureStorage();
+	if (st.state !== "sqlite") return { ok: false, reason: storageDegradedReason() };
 	try {
-		unlinkSync(shardFile(sessionId));
-		return { ok: true };
+		const key = safeSessionId(sessionId);
+		const r = st.store.tx((h) => {
+			hRun(h, "DELETE FROM session_entries WHERE session_id = ?", [key]);
+			_setShardFlag(h, key, 0);
+		});
+		return r.ok ? { ok: true } : { ok: false, reason: `io-error:${r.error}` };
 	} catch (err) {
-		if (err?.code === "ENOENT") return { ok: true };
 		return { ok: false, reason: `io-error:${String(err?.message ?? err)}` };
 	}
 }
 
 /**
- * store 可用性（**供面板如实上报**；ENV 红线 6/7：禁止"报 OK 而功能坏"）。
- * **零写探测**：只做 `accessSync(W_OK)`（不创建目录/文件 ⇒ apply 期仍然零 IO）；
- * 缺 banner-kit ⇒ `reason:"banner-kit"`（store 整体禁用）。
- * @returns `{ok:boolean, reason:string, root:string}`
+ * store 可用性（供面板如实上报；ENV 红线 6/7：禁止"报 OK 而功能坏"）。
+ * 0.15.0：SQLite 正常 ⇒ `{ok:true, mode:"sqlite"}`；坏库/未迁移/helper 缺失 ⇒ `{ok:false, degraded:true}`，
+ * 旧 JSON 只读应急且旧读面仍返回（带 degraded 标记）。
  */
 export async function storeStatus() {
 	const root = storeRoot();
+	const st = ensureStorage();
 	const kit = await loadKit();
-	if (!kit || typeof kit.validateEntry !== "function" || typeof kit.isShardReusable !== "function") return { ok: false, reason: "banner-kit", root };
-	let dir = root;
-	for (let i = 0; i < 16; i++) {
-		try {
-			if (existsSync(dir)) break;
-		} catch {
-			break;
-		}
-		const up = dirname(dir);
-		if (up === dir) break;
-		dir = up;
+	if (!kit || typeof kit.validateEntry !== "function" || typeof kit.isShardReusable !== "function") {
+		return { ok: false, reason: "banner-kit", root, mode: st.state, dbFile: st.dbFile, degraded: true };
 	}
-	try {
-		accessSync(dir, FS.W_OK);
-	} catch {
-		return { ok: false, reason: `not-writable:${dir}`, root };
+	if (st.state === "sqlite") {
+		return { ok: true, reason: "ok", root, mode: "sqlite", storage: "sqlite", dbFile: st.dbFile, legacyRoot: st.legacyRoot, schemaVersion: SCHEMA_VERSION };
 	}
-	return { ok: true, reason: "ok", root };
+	return { ok: false, reason: storageDegradedReason(), root, mode: st.state, storage: st.state, dbFile: st.dbFile, legacyRoot: st.legacyRoot, degraded: true };
 }

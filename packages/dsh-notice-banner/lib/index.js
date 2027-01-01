@@ -297,7 +297,10 @@ function makeNoticeListHandler(ctxRef, loggerRef, getCapability, getVersion) {
 			if (r && typeof r.then === "function") return degraded("noticeState-async");
 			const dropped = normalizeDropped(r?.dropped);
 			if (!r || r.ok !== true) return { entries: [], dropped, schemaVersion: NOTICE_SCHEMA_VERSION, degraded: true, reason: String(r?.reason ?? "store") };
-			const base = { entries: Array.isArray(r.entries) ? r.entries : [], dropped, schemaVersion: NOTICE_SCHEMA_VERSION, degraded: false };
+			const listDegraded = r.degraded === true;
+			const base = listDegraded
+				? { entries: Array.isArray(r.entries) ? r.entries : [], dropped, schemaVersion: NOTICE_SCHEMA_VERSION, degraded: true, reason: String(r.reason ?? "storage-degraded") }
+				: { entries: Array.isArray(r.entries) ? r.entries : [], dropped, schemaVersion: NOTICE_SCHEMA_VERSION, degraded: false };
 			// ---- obs3S7 段W-2a **T2-a（件C）**：**只增字段**（设计稿 §5.2）----
 			//   · **`want` 缺省 ⇒ 逐字返回旧四键**（`#A209` 三 追加要求 2：旧形状请求的返回须与装前逐字一致）；
 			//   · `want` 出现 ⇒ **追加** `slots/unplaced/counters/orderHash/indexDegraded`（**形状恒在**，值可为空）；
@@ -393,6 +396,10 @@ function makeNoticeListHandler(ctxRef, loggerRef, getCapability, getVersion) {
 					return { ...base, ...extra, stateCards: [], degraded: true, reason: String(sc?.reason ?? "state-cards-unavailable") };
 				}
 				extra.stateCards = Array.isArray(sc.stateCards) ? sc.stateCards : [];
+				if (sc.degraded === true && base.degraded !== true) {
+					base.degraded = true;
+					base.reason = String(sc.reason ?? "storage-degraded");
+				}
 			}
 			return { ...base, ...extra };
 		} catch (err) {
@@ -693,7 +700,7 @@ export const apply = async (ctx) => {
 		storeAvail = { ok: false, reason: `store-status:${String(err?.message ?? err)}`, root: storeRoot() };
 	}
 	const storeOk = storeAvail?.ok === true;
-	const storeNote = storeOk ? "" : `自有 store 不可用 (${storeAvail?.reason ?? "unknown"} @ ${storeAvail?.root ?? "?"}) ⇒ 横幅读通道整体降级 (不半开)`;
+	const storeNote = storeOk ? "" : `自有 store 不可用 (${storeAvail?.reason ?? "unknown"} @ ${storeAvail?.root ?? "?"}) ⇒ 存储 DEGRADED (旧 JSON 只读应急, 写不可用)`;
 	// P1-2 报告口径改判（**用户 2026-09-14 裁决 / §10.13 RD-47 + §12-21 ③**）：
 	//   · **能力/服务缺失**（`noticeState`/`compatBus`/`eventTypeRegistry` 等 §3 键不满足）⇒ 经 §3 能力键反映 `state`；
 	//     本插件只声明 `eventTypeRegistry`，而它与 `noticeState`/`compatBus` **同源于 host-compat**
@@ -701,7 +708,8 @@ export const apply = async (ctx) => {
 	//   · **运行期故障**（磁盘不可写 / 原子写失败 / 坏文件重建 / 缺 banner-kit 共享库）⇒ **只写 `note` + 计数**，
 	//     `state` 仍由 §3 探测决定（RD-47）；`dropped` 计数经 RPC 暴露给面板。
 	//   ⚠️ 改前实现是"store 不可用 ⇒ DEGRADED"，按裁决改判为口径内的 note（RPC 里 `degraded:true|reason` 保持不变）。
-	const state = capState;
+	// 0.15.0：存储不可用（helper 缺失/坏库/未迁移）如实 DEGRADED 并可见（不再只写 note）
+	const state = capState === "OK" && !storeOk ? "DEGRADED" : capState;
 	const finalNote2 = [finalNote, storeNote].filter(Boolean).join(" ｜ ");
 	if (state !== "OK") ctx.logger?.warn?.(`${PLUGIN_ID}: 适配状态 ${state} — 缺能力 [${capMissing.join(", ")}] 阻断 [${capBlocked.join(", ")}]; ${finalNote2}`);
 

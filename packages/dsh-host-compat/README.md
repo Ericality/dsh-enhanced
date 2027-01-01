@@ -13,7 +13,7 @@ A shared compatibility base that probes host capabilities and reports capability
 ## 安装
 
 ```sh
-dsh plugin --profile web add @ericality/dsh-host-compat@0.2.0
+dsh plugin --profile web add @ericality/dsh-host-compat@0.2.1
 ```
 
 其余插件把本包列为普通依赖（安装时自动带入代码，无需先手动预装）；同一 profile 内共用同一份实装，保持单实例。也可先显式安装本包以钉版本。
@@ -27,8 +27,21 @@ const result = probe(["eventTypeRegistry"], "my-plugin", "0.1.0");
 // result.state 为 OK / DEGRADED / BLOCKED 之一，附带 missing、blocked 与说明
 ```
 
+读取历史会话目录与投影行（宿主服务就绪时）：
+
+```js
+import { listSessionHeaders, sessionProjectionRows } from "@ericality/dsh-host-compat/seams";
+
+const headers = await listSessionHeaders();
+if (headers.ok) {
+  const rows = sessionProjectionRows(headers.sessions[0]);
+  // rows.ok 为 true 时含 title / contextPressure / sessionStats / subagent / modelSelection / sessionListMetadata / timeContext
+}
+```
+
 ## 功能
 
+- 只读会话目录 seam（0.2.1）：能力键 `sessionCatalog`（探测宿主 `sessionQuery.listSessions` 与 `sessionProjectionCache.checkpointRowsForHeader` 同时在位）；seams 导出 `listSessionHeaders(ctx?)`、`sessionProjectionRows(header,ctx?)` 与内部注入面 `setSessionCatalogResolvers`。供消费方经中间件只读取得历史会话头与投影行，不直接接触宿主；服务缺失/异常返回 `{ok:false,reason}`，不抛；只读、不写宿主会话或投影缓存，调用方不得以 TTL 触发全量重读。
 - 注册自愈（0.1.25）：`compatBus` 端点注册表与就绪订阅状态存于进程级单例，本包被热重载/换代后会自动收养旧端点并补挂 `/api/host-compat/*` Fetch 路由；消费方无需重注册，也无需重启。新增 `unregisterEndpoint(name)` / `busStats()` 只读面，`status` 载荷含 `bus` 读数。
 - 汇总镜像退场（0.2.0，方案 A）：默认不再写/刷新/自愈 `compat-status.json`，真源为 `host-compat.db` 与 status RPC；分片 DB 与分片镜像保留。需回滚/旧脚本过渡时设 `DSH_HOST_COMPAT_LEGACY_AGGREGATE=1` 恢复旧汇总写/自愈（1–2 个版本后删除）。`status.mirror` 键集保留，默认 `lastReason:"disabled"`。
 - 只读查询与导出（0.2.0）：`probes/state-query.mjs` 只读查询 DB 快照（`status|shards|dismiss|plugins`；DB 不可用时回落旧 JSON 并标注 source）；`probes/state-migrate.mjs export --out <dir> [--host-version <v>]` 生成旧版兼容 JSON，`rollback` 可回灌。
@@ -61,7 +74,7 @@ const result = probe(["eventTypeRegistry"], "my-plugin", "0.1.0");
 ## 兼容性
 
 - DSH 宿主：^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1（0.4.0-rc.1 为 0.1.54 新增声明：未在 0.4 实机运行，仅静态评估与现有离线测试）。
-- @ericality/dsh-host-compat：本包即共享底座；其他插件以 >=0.1.1 <0.2.0 的依赖范围引用（随装自动带入，顶层复用单实例）。
+- @ericality/dsh-host-compat：本包即共享底座；其他插件以 >=0.1.1 <0.3.0 的依赖范围引用（随装自动带入，顶层复用单实例）。
 - Node.js：>= 24.9.0。
 - 客户端 bundle：包含，平台为 web。
 

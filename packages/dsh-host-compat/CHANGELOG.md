@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.2.1] - 2027-01-02
+
+### 新增（Harness 会话卡顿修复：只读 sessionCatalog seam；用户 2027-01-01 确认计划）
+
+- **只读会话目录 seam**：`lib/seams.js` 新增能力键 `sessionCatalog`（探测宿主 `sessionQuery.listSessions` 与 `sessionProjectionCache.checkpointRowsForHeader` 同时在位；服务类现探，服务缺失/异常返回 `{ok:false,reason}`，永不 throw）。新增导出 `listSessionHeaders(ctx?)`（返回 `{ok:true,sessions:[{id,parentSession?,origin?,createdAt,cwd?,formatVersion,isSeeded?,delegationDepth?}],count}`）、`sessionProjectionRows(header,ctx?)`（按 header 只读取白名单投影行 `title/contextPressure/sessionStats/subagent/modelSelection/sessionListMetadata/timeContext`，无记录返回 `{ok:true,found:false,rows:null}`）与内部注入面 `setSessionCatalogResolvers({sessionQuery,sessionProjectionCache})`（非 §4 冻结面）。
+- **宿主接触点收口**：`lib/index.js` apply 期注入两枚惰性解析器（`ctx.get("sessionQuery")` / `ctx.get("sessionProjectionCache")`，try/catch），宿主接触点仍只在本文件；seams 零宿主接触，满足 R7。只读、不写宿主会话或投影缓存；调用方不得以 TTL 触发全量重读。
+- **版本与清单**：`package.json`、`lib/index.js` VERSION 升 0.2.1；`dshCompat.seams` 追加 `sessionCatalog`（0.2.0 弃汇总镜像、消费方依赖范围 `>=0.1.1 <0.3.0` 均不变）。
+- **验证**：离线 `scripts/host-compat-selftest.mjs`（SRC 指向本批独立 worktree）121/121；生产数据副本离线对撞 1422/1422 会话映射差异 0、seam 载入 57ms；证据 `evidence/2027-01-01-Harness会话卡顿修复/artifacts/catalog-prod-parity.json`。
+- **生产与回滚**：0.2.0 当前在产；0.2.1 随本批发布安装，装机与只读复核读数待主线回填。回滚装回 0.2.0（seam 仅新增，旧插件不依赖）。旧宿主/服务缺失时消费方按能力键缺失回退并如实记 note，不报 OK。
+
 ## [0.2.0] - 2026-12-29
 
 ### 变更（弃汇总镜像结构迁移阶段 1，方案 A；用户 2026-12-29 拍板扩批）

@@ -67,6 +67,8 @@ const CAPABILITY_KEYS = Object.freeze([
 	"agentTeams",
 	// 2026-12-11 增补（任务队列附件支持；用户当日「可以」批准方向，契约文本见 docs/协作任务/任务队列附件支持/计划.md §c）：宿主附件库服务
 	"attachments",
+	// 2026-12-31 增补（Harness 会话卡顿修复；用户 2027-01-01 确认计划）：只读会话目录与投影行（sessionCatalog seam）
+	"sessionCatalog",
 	"webServerRoute",
 	"hostVersion",
 	// 2026-11-21 增补 r5（用户批准，观察期至 2026-12-05）：同源中继用的两条路由 seam
@@ -458,6 +460,22 @@ function probeAttachments(ctx) {
 	}
 }
 
+/**
+ * 2026-12-31 增补：`sessionCatalog` 探测 = 宿主只读会话查询与投影缓存同时在位。
+ * 仅探测方法形状，不读会话日志、不触发投影重算。
+ */
+function probeSessionCatalog(ctx) {
+	const query = ctxService(ctx, "sessionQuery");
+	const cache = ctxService(ctx, "sessionProjectionCache");
+	if (!query || !cache) return false;
+	try {
+		return typeof query.listSessions === "function"
+			&& typeof cache.checkpointRowsForHeader === "function";
+	} catch {
+		return false;
+	}
+}
+
 function detectCapabilities(ctx) {
 	const session = hostSessionModule();                                   // 0.2.2：Session＋事件注册表；0.3.0：仅类型与事件注册表
 	const store = hostSessionStoreModule();                                // 0.3.0-rc.1：Session 类迁到 dsh-session-store
@@ -502,6 +520,8 @@ function detectCapabilities(ctx) {
 		agentTeams: probeAgentTeams(ctx),
 		// 2026-12-11 增补：宿主附件库（任务队列附件支持；缺失 ⇒ 插件拒收附件任务、纯文本照常）
 		attachments: probeAttachments(ctx),
+		// 2026-12-31 增补：只读会话目录与投影行（缺失 ⇒ 消费方回退文件路径并如实记 note）
+		sessionCatalog: probeSessionCatalog(ctx),
 		webServerRoute: webServerAny(ctx) != null,
 		// 2026-11-21 增补 r5（同源中继）：prefix 功能性探测（注册即 dispose）、upgrade 方法存在性
 		webServerPrefix: probeWebServerPrefix(webServerAny(ctx)),
@@ -586,6 +606,8 @@ const SERVICE_KEYS = Object.freeze([
 	"agentTeams",
 	// 2026-12-11：宿主附件库（服务可能晚到/退出 ⇒ 现探；缺失 ⇒ 消费者按缺能力降级）
 	"attachments",
+	// 2026-12-31：只读会话目录与投影行（服务可能晚到/退出 ⇒ 现探；缺失 ⇒ 消费方回退文件路径）
+	"sessionCatalog",
 	"webServerRoute",
 	// 2026-11-21 r5 增补的两条路由 seam（0.1.3 起纳入服务类现探）
 	"webServerPrefix",
@@ -1217,6 +1239,154 @@ export async function saveAttachments(parts, ctx) {
 		return { ok: true, attachments: out };
 	} catch (err) {
 		return { ok: false, reason: `save-error:${String(err?.message ?? err)}` };
+	}
+}
+
+/* ==========================================================================================
+ * 2026-12-31 增补（Harness 会话卡顿修复；用户 2027-01-01 确认计划）· 只读 sessionCatalog seam
+ *
+ * 背景：line-guard 每 10 分钟重读 752 个会话日志头、每 60 秒全读 1420 个 projcache JSON，
+ *   是会话卡顿的主要来源；宿主已提供只读 `sessionQuery.listSessions()` 与
+ *   `sessionProjectionCache.checkpointRowsForHeader(header, {acceptLowerFormatVersion:true})`。
+ * R7：宿主接触点仍只在 `lib/index.js`（`ctx.get("sessionQuery")` / `ctx.get("sessionProjectionCache")`，
+ *   惰性 + try/catch）；本文件只暴露纯函数面，零宿主接触；服务缺失/异常返回 `{ok:false,reason}`，永不 throw。
+ * 返回形状：
+ *   - listSessionHeaders(ctx?) → `{ok:true,sessions:[{id,parentSession?,origin?,createdAt,cwd?,formatVersion,isSeeded?,delegationDepth?}],count}`
+ *   - sessionProjectionRows(header,ctx?) → `{ok:true,found,rows:{title,contextPressure,sessionStats,subagent,modelSelection,sessionListMetadata,timeContext}|null}` | `{ok:false,reason}`
+ * 读取面只读、不写宿主会话或投影缓存；调用方不得以 TTL 触发全量重读（由消费方按需缓存）。
+ * ========================================================================================== */
+
+let sessionQueryResolver = null;
+let sessionProjectionCacheResolver = null;
+
+/** **内部（非 §4 冻结面）**：注入宿主只读会话服务/投影缓存解析器（仅同包 `lib/index.js` 调用）。永不 throw。 */
+export function setSessionCatalogResolvers(resolvers = {}) {
+	try {
+		sessionQueryResolver = typeof resolvers?.sessionQuery === "function" ? resolvers.sessionQuery : null;
+		sessionProjectionCacheResolver = typeof resolvers?.sessionProjectionCache === "function" ? resolvers.sessionProjectionCache : null;
+		return { ok: true };
+	} catch {
+		return { ok: false, reason: "bad-argument" };
+	}
+}
+
+/** 取宿主 sessionQuery：优先注入解析器，否则退回调用方传入 ctx（兼容测试）。永不 throw。 */
+function sessionQueryServiceOf(ctx) {
+	try {
+		if (typeof sessionQueryResolver === "function") return sessionQueryResolver() || null;
+		return ctxService(ctx, "sessionQuery");
+	} catch {
+		return null;
+	}
+}
+
+/** 取宿主 sessionProjectionCache：优先注入解析器，否则退回调用方传入 ctx（兼容测试）。永不 throw。 */
+function sessionProjectionCacheServiceOf(ctx) {
+	try {
+		if (typeof sessionProjectionCacheResolver === "function") return sessionProjectionCacheResolver() || null;
+		return ctxService(ctx, "sessionProjectionCache");
+	} catch {
+		return null;
+	}
+}
+
+function cloneSeamValue(value) {
+	if (value === undefined || value === null) return null;
+	try {
+		if (typeof structuredClone === "function") return structuredClone(value);
+	} catch { /* 落到 JSON 拷贝 */ }
+	try { return JSON.parse(JSON.stringify(value)); } catch { return value; }
+}
+
+function plainSessionHeader(header) {
+	const h = header && typeof header === "object" ? header : null;
+	if (!h) return null;
+	const id = typeof h.id === "string" ? h.id : String(h.id ?? "");
+	if (!id) return null;
+	const createdAt = Number(h.createdAt);
+	const formatVersion = Number(h.version ?? h.formatVersion);
+	const out = {
+		id,
+		createdAt: Number.isFinite(createdAt) ? createdAt : null,
+		formatVersion: Number.isFinite(formatVersion) ? formatVersion : null,
+		isSeeded: h.isSeeded === true
+	};
+	if (h.parentSession !== undefined && h.parentSession !== null) out.parentSession = String(h.parentSession);
+	if (h.origin !== undefined && h.origin !== null) out.origin = String(h.origin);
+	if (h.cwd !== undefined && h.cwd !== null) out.cwd = String(h.cwd);
+	if (h.delegationDepth !== undefined && h.delegationDepth !== null && Number.isFinite(Number(h.delegationDepth))) {
+		out.delegationDepth = Number(h.delegationDepth);
+	}
+	return out;
+}
+
+function hostHeaderFromPlain(input) {
+	const h = input && typeof input === "object" ? input : null;
+	if (!h) return null;
+	const id = typeof h.id === "string" ? h.id : String(h.id ?? "");
+	const version = Number(h.formatVersion ?? h.version);
+	const createdAt = Number(h.createdAt);
+	if (!id || !Number.isFinite(version) || !Number.isFinite(createdAt)) return null;
+	const out = { id, version, createdAt, isSeeded: h.isSeeded === true };
+	if (h.cwd !== undefined && h.cwd !== null) out.cwd = String(h.cwd);
+	if (h.parentSession !== undefined && h.parentSession !== null) out.parentSession = String(h.parentSession);
+	if (h.origin !== undefined && h.origin !== null) out.origin = String(h.origin);
+	if (h.delegationDepth !== undefined && h.delegationDepth !== null) out.delegationDepth = Number(h.delegationDepth);
+	return out;
+}
+
+/**
+ * 契约增补 `listSessionHeaders(ctx?)`：只读列出会话头（宿主 `sessionQuery.listSessions()`）。
+ * 永不 throw；服务缺失/异常返回 `{ok:false,reason}`。
+ */
+export async function listSessionHeaders(ctx) {
+	try {
+		const svc = sessionQueryServiceOf(ctx);
+		if (!svc || typeof svc.listSessions !== "function") return { ok: false, reason: "sessionQuery" };
+		const records = await svc.listSessions();
+		if (!Array.isArray(records)) return { ok: false, reason: "bad-records" };
+		const sessions = [];
+		for (const rec of records) {
+			const header = plainSessionHeader(rec && rec.header ? rec.header : rec);
+			if (header) sessions.push(header);
+		}
+		return { ok: true, sessions, count: sessions.length };
+	} catch (err) {
+		return { ok: false, reason: `sessionQuery-error:${String(err?.message ?? err)}` };
+	}
+}
+
+/**
+ * 契约增补 `sessionProjectionRows(header,ctx?)`：按 header 只读取投影行（宿主 `sessionProjectionCache.checkpointRowsForHeader`）。
+ * 仅返回 line-guard 所需的白名单行；无记录时 `{ok:true,found:false,rows:null}`；永不 throw。
+ */
+export function sessionProjectionRows(header, ctx) {
+	try {
+		const svc = sessionProjectionCacheServiceOf(ctx);
+		if (!svc || typeof svc.checkpointRowsForHeader !== "function") return { ok: false, reason: "sessionProjectionCache" };
+		const hostHeader = hostHeaderFromPlain(header);
+		if (!hostHeader) return { ok: false, reason: "bad-header" };
+		const rows = svc.checkpointRowsForHeader(hostHeader, { acceptLowerFormatVersion: true });
+		if (!rows || typeof rows !== "object") return { ok: true, found: false, rows: null };
+		const take = (key) => {
+			const row = rows[key];
+			return row && typeof row === "object" && Object.prototype.hasOwnProperty.call(row, "val") ? cloneSeamValue(row.val) : null;
+		};
+		return {
+			ok: true,
+			found: true,
+			rows: {
+				title: take("title"),
+				contextPressure: take("contextPressure"),
+				sessionStats: take("sessionStats"),
+				subagent: take("subagent"),
+				modelSelection: take("modelSelection"),
+				sessionListMetadata: take("sessionListMetadata"),
+				timeContext: take("timeContext")
+			}
+		};
+	} catch (err) {
+		return { ok: false, reason: `sessionProjectionCache-error:${String(err?.message ?? err)}` };
 	}
 }
 
