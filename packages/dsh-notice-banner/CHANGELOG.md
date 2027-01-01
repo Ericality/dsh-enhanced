@@ -1,4 +1,8 @@
 # 更新日志
+## 0.15.2（2027-01-02，storeStatus 缺失导入修复）
+
+- 修复 `lib/store.js` 未导入 `SCHEMA_VERSION` 导致 `storeStatus()` 抛 `SCHEMA_VERSION is not defined`、启动即误报「自有 store 不可用 / 存储 DEGRADED」（运行时读写实际正常）；补导入并同步版本常量 0.15.2。
+
 ## 0.15.1（2027-01-02，迁移工具无 reject-acks 回归修复）
 
 - 修复 `lib/migrate.js` 的 `insertRejectAcks`：旧 `notice-state` 无 `reject-acks.json` 时 `convert` 误报「reject-acks 导入失败：undefined」；缺省改为返回 `{ ok: true, count: 0 }`。运行时代码（store/index/sqlite-store）与 0.15.0 一致，仅迁移工具路径；`NB_CLIENT_VER` 同步 0.15.1。

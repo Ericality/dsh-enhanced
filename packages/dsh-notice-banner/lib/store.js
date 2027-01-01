@@ -31,7 +31,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import {
-	resolveDbFile, resolveLegacyDir, legacyHasData, openNoticeStore,
+	resolveDbFile, resolveLegacyDir, legacyHasData, openNoticeStore, SCHEMA_VERSION,
 } from "./sqlite-store.js";
 
 /** schema 版本（契约 §12-21 冻结 = 1）。**必须**与 `banner-kit.SCHEMA_VERSION` 相等
